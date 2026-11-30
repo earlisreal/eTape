@@ -3,7 +3,7 @@
 Browse the shared Watchlist in batches from **Following** in Monitoring and
 other stock workspaces. Use **Previous** and **Next** to move through the
 saved Watchlist order without dragging rows. The page counter shows the
-current page and total. The arrows stop at the ends.
+current page and total. The arrows wrap between the first and last pages.
 
 - Each page holds one symbol per pinned Chart Panel. A short last page clears
   the extra charts. When membership or the number of pinned charts changes,

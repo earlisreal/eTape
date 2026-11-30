@@ -77,8 +77,14 @@ test("Watchlist pages drive their Monitoring charts and survive reopening the wo
   const expectSymbols = (expected: string[]) => expect.poll(() => [...savedChartSymbols].sort()).toEqual([...expected].sort());
   await expect(following).toHaveAttribute("aria-pressed", "true");
   await expect(counter).toHaveText("1 / 3");
-  await expect(previous).toBeDisabled();
   await expect(charts).toHaveCount(4);
+  await expectSymbols(symbols.slice(0, 4));
+
+  await previous.click();
+  await expect(counter).toHaveText("3 / 3");
+  await expectSymbols(symbols.slice(8));
+  await next.click();
+  await expect(counter).toHaveText("1 / 3");
   await expectSymbols(symbols.slice(0, 4));
 
   await next.click();
@@ -86,7 +92,6 @@ test("Watchlist pages drive their Monitoring charts and survive reopening the wo
   await expectSymbols(symbols.slice(4, 8));
   await next.click();
   await expect(counter).toHaveText("3 / 3");
-  await expect(next).toBeDisabled();
   await expect(page.getByTitle("Following 2/4")).toBeVisible();
   await expectSymbols(symbols.slice(8));
 

@@ -694,9 +694,10 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
     const snapshot = stores.watchlist.getSnapshot();
     if (sync?.sourceKind !== "watchlist" || engineState !== "open" || !snapshot.received) return;
     const page = planWatchlistFollowing(current, snapshot.symbols).watchlistPage;
-    if (!page) return;
-    const next = page.number + offset;
-    if (next < 1 || next > page.count) return;
+    if (!page || page.count < 2) return;
+    let next = page.number + offset;
+    if (next < 1) next = page.count;
+    else if (next > page.count) next = 1;
     updateFollowing(() => ({ ...sync, watchlistPage: next }));
   }, [engineState, stores.watchlist, updateFollowing]);
 

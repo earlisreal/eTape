@@ -219,12 +219,12 @@ export function TopBar(p: TopBarProps): JSX.Element {
         {watchlistPage && <div role="group" aria-label="Watchlist pages"
           style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
           <Button iconOnly aria-label="Previous Watchlist page" title="Previous Watchlist page"
-            disabled={watchlistPage.number === 1} onClick={() => watchlistPage.onMove(-1)}>‹</Button>
+            onClick={() => watchlistPage.onMove(-1)}>‹</Button>
           <span role="status" style={{ color: palette.textMuted, fontVariantNumeric: "tabular-nums" }}>
             {watchlistPage.number} / {watchlistPage.count}
           </span>
           <Button iconOnly aria-label="Next Watchlist page" title="Next Watchlist page"
-            disabled={watchlistPage.number === watchlistPage.count} onClick={() => watchlistPage.onMove(1)}>›</Button>
+            onClick={() => watchlistPage.onMove(1)}>›</Button>
         </div>}
         <Button ref={p.addPanelRef} aria-expanded={p.addPanelOpen ?? false} aria-haspopup="dialog" onClick={p.onAddPanel}>+ Add panel</Button>
         <Button onClick={p.onNewWindow}>⧉ New window</Button>
