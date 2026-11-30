@@ -16,9 +16,15 @@ export interface ScannerSyncSlot {
   symbol?: string | undefined;
 }
 
+export interface WatchlistFollowingPage {
+  number: number;
+  count: number;
+}
+
 export interface ScannerSyncPlan {
   patches: Array<{ slotId: string; symbol: string }>;
   status: ScannerSyncStatus;
+  watchlistPage?: WatchlistFollowingPage;
 }
 
 export interface ScannerSyncPlanInput {
@@ -26,7 +32,7 @@ export interface ScannerSyncPlanInput {
   rankedSymbols: readonly string[];
   enabled: boolean;
   sourceAvailable: boolean;
-  clearUnmatched?: boolean;
+  watchlistPage?: number;
 }
 
 export const DEFAULT_SCANNER_SORT: SortState = { col: "changePct", dir: "desc" };
@@ -96,17 +102,24 @@ export function planScannerSync(input: ScannerSyncPlanInput): ScannerSyncPlan {
   }
 
   const ranked = usableSymbols(input.rankedSymbols);
-  if (ranked.length === 0 && !input.clearUnmatched) {
+  const requestedPage = input.watchlistPage;
+  const followingWatchlist = requestedPage !== undefined;
+  if (ranked.length === 0 && !followingWatchlist) {
     return { patches: [], status: { kind: "paused", availableCount: 0, targetCount, reason: "rows" } };
   }
 
-  const relevant = ranked.slice(0, targetCount);
+  const pageCount = Math.ceil(ranked.length / targetCount);
+  const pageNumber = followingWatchlist && Number.isSafeInteger(requestedPage)
+    ? Math.max(1, Math.min(requestedPage, pageCount))
+    : 1;
+  const first = (pageNumber - 1) * targetCount;
+  const relevant = ranked.slice(first, first + targetCount);
   const relevantSet = new Set(relevant);
   const retained = new Set<string>();
   const open: number[] = [];
   for (let i = 0; i < input.slots.length; i++) {
     const symbol = input.slots[i].symbol?.trim();
-    if (symbol && relevantSet.has(symbol) && (!input.clearUnmatched || !retained.has(symbol))) retained.add(symbol);
+    if (symbol && relevantSet.has(symbol) && (!followingWatchlist || !retained.has(symbol))) retained.add(symbol);
     else open.push(i);
   }
 
@@ -119,7 +132,7 @@ export function planScannerSync(input: ScannerSyncPlanInput): ScannerSyncPlan {
     retained.add(symbol);
   }
 
-  if (input.clearUnmatched) {
+  if (followingWatchlist) {
     for (const index of open) {
       if (input.slots[index].symbol) patches.push({ slotId: input.slots[index].id, symbol: "" });
     }
@@ -127,9 +140,10 @@ export function planScannerSync(input: ScannerSyncPlanInput): ScannerSyncPlan {
 
   return {
     patches,
+    ...(followingWatchlist ? { watchlistPage: { number: pageNumber, count: pageCount } } : {}),
     status: {
-      kind: ranked.length < targetCount ? "incomplete" : "following",
-      availableCount: Math.min(ranked.length, targetCount),
+      kind: relevant.length < targetCount ? "incomplete" : "following",
+      availableCount: relevant.length,
       targetCount,
     },
   };

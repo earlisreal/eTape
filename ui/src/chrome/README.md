@@ -73,7 +73,7 @@ Persisted workspaces require `layoutVersion: 8`. `WorkspaceStore` replaces an un
 
 General Layout downloads are structural: they keep panel arrangement, Link Group membership, focused venues, and non-symbol settings, but omit panel symbols, Link Group focused symbols, and cross-window Scanner Source identities. An enabled Monitoring Sync therefore imports paused until a source is selected. Existing saved workspaces and previously downloaded files are not rewritten.
 
-Stock Following saves its switch and source in each workspace document.
+Stock Following saves its switch, source, and Watchlist page in each workspace document.
 The named-workspace dialog can seed copies of the Monitoring layout. Each copy
 has its own workspace ID. Source panel shortcuts select locally and enable the
 switch in the window's Top Bar. The original Monitoring workspace can retain a
@@ -84,7 +84,9 @@ Each stock workspace fills its pinned charts from the selected Scanner's sort
 or the shared Watchlist's saved order. The planner holds qualifying symbols in
 their slots, applies assignments in coalesced batches, and keeps unmatched
 charts when Scanner rows run short. Watchlist Following waits for membership
-on the current connection and clears surplus slots after membership arrives.
+on the current connection, sizes pages by the number of pinned charts, and
+clears surplus slots on the active page. It saves a clamped page when the
+previous page is no longer available. Older workspace documents start on page 1.
 Removing a selected Scanner pauses assignments. A Watchlist selection can
 outlive the panel because the list is shared. Layout imports restore enabled
 intent and wait for a new stock source selection. Workspace writes are

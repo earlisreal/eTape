@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
 import type { Workspace } from "../src/chrome/workspace";
 
-test("a Watchlist and Scanner drive independent Monitoring windows", async ({ context, page: launcher }) => {
+test("Watchlist pages drive their Monitoring charts and survive reopening the workspace", async ({ context, page: launcher }) => {
   test.setTimeout(90_000);
   await context.addInitScript(() => localStorage.setItem("etape.venueSetupHidden", "1"));
-  let watchlistSymbol: string | undefined;
+  let symbols = ["NVDA", "AAPL", "TSLA", "MSFT", "AMD", "META", "AMZN", "GOOG", "QQQ", "SPY"];
   let savedChartSymbols: string[] = [];
+  let savedPage: number | undefined;
   let holdMembership = false;
   let scannerWorkspace: string | null = null;
   let watchlistWorkspace: string | null = null;
@@ -15,6 +16,7 @@ test("a Watchlist and Scanner drive independent Monitoring windows", async ({ co
       const frame = JSON.parse(raw.toString());
       if (frame.name === "SetConfig" && frame.args.key === `workspace.${watchlistWorkspace}`) {
         const workspace = frame.args.value as Workspace;
+        savedPage = workspace.scannerSync?.watchlistPage;
         savedChartSymbols = workspace.panels.flatMap((panel) =>
           panel.panelId === "chart" && typeof panel.settings.symbol === "string" ? [panel.settings.symbol.slice(3)] : []);
       }
@@ -28,8 +30,7 @@ test("a Watchlist and Scanner drive independent Monitoring windows", async ({ co
         socket.send(JSON.stringify(frame));
       } else if (frame.topic === "watchlist.rows") {
         if (holdMembership) return;
-        watchlistSymbol ??= frame.payload.symbols[0];
-        frame.payload.symbols = watchlistSymbol ? [watchlistSymbol] : [];
+        frame.payload.symbols = symbols.map((symbol) => `US.${symbol}`);
         socket.send(JSON.stringify(frame));
       } else if (frame.topic === "scanner.rank" && frame.payload.scannerId === `${scannerWorkspace}/m-scanner`) {
         frame.payload.rows = frame.payload.rows.slice(0, 1);
@@ -50,6 +51,12 @@ test("a Watchlist and Scanner drive independent Monitoring windows", async ({ co
     await expect(window.getByRole("button", { name: "Use this Scanner" })).toBeVisible();
     return window;
   };
+  const addWatchlist = async (window: typeof launcher) => {
+    await window.getByTestId("panel-tab-m-scanner").click();
+    await window.getByRole("button", { name: /add panel/i }).click();
+    await window.getByRole("dialog", { name: "Add panel" }).getByRole("button", { name: /watchlist your pinned/i }).click();
+    await window.getByRole("button", { name: "Use this Watchlist" }).click();
+  };
   const page = await openMonitor("Watchlist desk");
   watchlistWorkspace = new URL(page.url()).searchParams.get("workspace");
   const scanner = await openMonitor("Scanner desk");
@@ -59,24 +66,68 @@ test("a Watchlist and Scanner drive independent Monitoring windows", async ({ co
   await scanner.getByRole("button", { name: "Use this Scanner" }).click();
   await expect(scannerSwitch).toHaveAttribute("aria-pressed", "true");
   await page.bringToFront();
-  await page.getByTestId("panel-tab-m-scanner").click();
-  await page.getByRole("button", { name: /add panel/i }).click();
-  await page.getByRole("dialog", { name: "Add panel" }).getByRole("button", { name: /watchlist your pinned/i }).click();
-  await page.getByRole("button", { name: "Use this Watchlist" }).click();
+  await addWatchlist(page);
   const following = page.getByRole("button", { name: "Following", exact: true });
+  const pager = page.getByRole("group", { name: "Watchlist pages" });
+  const counter = pager.getByRole("status");
+  const previous = pager.getByRole("button", { name: "Previous Watchlist page" });
+  const next = pager.getByRole("button", { name: "Next Watchlist page" });
   const charts = page.locator(".dv-groupview")
     .filter({ has: page.getByTestId("chart-host") }).getByTestId("panel-symbol");
+  const expectSymbols = (expected: string[]) => expect.poll(() => [...savedChartSymbols].sort()).toEqual([...expected].sort());
   await expect(following).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTitle("Following 1/4")).toBeVisible();
+  await expect(counter).toHaveText("1 / 3");
+  await expect(previous).toBeDisabled();
   await expect(charts).toHaveCount(4);
-  await expect.poll(() => savedChartSymbols).toEqual([watchlistSymbol?.slice(3)]);
+  await expectSymbols(symbols.slice(0, 4));
+
+  await next.click();
+  await expect(counter).toHaveText("2 / 3");
+  await expectSymbols(symbols.slice(4, 8));
+  await next.click();
+  await expect(counter).toHaveText("3 / 3");
+  await expect(next).toBeDisabled();
+  await expect(page.getByTitle("Following 2/4")).toBeVisible();
+  await expectSymbols(symbols.slice(8));
+
+  await following.click();
+  await expect(pager).toHaveCount(0);
+  await expectSymbols(symbols.slice(8));
+  await following.click();
+  await expect(counter).toHaveText("3 / 3");
+  await page.getByTestId("panel-tab-m-scanner").click();
+  await page.getByRole("button", { name: "Use this Scanner" }).click();
+  await expect(pager).toHaveCount(0);
+  await page.getByTestId(/^panel-tab-watchlist-/).click();
+  await page.getByRole("button", { name: "Use this Watchlist" }).click();
+  await expect(counter).toHaveText("3 / 3");
+  await expectSymbols(symbols.slice(8));
 
   holdMembership = true;
   await page.reload();
   await expect(page.getByTitle("Waiting for Watchlist")).toBeVisible();
-  await expect(charts.filter({ hasText: watchlistSymbol!.slice(3) })).toHaveCount(1);
+  await expect(charts.filter({ hasText: "QQQ" })).toHaveCount(1);
+  await expect(pager).toHaveCount(0);
   await expect(following).toHaveAttribute("aria-pressed", "true");
+  holdMembership = false;
+  await page.reload();
+  await expect(counter).toHaveText("3 / 3");
+  await previous.click();
+  await expectSymbols(symbols.slice(4, 8));
+  await next.click();
+  await expectSymbols(symbols.slice(8));
+
+  // The list shrinks while the desk is closed. The same two symbols are now on page 2.
+  symbols = symbols.slice(4);
+  await page.reload();
+  await expect(counter).toHaveText("2 / 2");
+  await expect.poll(() => savedPage).toBe(2);
+  await expectSymbols(symbols.slice(4));
   await scanner.bringToFront();
   await expect(scannerSwitch).toContainText("Scanner");
   await expect(scannerSwitch).toHaveAttribute("aria-pressed", "true");
+  await expect(scanner.getByRole("group", { name: "Watchlist pages" })).toHaveCount(0);
+  await addWatchlist(scanner);
+  await expect(scanner.getByRole("group", { name: "Watchlist pages" }).getByRole("status")).toHaveText("1 / 2");
+  await expect(counter).toHaveText("2 / 2");
 });

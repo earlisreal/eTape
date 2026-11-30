@@ -12,6 +12,7 @@ export interface ScannerSyncConfig {
   sourceKind?: "watchlist";
   sourceWorkspaceId?: string;
   sourcePanelId?: string;
+  watchlistPage?: number | undefined;
 }
 export const WORKSPACE_LAYOUT_VERSION = 8;
 export const MONITORING_WORKSPACE_ID = "monitoring";

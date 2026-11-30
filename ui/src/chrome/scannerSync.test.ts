@@ -114,7 +114,7 @@ describe("readScannerSort", () => {
 it("Watchlist Following clears duplicate and surplus slots only after membership arrives", () => {
   const input = {
     enabled: true,
-    clearUnmatched: true,
+    watchlistPage: 1,
     slots: [
       { id: "first", symbol: "US.MSFT" },
       { id: "second", symbol: "US.MSFT" },
@@ -128,4 +128,14 @@ it("Watchlist Following clears duplicate and surplus slots only after membership
     { slotId: "third", symbol: "" },
   ]);
   expect(planScannerSync({ ...input, sourceAvailable: true, rankedSymbols: [] }).patches).toHaveLength(3);
+});
+
+it("Watchlist Following clamps the page after the pinned chart count changes", () => {
+  const rankedSymbols = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"];
+  const input = { enabled: true, sourceAvailable: true, rankedSymbols, watchlistPage: 3 };
+  const plan = planScannerSync({ ...input, slots: slots(["I", "J", undefined, undefined, undefined]) });
+  expect(plan.watchlistPage).toEqual({ number: 2, count: 2 });
+  expect(plan.patches.map((patch) => patch.symbol)).toEqual(["F", "G", "H"]);
+  expect(plan.status.availableCount).toBe(5);
+  expect(planScannerSync({ ...input, slots: [] }).watchlistPage).toBeUndefined();
 });

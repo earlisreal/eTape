@@ -93,9 +93,14 @@ restores the defaults. Hiding the sorted column returns to saved row order.
 In a stock workspace, click **Use this Watchlist** or **Use this Scanner** to
 fill that window's pinned charts. Each window has its own **Following** switch
 in the top bar and saves its own selection. The Watchlist uses the shared
-saved order and clears surplus charts after membership loads. Turning
-Following off holds the current symbols. To build a second chart wall, choose
-**New window → Monitoring layout**, or start with **Blank** and add panels.
+saved order. While Watchlist Following is on, use the arrows beside
+**Following** to move through pages. Each page fills as many charts as the
+window has pinned, and a short last page clears the extra charts. The window
+remembers its page across reopening, turning Following off, and switching
+sources. If that page disappears when the list or chart count changes, the
+window moves to the last available page. Turning Following off holds the
+current symbols. To build a second chart wall, choose **New window →
+Monitoring layout**, or start with **Blank** and add panels.
 
 Popup symbols prefer the most recently used grouped Alerts Panel across open
 Workspaces in the same browser profile, including background windows and

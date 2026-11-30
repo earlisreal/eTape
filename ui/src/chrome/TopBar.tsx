@@ -3,7 +3,7 @@ import { LatencyReadout } from "./LatencyReadout";
 import { SessionClock } from "./SessionClock";
 import type { HealthStore } from "../data/HealthStore";
 import { useTheme } from "./ThemeProvider";
-import { scannerSyncStatusText, type ScannerSyncStatus } from "./scannerSync";
+import { scannerSyncStatusText, type ScannerSyncStatus, type WatchlistFollowingPage } from "./scannerSync";
 import { Button } from "./controls/Button";
 import type { LinkGroup } from "./linkGroups";
 import type { HotkeyTarget } from "./hotkeyTarget";
@@ -53,6 +53,7 @@ export interface TopBarProps {
     source: string | undefined;
     status: ScannerSyncStatus;
     onToggle: () => void;
+    watchlistPage?: (WatchlistFollowingPage & { onMove: (offset: -1 | 1) => void }) | undefined;
   } | undefined;
 }
 
@@ -188,6 +189,7 @@ export function TopBar(p: TopBarProps): JSX.Element {
   const { palette } = useTheme();
   const cue = p.targetCue ?? targetCueFor(null);
   const following = p.following;
+  const watchlistPage = following?.watchlistPage;
   const followingStatus = following?.source
     ? following.source === "Watchlist" && following.status.reason === "source"
       ? "Waiting for Watchlist" : scannerSyncStatusText(following.status)
@@ -214,6 +216,16 @@ export function TopBar(p: TopBarProps): JSX.Element {
           {following.source ? ` · ${following.source}` : " · Choose source"}
           {!following.enabled && following.source ? " · Off" : ""}
         </Button>}
+        {watchlistPage && <div role="group" aria-label="Watchlist pages"
+          style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
+          <Button iconOnly aria-label="Previous Watchlist page" title="Previous Watchlist page"
+            disabled={watchlistPage.number === 1} onClick={() => watchlistPage.onMove(-1)}>‹</Button>
+          <span role="status" style={{ color: palette.textMuted, fontVariantNumeric: "tabular-nums" }}>
+            {watchlistPage.number} / {watchlistPage.count}
+          </span>
+          <Button iconOnly aria-label="Next Watchlist page" title="Next Watchlist page"
+            disabled={watchlistPage.number === watchlistPage.count} onClick={() => watchlistPage.onMove(1)}>›</Button>
+        </div>}
         <Button ref={p.addPanelRef} aria-expanded={p.addPanelOpen ?? false} aria-haspopup="dialog" onClick={p.onAddPanel}>+ Add panel</Button>
         <Button onClick={p.onNewWindow}>⧉ New window</Button>
         <Button aria-label="Practice" title="Practice: synthetic demo market" onClick={p.onOpenPractice}>▶ Practice</Button>

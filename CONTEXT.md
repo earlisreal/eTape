@@ -118,7 +118,7 @@ The Scanner Panel selected to drive Scanner Sync for its own Workspace. Each sto
 _Avoid_: Active scanner, selected scanner
 
 **Watchlist Following**:
-A stock workspace mode driven by the shared Watchlist's saved manual order. It takes as many symbols from the top of the list as there are pinned Chart Panels. It keeps still-eligible symbols in their chart slots and clears surplus slots after membership arrives. The Watchlist and Scanner are alternate sources for the same charts.
+A stock workspace mode driven by the shared Watchlist's saved manual order. It divides the list into pages sized by the workspace's pinned Chart Panel count. Each workspace remembers its active page. It keeps symbols from that page in their current chart slots and clears surplus slots after membership arrives. The Watchlist and Scanner are alternate sources for the same charts.
 
 **Scanner Sound**:
 An audible cue emitted by an open workspace window when one of its unmuted Scanner Panels reports a new hit. Multiple eligible Scanner Panels in one window produce one cue; separate windows may each produce a cue. Silent intervals never replay.

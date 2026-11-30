@@ -4,6 +4,8 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Watchlist Following pages](2026-11-30-watchlist-following-pages.md)
+
 - [Chart trade marker visibility](2026-11-28-chart-trade-marker-visibility.md)
 
 - [Watchlist session columns](2026-11-24-watchlist-session-columns.md)

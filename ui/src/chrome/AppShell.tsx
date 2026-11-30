@@ -132,6 +132,16 @@ function monitoringSlots(current: Workspace | null) {
   });
 }
 
+function planWatchlistFollowing(workspace: Workspace | null, symbols: readonly string[] | null): ScannerSyncPlan {
+  return planScannerSync({
+    slots: monitoringSlots(workspace),
+    rankedSymbols: symbols ?? [],
+    enabled: workspace?.scannerSync?.enabled === true,
+    sourceAvailable: symbols !== null,
+    watchlistPage: workspace?.scannerSync?.watchlistPage ?? 1,
+  });
+}
+
 export function AppShell({ workspaceName, stores, scheduler, workspaceStore, linkGroups, demandRegistry, commands, engineState, hotkeyTargetChannel, onTransitionApplied }: Props): JSX.Element {
   const [ws, setWs] = useState<Workspace | null>(null);
   const [sourceWorkspace, setSourceWorkspace] = useState<Workspace | null>(null);
@@ -243,10 +253,15 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
     });
   }, [stockFollowing, toast, workspaceStore]);
   const selectScannerSource = useCallback((panelId: string) => {
-    updateFollowing(() => ({ enabled: true, sourceWorkspaceId: workspaceName, sourcePanelId: panelId }));
+    updateFollowing((current) => ({
+      enabled: true,
+      sourceWorkspaceId: workspaceName,
+      sourcePanelId: panelId,
+      watchlistPage: current?.watchlistPage,
+    }));
   }, [updateFollowing, workspaceName]);
   const selectWatchlistSource = useCallback(() => {
-    updateFollowing(() => ({ enabled: true, sourceKind: "watchlist" }));
+    updateFollowing((current) => ({ enabled: true, sourceKind: "watchlist", watchlistPage: current?.watchlistPage }));
   }, [updateFollowing]);
   const toggleFollowing = useCallback(() => {
     updateFollowing((current) => current && { ...current, enabled: !current.enabled });
@@ -660,28 +675,30 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
   const selectedSourceScannerId = selectedSource ? `${sourceWorkspaceId}/${selectedSource.id}` : "legacy";
   const scannerView = useMemo(() => stores.scanner.currentView(selectedSourceScannerId), [scannerSnapshot, stores.scanner, selectedSourceScannerId]);
   const scannerPlan = useMemo<ScannerSyncPlan>(() => {
-    const current = ws;
-    const sync = syncConfig;
-    const slots = stockFollowing ? monitoringSlots(current) : [];
     if (watchlistSelected) {
-      return planScannerSync({
-        slots,
-        rankedSymbols: watchlistSymbols ?? [],
-        enabled: sync?.enabled === true,
-        sourceAvailable: engineState === "open" && watchlistSymbols !== null,
-        clearUnmatched: true,
-      });
+      return planWatchlistFollowing(ws, engineState === "open" ? watchlistSymbols : null);
     }
     const rankedSymbols = selectedSource
       ? rankScannerRows(scannerView.rows, readScannerSort(selectedSource.settings)).map((row) => row.symbol)
       : [];
     return planScannerSync({
-      slots,
+      slots: stockFollowing ? monitoringSlots(ws) : [],
       rankedSymbols,
-      enabled: sync?.enabled === true,
+      enabled: syncConfig?.enabled === true,
       sourceAvailable: selectedSource !== undefined,
     });
   }, [engineState, scannerView, selectedSource, syncConfig, watchlistSymbols, watchlistSelected, stockFollowing, ws]);
+  const moveWatchlistPage = useCallback((offset: -1 | 1) => {
+    const current = wsRef.current;
+    const sync = current?.scannerSync;
+    const snapshot = stores.watchlist.getSnapshot();
+    if (sync?.sourceKind !== "watchlist" || engineState !== "open" || !snapshot.received) return;
+    const page = planWatchlistFollowing(current, snapshot.symbols).watchlistPage;
+    if (!page) return;
+    const next = page.number + offset;
+    if (next < 1 || next > page.count) return;
+    updateFollowing(() => ({ ...sync, watchlistPage: next }));
+  }, [engineState, stores.watchlist, updateFollowing]);
 
   const scannerRegistration = useMemo(() => {
     if (!ws) return null;
@@ -721,21 +738,16 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
       if (timer !== undefined) clearTimeout(timer);
     };
   }, [commands, engineState, scannerRegistrationSignature]);
-  const applyScannerPlan = useCallback((plan: ScannerSyncPlan) => {
-    if (!stockFollowing || plan.patches.length === 0) return;
+  const applyScannerPlan = useCallback(() => {
+    if (!stockFollowing) return;
     const current = wsRef.current;
     const sync = current?.scannerSync;
     if (!current || !sync?.enabled || sync !== syncConfig) return;
+    let plan: ScannerSyncPlan;
     if (sync.sourceKind === "watchlist") {
       const snapshot = stores.watchlist.getSnapshot();
       if (engineState !== "open" || !snapshot.received) return;
-      plan = planScannerSync({
-        slots: monitoringSlots(current),
-        rankedSymbols: snapshot.symbols,
-        enabled: true,
-        sourceAvailable: true,
-        clearUnmatched: true,
-      });
+      plan = planWatchlistFollowing(current, snapshot.symbols);
     } else {
       const sourceDoc = sourceWorkspaceId === workspaceName ? current : selectedSourceWorkspace;
       const scanner = sourceDoc?.panels.find((panel) => panel.id === sync.sourcePanelId && panel.panelId === "scanner");
@@ -749,7 +761,10 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
       });
     }
     const patches = new Map(plan.patches.map((patch) => [patch.slotId, patch.symbol]));
-    let changed = false;
+    const pageNumber = plan.watchlistPage?.number;
+    const scannerSync = pageNumber !== undefined && pageNumber !== (sync.watchlistPage ?? 1)
+      ? { ...sync, watchlistPage: pageNumber } : sync;
+    let changed = scannerSync !== sync;
     const panels = current.panels.map((panel) => {
       const symbol = patches.get(panel.id);
       if (symbol === undefined || panel.panelId !== "chart" || panel.group !== null || panel.settings.symbol === symbol) return panel;
@@ -761,7 +776,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
       return { ...panel, settings };
     });
     if (!changed) return;
-    const next = { ...current, panels };
+    const next = { ...current, panels, scannerSync };
     wsRef.current = next;
     setWs(next);
     workspaceStore.save(next);
@@ -771,8 +786,9 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
   const lastScannerPlanAtRef = useRef(0);
   useEffect(() => {
     if (!stockFollowing || !ws) return;
-    pendingScannerPlanRef.current = scannerPlan.patches.length > 0
-      ? () => applyScannerPlan(scannerPlan) : null;
+    const pageNumber = scannerPlan.watchlistPage?.number;
+    const pageClamped = pageNumber !== undefined && pageNumber !== (syncConfig?.watchlistPage ?? 1);
+    pendingScannerPlanRef.current = scannerPlan.patches.length > 0 || pageClamped ? applyScannerPlan : null;
     if (scannerPlanTimerRef.current !== null) return;
     const wait = Math.max(0, 1000 - (Date.now() - lastScannerPlanAtRef.current));
     scannerPlanTimerRef.current = setTimeout(() => {
@@ -783,7 +799,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
       lastScannerPlanAtRef.current = Date.now();
       pending();
     }, wait);
-  }, [applyScannerPlan, scannerPlan, stockFollowing, ws]);
+  }, [applyScannerPlan, scannerPlan, stockFollowing, syncConfig?.watchlistPage, ws]);
   useEffect(() => () => {
     if (scannerPlanTimerRef.current !== null) clearTimeout(scannerPlanTimerRef.current);
     scannerPlanTimerRef.current = null;
@@ -1133,6 +1149,8 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
                 source: watchlistSelected ? "Watchlist" : selectedSource ? sourceWorkspaceId === workspaceName ? "Scanner" : "Scanner (another window)" : undefined,
                 status: scannerPlan.status,
                 onToggle: toggleFollowing,
+                watchlistPage: scannerPlan.watchlistPage?.count
+                  ? { ...scannerPlan.watchlistPage, onMove: moveWatchlistPage } : undefined,
               } : undefined}
             onArmToggle={() => (armed ? oc.disarm() : oc.arm())}
             onAddPanel={() => setAddOpen((v) => !v)} addPanelRef={setAddAnchor} addPanelOpen={addOpen}
