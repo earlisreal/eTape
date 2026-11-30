@@ -453,8 +453,9 @@ export function PanelFrame(
     onGroupChange(g);
   };
 
+  const isChart = config.panelId === "chart";
   const header = (
-    <div className={`ledger-header${active ? " panel-focused-header" : ""}`} style={{ position: "relative" }}>
+    <div className={`ledger-header${isChart ? " ledger-header--chart" : ""}${active ? " panel-focused-header" : ""}`} style={{ position: "relative" }}>
         <HoverButton ref={groupPickerAnchor} type="button" aria-label="link group" onClick={() => setShowPicker((v) => !v)}
           style={{ width: 12, height: 12, padding: 0, border: pinned ? `1.5px solid ${palette.textMuted}` : "1px solid transparent",
             borderRadius: 2, background: swatch(group, palette), cursor: "pointer", flex: "0 0 auto" }}
@@ -464,12 +465,12 @@ export function PanelFrame(
         )}
         {def?.symbolBearing && (
           tl.editing ? (
-            <span className="mono symedit" data-testid="panel-symbol"
+            <span className={isChart ? "mono symedit chart-header-symbol" : "mono symedit"} data-testid="panel-symbol"
               style={{ fontWeight: 700, color: palette.accent, borderBottom: `2px solid ${palette.accent}` }}>
               {tl.draft}<span aria-hidden="true">▌</span>
             </span>
           ) : (
-            <span className="mono" data-testid="panel-symbol" style={{ fontWeight: 700 }}>
+            <span className={isChart ? "mono chart-header-symbol" : "mono"} data-testid="panel-symbol" style={{ fontWeight: 700 }}>
               {effectiveDisplaySymbol ?? "—"}
             </span>
           )
@@ -492,12 +493,12 @@ export function PanelFrame(
           )
         )}
         {tl.editing && (
-          <span className="mono" data-testid="panel-symbol-hint" style={{ fontSize: 10, color: palette.textMuted }}>
+          <span className={isChart ? "mono chart-header-symbol" : "mono"} data-testid="panel-symbol-hint" style={{ fontSize: 10, color: palette.textMuted }}>
             ⏎ load · esc keep {effectiveSymbol ?? "—"}
           </span>
         )}
         {def?.headerControls ? (
-          <div ref={setHeaderSlot} data-testid="panel-header-slot" style={{ flex: 1, minWidth: 0, display: "flex",
+          <div ref={setHeaderSlot} data-testid="panel-header-slot" style={{ flex: isChart ? "1 0 0px" : 1, minWidth: isChart ? "min-content" : 0, display: "flex",
             alignItems: "center", gap: 2, overflow: "hidden", fontFamily: '"IBM Plex Sans", system-ui, sans-serif' }} />
         ) : !def?.shortTitle ? (
           <span style={{ flex: 1 }} />
@@ -507,7 +508,7 @@ export function PanelFrame(
             style={{ display: "inline-flex", alignItems: "center", gap: 2, flex: "0 1 auto", minWidth: 0 }} />
         )}
         <HoverButton type="button" aria-label="close panel" onClick={onClose}
-          style={{ border: "none", background: "transparent", color: palette.textMuted, cursor: "pointer", fontSize: 13, padding: "0 2px", lineHeight: 1 }}>
+          style={{ border: "none", background: "transparent", color: palette.textMuted, cursor: "pointer", fontSize: 13, padding: "0 2px", lineHeight: 1, flexShrink: isChart ? 0 : undefined }}>
           ✕
         </HoverButton>
     </div>

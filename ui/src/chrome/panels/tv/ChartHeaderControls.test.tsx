@@ -5,7 +5,15 @@ import { render, cleanup, fireEvent, screen } from "@testing-library/react";
 import { ChartHeaderControls, TIMEFRAMES } from "./ChartHeaderControls";
 import { LIGHT } from "../../../render/palette";
 
-afterEach(cleanup);
+vi.stubGlobal("ResizeObserver", class {
+  observe() {}
+  disconnect() {}
+});
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 const base = {
   palette: LIGHT, timeframe: "1m",
   onTimeframe: vi.fn(), onAddIndicator: vi.fn(), onScreenshot: vi.fn(), onOpenSettings: vi.fn(),
@@ -62,7 +70,13 @@ describe("ChartHeaderControls", () => {
   });
 
   it("fires the timeframe callback from the narrow-layout dropdown", () => {
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains("chart-header-controls")) return new DOMRect(0, 0, 100, 20);
+      if (this.classList.contains("chart-header-timeframes")) return new DOMRect(0, 0, 260, 20);
+      return new DOMRect();
+    });
     render(<ChartHeaderControls {...base} />);
+    expect(screen.queryByRole("button", { name: "timeframe 1m" })).toBeNull();
     fireEvent.change(screen.getByRole("combobox", { name: "timeframe" }), { target: { value: "15m" } });
     expect(base.onTimeframe).toHaveBeenCalledWith("15m");
   });

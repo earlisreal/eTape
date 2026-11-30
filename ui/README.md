@@ -304,4 +304,9 @@ project per file. Unassigned tests join the `unit` project automatically; native
 canvas tests retain separate processes. Run `npm run lint` and `npm run typecheck`
 for static checks, and `npm run e2e` for browser tests.
 
+Each chart shows timeframe buttons while all nine fit. Resize the pane to
+switch automatically to a dropdown showing the active timeframe. The dropdown
+offers all nine choices and takes priority over other chart tools in very
+narrow panes. Widen the chart to restore the buttons and toolbar controls.
+
 Charts offer an opt-in visible-range Volume Profile on intraday timeframes. Add **Volume Profile** from Indicators; settings choose left/right placement (left by default), 1–200 rows (100 default), and 1–100% Value Area (70 default), with total-volume/Value Area colors and POC/VAH/VAL guides. The profile uses retained raw-price captured prints from all selected sessions, labels incomplete evidence Partial and never substitutes candles. A large/timed-out range asks you to zoom in; busy or failed same-range refreshes retain Stale data. Demo and daily/weekly/monthly charts show unavailable. See the [renderer guide](src/render/chart/README.md#volume-profile-indicator).

@@ -22,12 +22,10 @@ body {
 .etape-panel-tab-host > .ledger-header { flex: 1 1 auto; width: 100%; height: 100%; box-sizing: border-box; }
 .etape-panel-tab-overflow { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 6px; font: 11px "IBM Plex Sans", system-ui, sans-serif; }
 .ledger-title { font-family: "IBM Plex Serif", Georgia, serif; font-weight: 600; }
+.ledger-header--chart { column-gap: min(8px, 2.5%); padding-inline: min(10px, 5%); }
+.chart-header-symbol { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-header-controls { container-type: inline-size; }
-.chart-header-timeframes { display: flex; }
-.chart-header-timeframe-select { display: none; }
 @container (max-width: 360px) {
-  .chart-header-timeframes { display: none; }
-  .chart-header-timeframe-select { display: inline-flex; }
   .chart-header-indicators-label,
   .chart-header-drawings-label { display: none; }
 }
