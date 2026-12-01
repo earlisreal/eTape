@@ -485,6 +485,12 @@ on `127.0.0.1:11111` (`[opend]` section).
 
 ## Windows
 
+The Windows title bar and taskbar previews show each workspace as
+`eTape — Main`, `eTape — Monitoring`, `eTape — Crypto Monitoring`, or
+`eTape — <saved workspace name>`. Renaming an open workspace updates its title
+as soon as the name is saved. Custom windows show `eTape` while their saved
+name loads.
+
 `run.cmd` mirrors `./run.sh` exactly — same modes, same arguments — and needs nothing
 beyond Go, Node.js, and (for live mode) OpenD for Windows. Live/demo launches
 generate the Windows PE icon resource with the same pinned Go tool used by

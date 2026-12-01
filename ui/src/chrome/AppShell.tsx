@@ -156,7 +156,12 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
   // opens it straight to Orders & hotkeys.
   const [settings, setSettings] = useState<{ open: boolean; section: SettingsSection }>({ open: false, section: "general" });
   const [newWindowOpen, setNewWindowOpen] = useState(false);
-  const [workspaceLabel, setWorkspaceLabel] = useState(workspaceName);
+  const [customWorkspaceLabel, setCustomWorkspaceLabel] = useState<string>();
+  const builtInWorkspaceLabel = workspaceName === "main" ? "main"
+    : workspaceName === MONITORING_WORKSPACE_ID ? MONITORING_WORKSPACE_NAME
+    : workspaceName === CRYPTO_MONITORING_WORKSPACE_ID ? CRYPTO_MONITORING_WORKSPACE_NAME
+    : undefined;
+  const workspaceLabel = builtInWorkspaceLabel ?? customWorkspaceLabel;
   // Task 9 (unified into the Task 5/U3 Practice launcher): opened from
   // TopBar's "Practice" button offers a synthetic demo market.
   const [practiceOpen, setPracticeOpen] = useState(false);
@@ -309,13 +314,26 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
     return () => { alive = false; unwatch(); };
   }, [syncConfig?.sourcePanelId, sourceWorkspaceId, workspaceName, workspaceStore, commands]);
   useEffect(() => {
-    if (workspaceName === "main") { setWorkspaceLabel("main"); return; }
-    if (workspaceName === MONITORING_WORKSPACE_ID) { setWorkspaceLabel(MONITORING_WORKSPACE_NAME); return; }
-    if (workspaceName === CRYPTO_MONITORING_WORKSPACE_ID) { setWorkspaceLabel(CRYPTO_MONITORING_WORKSPACE_NAME); return; }
-    const refresh = () => void readWindows(commands).then((c) => setWorkspaceLabel(c.entries.find((e) => e.id === workspaceName)?.name ?? workspaceName));
-    refresh(); const channel = new BroadcastChannel("etape.window-catalog"); channel.onmessage = refresh;
-    return () => channel.close();
-  }, [workspaceName, commands]);
+    if (builtInWorkspaceLabel !== undefined) return;
+    let latestRead = 0;
+    const refresh = () => {
+      const read = ++latestRead;
+      void readWindows(commands).then((catalog) => {
+        if (read === latestRead) setCustomWorkspaceLabel(catalog.entries.find((entry) => entry.id === workspaceName)?.name);
+      });
+    };
+    const channel = new BroadcastChannel("etape.window-catalog");
+    channel.onmessage = refresh;
+    refresh();
+    return () => {
+      latestRead++;
+      channel.close();
+    };
+  }, [builtInWorkspaceLabel, workspaceName, commands]);
+  useEffect(() => {
+    const titleLabel = workspaceName === "main" ? "Main" : workspaceLabel;
+    document.title = titleLabel ? `eTape — ${titleLabel}` : "eTape";
+  }, [workspaceName, workspaceLabel]);
   useEffect(() => {
     if (workspaceName === "main" || !navigator.locks) return;
     const stop = new AbortController();
@@ -1143,7 +1161,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
     }}>
       <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
         <div style={{ position: "relative" }}>
-          <TopBar workspaceName={workspaceLabel} health={stores.health} armed={armed}
+          <TopBar workspaceName={workspaceLabel ?? workspaceName} health={stores.health} armed={armed}
             following={stockFollowing && (syncConfig || ws?.panels.some((panel) => panel.panelId === "scanner" || panel.panelId === "watchlist"))
               ? {
                 enabled: syncConfig?.enabled === true,
