@@ -479,6 +479,32 @@ func TestBookPriceWaitsForDepthClockToRecoverAfterRegression(t *testing.T) {
 	}
 }
 
+func TestBookPricePositionPercentageKeepsFractionalBuySizing(t *testing.T) {
+	now := time.Date(2026, 9, 30, 10, 0, 0, 0, session.Loc())
+	broker := newHeldTestBroker()
+	broker.fractional = true
+	c, clk, broker, ctx := newHeldCoreWithBroker(t, now, nil, nil, nil, broker)
+	broker.ev <- BrokerPositions{V: "v", Positions: []Position{{Venue: "v", Symbol: "US.AAPL", Qty: 9, AvgPrice: 10}}}
+	waitPosition(t, c, "US.AAPL", 9)
+	c.FeedTrailBook(ctx, TrailBook{Symbol: "US.AAPL", Generation: 1, ReceiptMs: clk.Now().UnixMilli(), Asks: []float64{10.11}})
+	drained := make(chan struct{})
+	c.printCh <- executionInput{Done: drained}
+	<-drained
+	ack := c.Do(SubmitOrder{Venue: "v", Symbol: "US.AAPL", Side: SideBuy, Type: TypeLimit, TIF: TIFDay, Session: SessionRTH,
+		BookPrice: &BookPrice{Level: 1, Side: "ASK"}, BookSizing: &BookSizing{Mode: "PositionFraction", Value: 50}})
+	if !ack.Accepted {
+		t.Fatalf("book submit: %+v", ack)
+	}
+	select {
+	case req := <-broker.submits:
+		if req.Qty != 4.5 {
+			t.Fatalf("fractional quantity lost: %+v", req)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("book order did not submit")
+	}
+}
+
 func TestEngineHeldLITActivatesAtAdmissionWhenFreshPriceAlreadyTouched(t *testing.T) {
 	now := time.Date(2026, 9, 30, 8, 0, 0, 0, session.Loc())
 	c, _, broker, ctx := newHeldCore(t, now)

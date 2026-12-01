@@ -86,22 +86,26 @@ func (c *Core) sizeBookOrder(req OrderRequest, sizing BookSizing) float64 {
 		return 0
 	}
 	account := c.state.Venue(req.Venue).Account
-	var budget float64
+	positionQty := c.state.VenuePositionShares(req.Venue, req.Symbol)
+	var qty float64
 	switch sizing.Mode {
 	case "Dollar":
-		budget = sizing.Value
+		qty = sizing.Value / req.LimitPrice
 	case "BuyingPowerPct":
-		budget = account.BuyingPower * sizing.Value / 100
+		qty = (account.BuyingPower * sizing.Value / 100) / req.LimitPrice
 	case "CashPct":
-		budget = account.AvailableCash * sizing.Value / 100
+		qty = (account.AvailableCash * sizing.Value / 100) / req.LimitPrice
 	case "PositionFraction":
-		return c.sizePositionShares(req, c.state.VenuePositionShares(req.Venue, req.Symbol), sizing.Value)
+		position := math.Abs(positionQty)
+		if sizing.Value == 100 {
+			return position
+		}
+		qty = position * sizing.Value / 100
 	default:
 		return 0
 	}
-	qty := budget / req.LimitPrice
 	req.Qty = floorStockQuantity(qty)
-	if c.stockFractionalRouteReason(req) == "" {
+	if (req.Side != SideSell || positionQty > 0) && c.stockFractionalRouteReason(req) == "" {
 		return req.Qty
 	}
 	return math.Floor(qty)
