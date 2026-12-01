@@ -13,20 +13,24 @@ import (
 func newRiskCoreWithoutPrint(t *testing.T) (*Core, *clock.Fake, *heldTestBroker, context.Context) {
 	t.Helper()
 	c, clk, b, ctx := newHeldCore(t, time.Date(2026, 10, 6, 14, 0, 0, 0, time.UTC))
-	c.PublishBrokerEvent(BrokerAccount{Account: AccountSnapshot{Venue: "v", BuyingPower: 100000, AvailableCash: 100000, TsMs: clk.Now().UnixMilli()}})
+	publishRiskTestAccount(t, c, AccountSnapshot{Venue: "v", BuyingPower: 100000, AvailableCash: 100000, TsMs: clk.Now().UnixMilli()})
+	return c, clk, b, ctx
+}
+
+func publishRiskTestAccount(t *testing.T, c *Core, account AccountSnapshot) {
+	t.Helper()
+	c.PublishBrokerEvent(BrokerAccount{Account: account})
 	deadline := time.After(time.Second)
-	ready := false
-	for !ready {
+	for {
 		select {
 		case u := <-c.Updates():
-			if a, ok := u.(AccountUpdate); ok && a.Account.TsMs == clk.Now().UnixMilli() {
-				ready = true
+			if a, ok := u.(AccountUpdate); ok && a.Account.Venue == account.Venue && a.Account.TsMs == account.TsMs {
+				return
 			}
 		case <-deadline:
 			t.Fatal("account refresh missing")
 		}
 	}
-	return c, clk, b, ctx
 }
 
 func newRiskCore(t *testing.T) (*Core, *clock.Fake, *heldTestBroker, context.Context) {
@@ -717,14 +721,9 @@ func TestRiskEntryMarketOnTriggerUsesExecutionSession(t *testing.T) {
 			b := newHeldTestBroker()
 			b.fractional = tc.qty != 1
 			c, clk, _, ctx := newHeldCoreWithBroker(t, tc.start, nil, nil, nil, b)
-			c.PublishBrokerEvent(BrokerAccount{Account: AccountSnapshot{
+			publishRiskTestAccount(t, c, AccountSnapshot{
 				Venue: "v", BuyingPower: 1000, AvailableCash: 1000, TsMs: clk.Now().UnixMilli(),
-			}})
-			select {
-			case <-c.Updates():
-			case <-time.After(time.Second):
-				t.Fatal("missing account update")
-			}
+			})
 
 			const symbol = "US.NVDA"
 			entryTrigger, entryPrint, stopTrigger, exitPrint := 159.52, 159.57, 158.77, 158.45
@@ -797,12 +796,7 @@ func TestFractionalRiskEntryKeepsPreciseProtectionAfterSale(t *testing.T) {
 	b.fractional = true
 	at := time.Date(2026, 11, 27, 16, 0, 0, 0, time.UTC)
 	c, clk, _, ctx := newHeldCoreWithBroker(t, at, nil, nil, nil, b)
-	c.PublishBrokerEvent(BrokerAccount{Account: AccountSnapshot{Venue: "v", BuyingPower: 1000, AvailableCash: 1000, TsMs: clk.Now().UnixMilli()}})
-	select {
-	case <-c.Updates():
-	case <-time.After(time.Second):
-		t.Fatal("missing account update")
-	}
+	publishRiskTestAccount(t, c, AccountSnapshot{Venue: "v", BuyingPower: 1000, AvailableCash: 1000, TsMs: clk.Now().UnixMilli()})
 	symbol := "US.AAPL"
 	ack := c.Do(SubmitRiskEntry{Venue: "v", Symbol: symbol, BuyStop: 10, SellStop: 9, Mode: "Dollar", Value: .75, MaxQty: .75})
 	if !ack.Accepted {
