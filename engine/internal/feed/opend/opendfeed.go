@@ -371,7 +371,8 @@ func (f *OpenDFeed) emit(ctx context.Context, ev feed.Event) {
 	}
 	if book, ok := ev.(feed.BookEvent); ok {
 		coverage := f.sub.ExecutionCoverage(book.Book.Symbol, feed.SubBook)
-		book.ExecutionVerified = coverage.Verified && f.cli != nil && book.Book.Source.Connection == f.cli.captureGeneration.Load()
+		book.ExecutionVerified = coverage.Verified && f.cli != nil && book.Book.Source.Connection == f.cli.captureGeneration.Load() &&
+			book.Book.Source.ReceiptMs >= coverage.SinceMs
 		book.ExecutionRevision = coverage.Revision
 		ev = book
 	}
@@ -382,6 +383,8 @@ func (f *OpenDFeed) emit(ctx context.Context, ev feed.Event) {
 		f.recordRoute(ev, "canceled_before_feed_delivery")
 	}
 }
+
+func (f *OpenDFeed) BookLoss() uint64 { return f.cli.pushDrops.Load() }
 
 func (f *OpenDFeed) TrailBookCoverage(symbol string) uint64 {
 	coverage := f.sub.ExecutionCoverage(symbol, feed.SubBook)

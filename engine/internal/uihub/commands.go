@@ -339,8 +339,8 @@ func (cd *commands) handle(ctx context.Context, name string, args json.RawMessag
 			}(),
 			Venue: exec.VenueID(a.Venue), Symbol: a.Symbol, BuyStop: a.BuyStop, SellStop: a.SellStop,
 			Mode: a.Mode, Value: a.Value, MaxQty: a.MaxQty,
-			BuyCushion:  exec.LimitCushion{Value: a.BuyCushion.Value, Unit: a.BuyCushion.Unit},
-			SellCushion: exec.LimitCushion{Value: a.SellCushion.Value, Unit: a.SellCushion.Unit},
+			BuyCushion:  exec.LimitCushion(a.BuyCushion),
+			SellCushion: exec.LimitCushion(a.SellCushion),
 		})), false
 	case "SubmitPerpetualRiskEntry":
 		var a wsmsg.SubmitPerpetualRiskEntryArgs
@@ -373,7 +373,9 @@ func (cd *commands) handle(ctx context.Context, name string, args json.RawMessag
 			perpetual = &exec.PerpetualOrder{Leverage: a.Perpetual.Leverage, ProtectionPrice: a.Perpetual.ProtectionPrice}
 		}
 		return ackFromCmd(cd.ex.Do(exec.SubmitOrder{
-			Venue: exec.VenueID(a.Venue), Symbol: a.Symbol,
+			BookPrice:  bookPriceFromWire(a.BookPrice),
+			BookSizing: (*exec.BookSizing)(a.BookSizing),
+			Venue:      exec.VenueID(a.Venue), Symbol: a.Symbol,
 			Side: sideFromWire(a.Side), Type: orderTypeFromWire(a.Type), TIF: tifFromWire(a.TIF),
 			Session: sessionFromWire(a.Session),
 			Qty:     a.Qty, DeferredPositionPct: a.DeferredPositionPct, LimitPrice: a.LimitPrice, StopPrice: a.StopPrice,
@@ -873,6 +875,8 @@ func demandForProfile(id, symbol, profile string) (feed.Demand, bool) {
 		return feed.ChartDemand(id, symbol), true
 	case "watch":
 		return feed.WatchDemand(id, symbol), true
+	case "book":
+		return feed.Demand{ID: id, Symbol: symbol, Subs: []feed.SubType{feed.SubBook}, Focused: true}, strings.HasPrefix(symbol, "US.")
 	case "focused":
 		subs := []feed.SubType{feed.SubQuote, feed.SubTicker, feed.SubKL1m, feed.SubKLDay}
 		if strings.HasPrefix(symbol, "US.") || instrument.IsPerpetual(symbol) {

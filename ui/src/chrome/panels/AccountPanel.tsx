@@ -321,7 +321,8 @@ function OrdersTable({
               <td data-column="state">{pausedStockProtection ? <span className="chip chip-pending" title={order.held?.pausedReason}>Paused</span>
                 : variant ? <span className={`chip chip-${variant}`} data-chip={variant}>{STATUS_LABEL[ds]}</span>
                 : <span style={{ color: palette.textMuted }}>{STATUS_LABEL[ds]}</span>}
-                {custody && <div style={{ color: palette.textMuted, fontSize: 10 }}>{custody}</div>}</td>
+                {custody && <div style={{ color: palette.textMuted, fontSize: 10 }}>{custody}</div>}
+                {order.held?.bookPriceReason && <div style={{ color: palette.textMuted, fontSize: 10 }}>{order.held.bookPriceReason}</div>}</td>
               <td data-column="actions">{order.held?.trail && !order.held.trail.retired && !order.held.trail.triggered && ["WAITING","ARMED"].includes(order.held.phase) && <button type="button" aria-label="Edit trail" onClick={()=>{const current=stores.exec.liveOrder(order.id)??order;setTrailEdit({order:current,config:current.held!.trail!.config});}}>Edit</button>}{order.held?.trail && !order.held.trail.retired && order.held.phase==="PAUSED" && <button type="button" aria-label="Resume trail" onClick={()=>void oc.resumeHeld(order.venue,order.id)}>Resume</button>}
                 {(order.symbol.startsWith("PERP.MEXC.") || order.wholePositionProtection || order.perpetualRisk?.wholePosition) &&
                   order.held?.phase === "PAUSED" &&

@@ -27,6 +27,8 @@ const defaultRecoverSnapshotTimeout = 5 * time.Second
 type Command interface{ isCommand() }
 
 type SubmitOrder struct {
+	BookPrice           *BookPrice
+	BookSizing          *BookSizing
 	Perpetual           *PerpetualOrder
 	Venue               VenueID
 	Symbol              string
@@ -1070,6 +1072,22 @@ func (c *Core) handleSubmit(ctx context.Context, cm SubmitOrder) CmdAck {
 		ClientOrderID: c.idgen.Next(),
 		Perpetual:     cm.Perpetual,
 	}
+	var bookReason string
+	if cm.BookPrice != nil {
+		if !strings.HasPrefix(req.Symbol, "US.") || !cm.BookPrice.valid() ||
+			(req.Type != TypeLimit && req.Type != TypeStopLimit && req.Type != TypeLimitIfTouched) {
+			return CmdAck{Reason: "invalid U.S. stock book price setting", OrderID: req.ClientOrderID}
+		}
+		if req.Type == TypeLimit {
+			req.LimitPrice, bookReason = c.resolveBookPrice(req.Symbol, req.Side, *cm.BookPrice)
+			if req.LimitPrice <= 0 {
+				return CmdAck{Reason: bookReason, OrderID: req.ClientOrderID}
+			}
+			if cm.BookSizing != nil {
+				req.Qty = c.sizeBookOrder(req, *cm.BookSizing)
+			}
+		}
+	}
 	if instrument.IsPerpetual(req.Symbol) || req.Perpetual != nil {
 		if err := c.validatePerpetual(&req, ""); err != nil {
 			return CmdAck{Reason: err.Error(), OrderID: req.ClientOrderID}
@@ -1144,6 +1162,9 @@ func (c *Core) handleSubmit(ctx context.Context, cm SubmitOrder) CmdAck {
 				}
 			}
 		}
+	}
+	if cm.BookPrice != nil && req.Type != TypeLimit && route != RouteEngineHeld {
+		return CmdAck{Reason: "book pricing requires eTape-held custody", OrderID: req.ClientOrderID}
 	}
 	if strings.HasPrefix(req.Symbol, "US.") && req.Qty != math.Trunc(req.Qty) && req.Session == SessionAuto && route == RouteNative {
 		switch session.PhaseAt(c.clk.Now()) {
@@ -1221,7 +1242,7 @@ func (c *Core) handleSubmit(ctx context.Context, cm SubmitOrder) CmdAck {
 		if deferred {
 			o.DeferredPositionPct = cm.DeferredPositionPct
 		}
-		o.Held = &HeldOrder{Phase: HeldWaiting, DeadlineMs: deadline.UnixMilli()}
+		o.Held = &HeldOrder{Phase: HeldWaiting, DeadlineMs: deadline.UnixMilli(), BookPrice: cm.BookPrice}
 		if err := c.appendAndFold(OrderSubmitted{Order: o}, SrcLocal); err != nil {
 			c.heldDemand.Release(req.ClientOrderID)
 			return CmdAck{Accepted: false, Reason: "event append failed: " + err.Error(), OrderID: req.ClientOrderID}
@@ -1243,7 +1264,7 @@ func (c *Core) handleSubmit(ctx context.Context, cm SubmitOrder) CmdAck {
 		return CmdAck{Accepted: false, Reason: "event append failed: " + err.Error(), OrderID: req.ClientOrderID}
 	}
 	go c.postSubmit(ctx, b, req, guarded)
-	return CmdAck{Accepted: true, OrderID: req.ClientOrderID}
+	return CmdAck{Accepted: true, OrderID: req.ClientOrderID, Reason: bookReason}
 }
 
 func newOrderFromRequest(req OrderRequest, now int64) Order {

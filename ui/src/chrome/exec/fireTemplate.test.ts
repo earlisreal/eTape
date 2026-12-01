@@ -66,6 +66,17 @@ describe("fireTemplate — place templates", () => {
     expect(oc.submit).toHaveBeenCalledTimes(1);
   });
 
+  it("requests engine pricing and sizing when a book level is selected", () => {
+    const oc = makeOc();
+    fireTemplate({...PLACE_TEMPLATE, bookLevel: 5, priceOffset: 0.05, priceOffsetUnit: "%"},
+      baseCtx({quote: undefined}), oc, makeToast(), {gateArm: true});
+    expect(oc.submit).toHaveBeenCalledWith(expect.objectContaining({
+      symbol: "US.AAPL", qty: 0, limitPrice: 0,
+      bookPrice: {level: 5, side: "ASK", offset: {value: 0.05, unit: "%"}},
+      bookSizing: {mode: "Dollar", value: 5000},
+    }), expect.any(String));
+  });
+
   it("danger-toasts and does not submit when quote is missing", () => {
     const oc = makeOc();
     const toast = makeToast();

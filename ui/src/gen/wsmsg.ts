@@ -248,6 +248,7 @@ export interface PerpetualRiskTerms {
   wholePosition?: boolean;
 }
 export interface LimitCushion {
+  bookLevel?: number /* int */;
   value: number /* float64 */;
   unit: string;
 }
@@ -356,6 +357,8 @@ export interface SubmitPerpetualRiskEntryArgs {
   sharedStopId?: string;
 }
 export interface HeldOrder {
+  bookPrice?: BookPrice;
+  bookPriceReason?: string;
   marketChild?: boolean;
   perpetualTriggered?: boolean;
   trail?: TrailState;
@@ -373,6 +376,7 @@ export interface TrailSessions {
   post: boolean;
 }
 export interface TrailConfig {
+  bookLevel?: number /* int */;
   mode: string;
   value: number /* float64 */;
   sessions: TrailSessions;
@@ -808,7 +812,18 @@ export interface SysEvent {
    */
   level?: string;
 }
+export interface BookPrice {
+  level: number /* int */;
+  side?: string;
+  offset: LimitCushion;
+}
+export interface BookSizing {
+  mode: string;
+  value: number /* float64 */;
+}
 export interface SubmitOrderArgs {
+  bookPrice?: BookPrice;
+  bookSizing?: BookSizing;
   venue: string;
   symbol: string;
   side: Side;

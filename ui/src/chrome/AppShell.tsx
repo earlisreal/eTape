@@ -429,7 +429,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
     window.addEventListener("focus", activateFocusedPanel);
     return () => window.removeEventListener("focus", activateFocusedPanel);
   }, [activatePanelTarget, alertNavigation]);
-  useHotkeys({ stores, commands, target: hotkeyTarget });
+  useHotkeys({ stores, commands, target: hotkeyTarget, demandRegistry });
   // Auto-unlock-on-startup (fire-once latch — see the hook's own comment):
   // arms trading automatically once the engine connection is up, if the user
   // opted in via Settings → General. `orderConfig` is read here (rather than

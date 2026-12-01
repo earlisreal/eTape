@@ -1,3 +1,4 @@
+import { useOptionalOrderConfig } from "./exec/useOrderConfig";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { DockviewPanelApi } from "dockview";
@@ -224,6 +225,16 @@ export function PanelFrame(
       if (group !== null) setSymbol(linkGroups.symbolFor(group));
     });
   }, [linkGroups, group]);
+
+  const {config: orderConfig} = useOptionalOrderConfig();
+  const usesBookDeck = config.panelId === "order-ticket" && orderConfig.templates.some(t =>
+    t.kind === "place" && t.type === "LIMIT" && t.bookLevel && t.deck);
+  useEffect(() => {
+    if (!usesBookDeck || !rawSymbol?.startsWith("US.")) return;
+    const id = config.id + "/deck-book";
+    void demandRegistry.ensure(id, rawSymbol, "book");
+    return () => demandRegistry.release(id);
+  }, [usesBookDeck, rawSymbol, config.id, demandRegistry]);
 
   const def = PANELS[config.panelId];
   const demandProfile = config.panelId === "order-ticket" && rawSymbol?.startsWith("PERP.") ? "focused" : def?.demand;

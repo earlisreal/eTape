@@ -95,7 +95,7 @@ export function ChartConditionalOrderEntry(props: Props): JSX.Element {
     const root = rootRef.current;
     const facade = latest.current.facadeRef.current;
     if (!root || !facade) return;
-    const detail = root.querySelector<HTMLElement>("[data-entry-detail]");
+	const detail = root.querySelector<HTMLElement>("[data-entry-detail]");
     const line = root.querySelector<HTMLElement>("[data-entry-line]");
     const label = root.querySelector<HTMLElement>("[data-entry-preview-price]");
     if (line) { line.style.top = `${y}px`; line.style.right = `${facade.priceScaleWidth()}px`; }
@@ -195,7 +195,8 @@ export function ChartConditionalOrderEntry(props: Props): JSX.Element {
 	const litCustody = route?.route === "ENGINE_HELD" && resolved.template.type === "LIMIT_IF_TOUCHED"
 		? " · Held by eTape — no broker order before activation; trigger source: primary moomoo OpenD Last-Eligible Prints; engine or feed loss pauses evaluation."
 		: "";
-	const detail = `${size}\n${resolved.template.side} ${resolved.template.type === "LIMIT_IF_TOUCHED" ? "LIT" : "STOP-LIMIT"} · limit ${args.limitPrice.toFixed(args.limitPrice < 1 ? 4 : 2)}\n${args.tif}/${route?.effectiveSession ?? args.session} · ${routeText}${deadline}${litCustody}\n${venue || "no venue"} · ${env}`;
+	const priceDetail = args.bookPrice ? "Book level " + args.bookPrice.level + " at trigger" : "limit " + args.limitPrice.toFixed(args.limitPrice < 1 ? 4 : 2);
+	const detail = `${size}\n${resolved.template.side} ${resolved.template.type === "LIMIT_IF_TOUCHED" ? "LIT" : "STOP-LIMIT"} · ${priceDetail}\n${args.tif}/${route?.effectiveSession ?? args.session} · ${routeText}${deadline}${litCustody}\n${venue || "no venue"} · ${env}`;
     const invalid = latest.current.group === null ? "Pin a Link Group to enable chart orders."
       : !venue ? "Choose an execution venue for this Link Group."
       : !latest.current.symbol ? "Choose a symbol."
@@ -203,6 +204,8 @@ export function ChartConditionalOrderEntry(props: Props): JSX.Element {
       : !venueStatus?.connected ? "Execution venue is disconnected."
       : venueStatus.reconcilePending ? "Execution venue is reconciling."
       : args.deferredPositionPct !== undefined && venueStatus.flattenPending ? "Venue flatten is awaiting reconciliation."
+      : args.bookPrice && !args.symbol.startsWith("US.") ? "Book level pricing requires a U.S. stock."
+      : args.bookPrice && route?.route === "NATIVE" ? "Book level pricing requires eTape-held custody."
       : !route && !routePending ? "Engine route preview unavailable."
 		: route?.route === "UNSUPPORTED" ? route.reason || `This ${resolved.template.type === "LIMIT_IF_TOUCHED" ? "LIT" : "stop-limit"} session is unsupported.`
       : args.deferredPositionPct !== undefined && !venueStatus.positionDataReady ? "Position cache is reconciling; percentage stop-sell is unavailable."

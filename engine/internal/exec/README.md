@@ -90,6 +90,16 @@ stop retains its original venue and exact position ID across Link Group changes.
 The live account acknowledgement covers this whole-position behavior.
 [Plan and exchange verification](../../../docs/plans/2026-11-20-bingx-chart-risk-entry.md)
 
+## Order book depth pricing
+
+U.S. stock Book level recipes use the closest usable level on the selected
+side of the current OpenD subscription. The engine resolves the child price
+after a conditional trigger qualifies and persists that price with the
+activation. Missing depth blocks an immediate submission or skips the held
+opening. A confirmed protective exit uses a fresh qualifying crossing price
+or its saved stop price when depth is unavailable. RTH Market on Trigger
+continues to take precedence for stock Chart Risk Entry.
+
 ## Trailing stops
 
 `SubmitTrail` admits one reducing SELL/COVER strategy per venue and symbol.

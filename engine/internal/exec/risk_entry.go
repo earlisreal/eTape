@@ -4,13 +4,15 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/earlisreal/eTape/engine/internal/session"
 )
 
 type LimitCushion struct {
-	Value float64 `json:"value"`
-	Unit  string  `json:"unit"`
+	BookLevel int     `json:"bookLevel,omitempty"`
+	Value     float64 `json:"value"`
+	Unit      string  `json:"unit"`
 }
 
 // RiskEntry retains per-entry sizing; adds link to the original protection owner.
@@ -66,6 +68,12 @@ func riskLimit(stop float64, cushion LimitCushion, buy bool) (float64, error) {
 		(cushion.Unit != "" && cushion.Unit != "$" && cushion.Unit != "%") {
 		return 0, fmt.Errorf("invalid trigger or Limit Cushion")
 	}
+	if cushion.BookLevel != 0 {
+		if cushion.BookLevel < 1 || cushion.BookLevel > 60 {
+			return 0, fmt.Errorf("invalid Book level")
+		}
+		return stop, nil
+	}
 	distance := cushion.Value
 	if cushion.Unit == "%" {
 		distance = stop * cushion.Value / 100
@@ -99,7 +107,7 @@ func riskShares(budget, buyLimit, sellLimit, funds float64) float64 {
 }
 
 func resolveStockCushion(cushion LimitCushion, pct *float64, entry, stop float64) LimitCushion {
-	if pct == nil {
+	if pct == nil || cushion.BookLevel != 0 {
 		return cushion
 	}
 	return LimitCushion{Value: math.Abs(entry-stop) * *pct / 100, Unit: "$"}
@@ -144,6 +152,9 @@ func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry) CmdAck {
 	}
 	if c.brokers[cm.Venue] == nil || cm.Symbol == "" {
 		return blocked("missing symbol or execution venue")
+	}
+	if (cm.BuyCushion.BookLevel != 0 || cm.SellCushion.BookLevel != 0) && !strings.HasPrefix(cm.Symbol, "US.") {
+		return blocked("book levels require a U.S. stock")
 	}
 	phase := session.PhaseAt(c.clk.Now())
 	if phase != session.PreMarket && phase != session.RTH && phase != session.PostMarket {
@@ -267,8 +278,8 @@ func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry) CmdAck {
 	if orderSession == SessionRTH {
 		deadline = schedule.Close.UnixMilli()
 	}
-	entry.Held = &HeldOrder{Phase: HeldWaiting, DeadlineMs: deadline}
-	stop.Held = &HeldOrder{Phase: HeldWaiting, DeadlineMs: deadline, PausedReason: "awaiting entry fills"}
+	entry.Held = &HeldOrder{Phase: HeldWaiting, DeadlineMs: deadline, BookPrice: cushionBookPrice(cm.BuyCushion)}
+	stop.Held = &HeldOrder{Phase: HeldWaiting, DeadlineMs: deadline, PausedReason: "awaiting entry fills", BookPrice: cushionBookPrice(cm.SellCushion)}
 	if cm.Protection != nil && owner.ID == "" {
 		config := *cm.Protection
 		if config.Pricing != "CUSHION" && config.Pricing != "" {
@@ -333,8 +344,9 @@ func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry) CmdAck {
 		}
 		return blocked("event append failed: " + err.Error())
 	}
+	c.requestProtectionBook(entry)
 	if fresh && c.freshEligiblePrint(last) && deadline > c.now() && StopLimitTriggered(entry.Side, last.Price, entry.StopPrice) {
-		c.activateHeld(ctx, entry)
+		c.activateHeldAt(ctx, entry, last)
 	}
 	c.requestProtectionBook(stop)
 	return CmdAck{Accepted: true, OrderID: entry.ID}
@@ -459,13 +471,13 @@ func (c *Core) syncRiskProtection(ctx context.Context, entry Order, reconciling 
 	late := newOrderFromRequest(OrderRequest{Venue: entry.Venue, Symbol: entry.Symbol, Side: stop.Side, Type: TypeStopLimit, TIF: TIFDay, Session: stop.Session,
 		Qty: qty, LimitPrice: stop.LimitPrice, StopPrice: stop.StopPrice, ClientOrderID: c.idgen.Next()}, c.now())
 	late.RiskEntryID = entry.ID
-	late.Held = &HeldOrder{Phase: HeldWaiting, DeadlineMs: stop.Held.DeadlineMs}
+	late.Held = &HeldOrder{Phase: HeldWaiting, DeadlineMs: stop.Held.DeadlineMs, BookPrice: stop.Held.BookPrice}
 	if stop.Held.Trail != nil {
 		trail := *stop.Held.Trail
 		trail.ReservedQty = qty
 		late.Held.Trail = &trail
 		late.Held.ResolvedQty = qty
-		if trail.Config.Pricing == "QUOTE" {
+		if trail.Config.Pricing == "QUOTE" && trail.Config.BookLevel == 0 {
 			late.Held.Phase = HeldWaitingQuote
 			late.Held.PausedReason = "late entry fill; waiting for execution quote"
 		}

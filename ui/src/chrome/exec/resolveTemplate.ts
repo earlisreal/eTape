@@ -23,7 +23,9 @@ function displayPrice(price: number): string { return price < 1 ? price.toFixed(
 
 export function resolvePlaceTemplate(t: PlaceOrderTemplate, ctx: ResolveContext): ResolvedPlace {
   const sourcePrice = resolvePrice(t.priceSource, t.priceOffset, t.priceOffsetUnit, ctx.quote);
-  const limitPrice = t.type === "STOP_LIMIT" || t.type === "LIMIT_IF_TOUCHED"
+  const bookPrice = t.bookLevel && (t.type === "STOP_LIMIT" || t.type === "LIMIT_IF_TOUCHED")
+    ? {level: t.bookLevel, offset: {value: 0, unit: "$"}} : undefined;
+  const limitPrice = bookPrice ? sourcePrice : t.type === "STOP_LIMIT" || t.type === "LIMIT_IF_TOUCHED"
     ? resolveLimitCushionPrice(t.side, sourcePrice, t.limitCushion ?? 0, t.limitCushionUnit)
     : sourcePrice;
   const deferredPositionPct = t.side === "SELL" && t.type === "STOP_LIMIT" && t.sizing.mode === "PositionFraction"
@@ -49,9 +51,10 @@ export function resolvePlaceTemplate(t: PlaceOrderTemplate, ctx: ResolveContext)
   const args: SubmitOrderArgs = {
     venue: ctx.venue, symbol: ctx.symbol, side: o.side, type: o.type, tif: o.tif, session: o.session,
     qty: o.qty, limitPrice: o.limitPrice, stopPrice: o.stopPrice,
+    ...(bookPrice ? {bookPrice} : {}),
     ...(o.deferredPositionPct !== undefined ? { deferredPositionPct: o.deferredPositionPct } : {}),
   };
-  const tail = o.type === "MARKET" ? "MKT" : o.type === "STOP_LIMIT" || o.type === "LIMIT_IF_TOUCHED"
+  const tail = bookPrice ? [displayPrice(o.stopPrice), "→ Book level", bookPrice.level, abbrevType(o.type)].join(" ") : o.type === "MARKET" ? "MKT" : o.type === "STOP_LIMIT" || o.type === "LIMIT_IF_TOUCHED"
     ? `${displayPrice(o.stopPrice)}→${displayPrice(o.limitPrice)} ${abbrevType(o.type)}`
     : `${o.limitPrice.toFixed(2)} ${abbrevType(o.type)}`;
   const size = o.deferredPositionPct === undefined

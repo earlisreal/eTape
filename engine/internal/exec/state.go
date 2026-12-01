@@ -159,13 +159,19 @@ func (s *State) Apply(ev Event) {
 	case HeldOrderChanged:
 		s.mutate(e.V, e.OID, e.Ts, func(o *Order) {
 			held := e.Held
+			newBookChild := held.BookLimitPrice > 0 && (o.Held == nil || o.Held.ChildClientID != held.ChildClientID)
 			if held.Trail != nil && held.Trail.ReservedQty > 0 {
 				held.ResolvedQty = held.Trail.ReservedQty
 			}
 			o.Held = &held
 			if held.Trail != nil {
 				o.StopPrice = held.Trail.Stop
-				o.LimitPrice = held.Trail.Limit
+				if held.BookLimitPrice == 0 {
+					o.LimitPrice = held.Trail.Limit
+				}
+			}
+			if newBookChild {
+				o.LimitPrice = held.BookLimitPrice
 			}
 			if held.ResolvedQty > 0 {
 				o.Qty, o.LeavesQty = held.ResolvedQty, held.ResolvedQty-o.ExecutedQty

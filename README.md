@@ -193,6 +193,21 @@ session:
 ./run.sh demo 42       # Windows: run.cmd demo 42
 ```
 
+### Book level pricing
+
+In **Settings → Orders & hotkeys**, select Bid or Ask on a U.S. stock Limit
+template and enter a Book level. An empty level uses the original best-quote
+pricing. The same template applies to its hotkey and Deck Button. The selected
+side uses the closest available level when the book is shallow. Choose
+**Book level** in the Limit Cushion selector for an eTape-held conditional
+order or either leg of a stock Chart Risk Entry. For a standalone Trailing
+Stop, set the level under Quote Offset.
+
+Chart Risk Entry uses the drawn trigger to size each leg set to Book level.
+The resulting loss is an estimate and can differ from the risk budget.
+See the [order book depth plan](docs/plans/2026-12-01-order-book-depth-pricing.md)
+for trigger-time pricing and fallback behavior.
+
 ## Live market data: moomoo OpenD
 
 eTape's live market data comes from **moomoo OpenD**, the local gateway that ships with

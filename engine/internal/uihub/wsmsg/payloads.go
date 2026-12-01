@@ -155,8 +155,9 @@ type PerpetualRiskTerms struct {
 }
 
 type LimitCushion struct {
-	Value float64 `json:"value"`
-	Unit  string  `json:"unit"`
+	BookLevel int     `json:"bookLevel,omitempty"`
+	Value     float64 `json:"value"`
+	Unit      string  `json:"unit"`
 }
 
 type RiskEntry struct {
@@ -277,6 +278,8 @@ type SubmitPerpetualRiskEntryArgs struct {
 }
 
 type HeldOrder struct {
+	BookPrice          *BookPrice  `json:"bookPrice,omitempty"`
+	BookPriceReason    string      `json:"bookPriceReason,omitempty"`
 	MarketChild        bool        `json:"marketChild,omitempty"`
 	PerpetualTriggered bool        `json:"perpetualTriggered,omitempty"`
 	Trail              *TrailState `json:"trail,omitempty"`
@@ -295,6 +298,7 @@ type TrailSessions struct {
 	Post bool `json:"post"`
 }
 type TrailConfig struct {
+	BookLevel int           `json:"bookLevel,omitempty"`
 	Mode      string        `json:"mode"`
 	Value     float64       `json:"value"`
 	Sessions  TrailSessions `json:"sessions"`
@@ -751,7 +755,20 @@ type SysEvent struct {
 // ---- command / query argument DTOs (moved from wsmsg.go so tygo can still
 // generate them while wsmsg.go itself is excluded — see tygo.yaml) ----
 
+type BookPrice struct {
+	Level  int          `json:"level"`
+	Side   string       `json:"side,omitempty"`
+	Offset LimitCushion `json:"offset"`
+}
+
+type BookSizing struct {
+	Mode  string  `json:"mode"`
+	Value float64 `json:"value"`
+}
+
 type SubmitOrderArgs struct {
+	BookPrice           *BookPrice      `json:"bookPrice,omitempty"`
+	BookSizing          *BookSizing     `json:"bookSizing,omitempty"`
 	Venue               string          `json:"venue"`
 	Symbol              string          `json:"symbol"`
 	Side                Side            `json:"side"`

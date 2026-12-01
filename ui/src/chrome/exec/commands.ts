@@ -117,9 +117,9 @@ export class OrderCommands {
       this.d.sound?.orderRejected();
       return;
     }
-    if (ack.orderId) this.d.exec.addOptimistic({ args: request, id: ack.orderId, createdMs: this.d.now() });
+    if (ack.orderId && !(request.type === "LIMIT" && request.bookPrice)) this.d.exec.addOptimistic({ args: request, id: ack.orderId, createdMs: this.d.now() });
     this.d.sound?.orderPlaced(args.side);
-    this.d.toast.push({ level: "info", text: custody ? `${flash} · ${custody}` : flash });
+    this.d.toast.push({ level: "info", text: [flash, custody, ack.reason].filter(Boolean).join(" · ") });
   }
 
   async cancel(venue: VenueID, orderId: string): Promise<void> {

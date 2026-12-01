@@ -121,7 +121,7 @@ func (c *Core) observeProtectionPrice(p EligiblePrint) {
 }
 
 func (c *Core) requestProtectionBook(o Order) {
-	if !c.protectiveOrder(o) || c.protectionBooks[o.ID] {
+	if (!c.protectiveOrder(o) && (o.Held == nil || o.Held.BookPrice == nil)) || c.protectionBooks[o.ID] {
 		return
 	}
 	if d, ok := c.heldDemand.(ProtectionBookDemandController); ok {
@@ -135,14 +135,14 @@ func (c *Core) requestProtectionBook(o Order) {
 
 func (c *Core) activateProtectedStop(ctx context.Context, o Order, p EligiblePrint) {
 	if !c.protectiveOrder(o) {
-		c.activateHeld(ctx, o)
+		c.activateHeldAt(ctx, o, p)
 		return
 	}
 	if !c.protectionCanWait(o) {
 		return
 	}
 	if c.protectionPriceAccepted(p) {
-		c.activateHeld(ctx, o)
+		c.activateHeldAt(ctx, o, p)
 		return
 	}
 	c.deferProtection(o, p)
@@ -189,9 +189,11 @@ func (c *Core) authorizeProtection(ctx context.Context, o Order, a pendingProtec
 	delete(c.protectionPending, o.ID)
 	c.logProtection(o, a, reason)
 	if o.Held.Trail != nil {
-		c.advanceTrailPrice(ctx, o, a.print, false, true)
-	} else {
+		c.advanceTrailPrice(ctx, o, a.print, false, reason)
+	} else if reason == "timeout" {
 		c.activateHeld(ctx, o)
+	} else {
+		c.activateHeldAt(ctx, o, a.print)
 	}
 }
 

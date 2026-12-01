@@ -853,7 +853,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		hub.SetFeed(router)
 		if fd, ok := feedForHub.(*opend.OpenDFeed); ok {
 			execCore.Do(exec.ConfigureHeldDemand{Demand: engineHeldDemand{feed: router, wait: fd.WaitTickerActive,
-				waitExecution: fd.WaitExecutionActive, bookCoverage: fd.TrailBookCoverage}})
+				waitExecution: fd.WaitExecutionActive, bookCoverage: fd.TrailBookCoverage, bookLoss: fd.BookLoss}})
 		}
 		for _, vb := range vbs {
 			if paper, ok := vb.Broker.(*sim.PerpetualSimulator); ok {
@@ -1346,7 +1346,7 @@ func markBridge(ctx context.Context, core *md.Core, execCore *exec.Core, sinks [
 				execCore.FeedEligiblePrint(ctx, exec.EligiblePrint{Symbol: p.Symbol, Price: p.Price, TsMs: p.TsMs, RecvTsMs: p.RecvTsMs, ReceiptMs: p.ReceiptMs, Seq: p.Seq, Gap: p.Gap})
 			}
 			if b := e.Book; b != nil {
-				execCore.FeedTrailBook(ctx, exec.TrailBook{Symbol: b.Symbol, Bid: b.Bid, Ask: b.Ask, Generation: b.Generation, Coverage: b.Coverage, ReceiptMs: b.ReceiptMs, BidTsMs: b.BidTsMs, AskTsMs: b.AskTsMs})
+				execCore.FeedTrailBook(ctx, exec.TrailBook{Symbol: b.Symbol, Bid: b.Bid, Ask: b.Ask, Bids: b.Bids, Asks: b.Asks, Loss: b.Loss, Seed: b.Seed, Generation: b.Generation, Coverage: b.Coverage, ReceiptMs: b.ReceiptMs, BidTsMs: b.BidTsMs, AskTsMs: b.AskTsMs})
 			}
 			if b := e.Candle; b != nil {
 				execCore.FeedTrailCandle(ctx, exec.TrailCandle{Symbol: b.Symbol, Timeframe: b.Timeframe, StartMs: b.StartMs, EndMs: b.EndMs, Low: b.Low, High: b.High, Verified: b.Verified})
@@ -1391,6 +1391,14 @@ type engineHeldDemand struct {
 	wait          func(context.Context, string) error
 	waitExecution func(context.Context, string, []feed.SubType) error
 	bookCoverage  func(string) uint64
+	bookLoss      func() uint64
+}
+
+func (d engineHeldDemand) BookLoss() uint64 {
+	if d.bookLoss == nil {
+		return 0
+	}
+	return d.bookLoss()
 }
 
 func (d engineHeldDemand) TrailBookCoverage(symbol string) uint64 {

@@ -1,4 +1,5 @@
 import { useEffect } from "react";
+import type { DemandRegistry } from "../../wire/DemandRegistry";
 import type { AckMsg } from "../../wire/contract";
 import type { Stores } from "../../data/registry";
 import type { HotkeyTarget } from "../hotkeyTarget";
@@ -23,11 +24,20 @@ function isEditableFocus(): boolean {
   return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || (active as HTMLElement).isContentEditable;
 }
 
-export function useHotkeys(opts: { stores: Stores; commands: Cmd; target: HotkeyTarget | null }): void {
-  const { stores, commands, target } = opts;
+export function useHotkeys(opts: { stores: Stores; commands: Cmd; target: HotkeyTarget | null; demandRegistry?: DemandRegistry }): void {
+  const { stores, commands, target, demandRegistry } = opts;
   const toast = useToasts();
   const oc = useOrderCommands(commands, stores.exec, toast);
   const { config } = useOrderConfig(); // shared context (mounted in App via OrderConfigProvider)
+
+  const symbol = target?.symbol;
+  const needsBook = config.templates.some(t => t.kind === "place" && t.type === "LIMIT" && t.bookLevel && t.hotkey);
+  useEffect(() => {
+    if (!needsBook || !symbol?.startsWith("US.") || !demandRegistry) return;
+    const id = "hotkey-book";
+    void demandRegistry.ensure(id, symbol, "book");
+    return () => demandRegistry.release(id);
+  }, [demandRegistry, needsBook, symbol]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

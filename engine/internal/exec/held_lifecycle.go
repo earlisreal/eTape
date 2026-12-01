@@ -296,6 +296,10 @@ func (c *Core) heldGate(req OrderRequest, orderID string) (bool, string) {
 }
 
 func (c *Core) activateHeld(ctx context.Context, o Order) {
+	c.activateHeldAt(ctx, o, EligiblePrint{})
+}
+
+func (c *Core) activateHeldAt(ctx context.Context, o Order, trigger EligiblePrint) {
 	if o.Held == nil || !o.Working() || o.Held.Phase == HeldActivating || o.Held.Phase == HeldWorking || o.Held.CancelRequested || o.Held.Trail != nil && (o.Held.Trail.Retired || !o.Held.Trail.Config.Sessions.allows(c.clk.Now())) {
 		return
 	}
@@ -425,6 +429,30 @@ func (c *Core) activateHeld(ctx context.Context, o Order) {
 			return
 		}
 	}
+	var bookReason string
+	recipe := o.Held.BookPrice
+	if trail := o.Held.Trail; trail != nil && trail.Config.Pricing == "QUOTE" && trail.Config.BookLevel != 0 {
+		recipe = &BookPrice{Level: trail.Config.BookLevel, Side: trail.Config.QuoteSide, Offset: trail.Config.Offset}
+	}
+	if child.Type == TypeLimit && recipe != nil {
+		child.LimitPrice, bookReason = c.resolveBookPrice(o.Symbol, o.Side, *recipe)
+		if child.LimitPrice <= 0 {
+			if !c.protectiveOrder(o) || !reducesPosition(c.state, child) {
+				if err := c.appendAndFold(OrderRejected{V: o.Venue, OID: o.ID, Reason: bookReason, Ts: c.now()}, SrcLocal); err != nil {
+					c.syslog("exec.held", "persist book price rejection "+o.ID+": "+err.Error())
+					return
+				}
+				c.releaseHeld(o.ID)
+				return
+			}
+			child.LimitPrice, bookReason = o.StopPrice, "book unavailable; saved stop price used"
+			if trigger.Symbol == o.Symbol && c.freshEligiblePrint(trigger) {
+				if price := roundTrailPrice(trigger.Price, o.Side); finitePositive(price) {
+					child.LimitPrice, bookReason = price, "book unavailable; trigger trade used"
+				}
+			}
+		}
+	}
 	if reason := c.stockFractionalReason(child); reason != "" {
 		c.changeHeld(o, HeldPaused, reason, false)
 		return
@@ -448,6 +476,9 @@ func (c *Core) activateHeld(ctx context.Context, o Order) {
 	}
 	h.ChildClientID = o.ID
 	h.MarketChild = child.Type == TypeMarket
+	if bookReason != "" {
+		h.BookPriceReason, h.BookLimitPrice = bookReason, child.LimitPrice
+	}
 	var event Event = HeldOrderChanged{V: o.Venue, OID: o.ID, Held: h, Ts: c.now()}
 	if o.Perpetual.IsRiskEntry() && child.TIF == TIFGTC {
 		o.Held, o.Perpetual, o.UpdatedMs = &h, child.Perpetual, c.now()
@@ -707,7 +738,7 @@ func (c *Core) handleResumeHeld(ctx context.Context, cm ResumeHeldOrder) CmdAck 
 	c.requestProtectionBook(c.order(o.ID))
 	if o.Held.Trail != nil {
 		if o.Held.Trail.Triggered {
-			if o.Held.Trail.Config.Pricing == "QUOTE" {
+			if o.Held.Trail.Config.Pricing == "QUOTE" && o.Held.Trail.Config.BookLevel == 0 {
 				c.changeHeld(c.order(o.ID), HeldWaitingQuote, "waiting for execution quote", false)
 				c.activateTrailQuote(ctx, c.order(o.ID))
 			} else {

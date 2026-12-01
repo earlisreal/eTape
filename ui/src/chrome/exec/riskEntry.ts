@@ -31,11 +31,11 @@ export function riskEntryAddTemplate(template: RiskEntryTemplate, owner?: Order,
 export function riskEntrySize(template: RiskEntryTemplate, buyStop: number, sellStop: number, cash: number, bp: number, savedBudget?: number, short = false, shortFunds = bp, fractional = false) {
     const gap = Math.abs(buyStop - sellStop);
     const resolve = (cushion: RiskEntryTemplate["buyCushion"], pct: number | undefined) =>
-        pct === undefined ? cushion : { value: gap * pct / 100, unit: "$" };
+        pct === undefined || cushion.bookLevel ? cushion : { value: gap * pct / 100, unit: "$" };
     const buyCushion = resolve(template.buyCushion, template.entryStopDistancePct);
     const sellCushion = resolve(template.sellCushion, template.protectionStopDistancePct);
-    const buyLimit = resolveLimitCushionPrice(short ? "SHORT" : "BUY", buyStop, buyCushion.value, buyCushion.unit === "%" ? "%" : "$");
-    const sellLimit = resolveLimitCushionPrice(short ? "COVER" : "SELL", sellStop, sellCushion.value, sellCushion.unit === "%" ? "%" : "$");
+    const buyLimit = buyCushion.bookLevel ? buyStop : resolveLimitCushionPrice(short ? "SHORT" : "BUY", buyStop, buyCushion.value, buyCushion.unit === "%" ? "%" : "$");
+    const sellLimit = sellCushion.bookLevel ? sellStop : resolveLimitCushionPrice(short ? "COVER" : "SELL", sellStop, sellCushion.value, sellCushion.unit === "%" ? "%" : "$");
     const budget = savedBudget ?? (template.mode === "Dollar" ? template.value : (template.mode === "CashPct" ? cash : bp) * template.value / 100);
     const funds = short ? shortFunds : template.mode === "CashPct" ? cash : bp;
     const distance = Math.round((short ? sellLimit - buyLimit : buyLimit - sellLimit) * 10000) / 10000;

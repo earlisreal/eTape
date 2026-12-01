@@ -425,28 +425,35 @@ function TemplateCard({ t, palette, dup, chartBindingDup, isFirst, isLast, rawEd
           {(["buyCushion","sellCushion"] as const).filter(key => !t.perpetual || key === "buyCushion").map(key => {
             const pctKey = key === "buyCushion" ? "entryStopDistancePct" : "protectionStopDistancePct";
             const pct = t.perpetual ? undefined : t[pctKey];
+            const level = t.perpetual ? undefined : t[key].bookLevel;
             const rawKey = `${t.id}:${key}`;
             return <label key={key} style={fieldGroup}>
-            {key === "buyCushion" ? (t.auto && pct !== undefined ? "Stock Entry" : "Entry") : "Stock Protection"} Limit Cushion
-            <input className="field" aria-label={`${key}-${t.id}`} type="number" min="0" step="any"
-              value={rawEdits[rawKey] ?? pct ?? t[key].value} onBlur={() => clearRawEdit(rawKey)}
+            {key === "buyCushion" ? (t.auto && (pct !== undefined || level) ? "Stock Entry" : "Entry") : "Stock Protection"} Limit Cushion
+            <input className="field" aria-label={`${key}-${t.id}`} type="number" min={level ? 1 : 0} max={level ? 60 : undefined} step={level ? 1 : "any"}
+              value={rawEdits[rawKey] ?? level ?? pct ?? t[key].value} onBlur={() => clearRawEdit(rawKey)}
               onChange={e => {
                 setRawEdit(rawKey, e.target.value);
                 const value = Number(e.target.value);
+                if (level) {
+                  if (Number.isInteger(value) && value >= 1 && value <= 60) patch(t.id, {[key]: {...t[key], bookLevel: value}});
+                  return;
+                }
                 if (Number.isFinite(value) && value >= 0) patch(t.id, pct === undefined ? {[key]: {...t[key], value}} : {[pctKey]: value});
               }} />
-            <select className="field" aria-label={`${key}-unit-${t.id}`} value={pct === undefined ? t[key].unit : "stop"} onChange={e => {
+            <select className="field" aria-label={`${key}-unit-${t.id}`} value={level ? "book" : pct === undefined ? t[key].unit : "stop"} onChange={e => {
               clearRawEdit(rawKey);
-              if (e.target.value === "stop") patch(t.id, {[pctKey]: t[key].value});
-              else patch(t.id, {...(!t.perpetual ? {[pctKey]: undefined} : {}), [key]: {...t[key], unit: e.target.value}});
+              const {bookLevel, ...cushion} = t[key];
+              if (e.target.value === "book") patch(t.id, {[pctKey]: undefined, [key]: {...cushion, bookLevel: bookLevel ?? 1}});
+              else if (e.target.value === "stop") patch(t.id, {[pctKey]: cushion.value, [key]: cushion});
+              else patch(t.id, {...(!t.perpetual ? {[pctKey]: undefined} : {}), [key]: {...cushion, unit: e.target.value}});
             }}>
               <option value="$">{t.auto && key === "buyCushion" && pct === undefined ? "USD / USDT" : t.perpetual ? "USDT" : "$"}</option>
               <option value="%">% of price</option>
-              {!t.perpetual && <option value="stop">% of stop distance</option>}
+              {!t.perpetual && <><option value="stop">% of stop distance</option><option value="book">Book level</option></>}
             </select>
           </label>;
           })}
-          {t.auto && t.entryStopDistancePct !== undefined && <label style={fieldGroup}>
+          {t.auto && (t.entryStopDistancePct !== undefined || t.buyCushion.bookLevel) && <label style={fieldGroup}>
             Perpetual Entry Limit Cushion
             <input className="field" aria-label="Perpetual Entry Limit Cushion" type="number" min="0" step="any" value={t.buyCushion.value}
               onChange={e => patch(t.id, {buyCushion: {...t.buyCushion, value: Math.max(0, Number(e.target.value))}})} />
@@ -506,7 +513,11 @@ function TemplateCard({ t, palette, dup, chartBindingDup, isFirst, isLast, rawEd
               <div style={fieldGroup}>
                 <span style={fieldLabel}>Limit cushion</span>
                 <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-                  <StepField
+                  {t.bookLevel ? <input aria-label="Book level" className="field" type="number" min={1} max={60} step={1}
+                    value={t.bookLevel} onChange={e => {
+                      const level = Number(e.target.value);
+                      if (Number.isInteger(level) && level >= 1 && level <= 60) patch(t.id, {bookLevel: level});
+                    }} style={{width: 70}} /> : <StepField
                     ariaLabel={`limit-cushion-${t.id}`}
                     testid={`limit-cushion-${t.id}`}
                     value={rawEdits[`${t.id}:cushion`] ?? String(t.limitCushion ?? 0)}
@@ -524,9 +535,12 @@ function TemplateCard({ t, palette, dup, chartBindingDup, isFirst, isLast, rawEd
                       patch(t.id, { limitCushion: Math.max(0, t.limitCushion ?? 0) });
                     }}
                     style={{ width: 92 }}
-                  />
-                  <select aria-label={`limit-cushion-unit-${t.id}`} className="field" value={t.limitCushionUnit ?? "$"} onChange={(e) => patch(t.id, { limitCushionUnit: e.target.value as PriceOffsetUnit })} style={{ width: 44 }}>
-                    <option value="$">$</option><option value="%">%</option>
+                  />}
+                  <select aria-label={`limit-cushion-unit-${t.id}`} className="field" value={t.bookLevel ? "book" : t.limitCushionUnit ?? "$"} onChange={(e) => {
+                    if (e.target.value === "book") patch(t.id, {bookLevel: 1});
+                    else patch(t.id, {bookLevel: undefined, limitCushionUnit: e.target.value as PriceOffsetUnit});
+                  }}>
+                    <option value="$">$</option><option value="%">%</option><option value="book">Book level</option>
                   </select>
                 </div>
               </div>
@@ -553,6 +567,14 @@ function TemplateCard({ t, palette, dup, chartBindingDup, isFirst, isLast, rawEd
                 {SOURCES.map((x) => <option key={x}>{x}</option>)}
               </select>
             </div>
+            {t.type === "LIMIT" && (t.priceSource === "Bid" || t.priceSource === "Ask") && <label style={fieldGroup}>
+              <span style={fieldLabel}>Book level</span>
+              <input aria-label="Book level" className="field" type="number" min={1} max={60} step={1}
+                placeholder="Best quote" value={t.bookLevel ?? ""} onChange={e => {
+                  const level = Number(e.target.value);
+                  if (!e.target.value || Number.isInteger(level) && level >= 1 && level <= 60) patch(t.id, {bookLevel: level || undefined});
+                }} style={{width: 95}} />
+            </label>}
             <div style={fieldGroup}>
               <span style={fieldLabel}>Offset</span>
               <div style={{ display: "flex", gap: 4, alignItems: "center" }}>

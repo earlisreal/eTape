@@ -211,6 +211,9 @@ const (
 // HeldOrder is durable engine-side trigger state attached to the visible
 // parent order. ChildClientID is persisted before the first venue POST.
 type HeldOrder struct {
+	BookPrice           *BookPrice  `json:"bookPrice,omitempty"`
+	BookPriceReason     string      `json:"bookPriceReason,omitempty"`
+	BookLimitPrice      float64     `json:"bookLimitPrice,omitempty"`
 	MarketChild         bool        `json:"marketChild,omitempty"`
 	Trail               *TrailState `json:"trail,omitempty"`
 	Phase               HeldPhase   `json:"phase"`

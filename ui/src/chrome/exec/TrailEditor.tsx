@@ -13,8 +13,18 @@ export function TrailEditor({value:c,onChange,lockMode=false,lockSessions=false,
       {["10s","1m","5m","15m","30m","60m"].map(tf=><option key={tf}>{tf}</option>)}</select></label>{amount("Candle buffer","buffer")}</>:
       <label>Distance {c.mode==="PERCENT"?"%":"$"} <input aria-label="Trail distance" className="field" type="number" min="0" step="any" value={c.value||""} placeholder="required" onChange={e=>onChange({...c,value:Number(e.target.value)})} style={{width:85}}/></label>}
     {!lockSessions && <span>{(["pre","rth","post"] as const).map(s=><label key={s}><input type="checkbox" checked={c.sessions[s]} onChange={e=>onChange({...c,sessions:{...c.sessions,[s]:e.target.checked}})}/>{s.toUpperCase()} </label>)}</span>}
-    {!cushionOnly && <label>Execution <select aria-label="Trail execution" className="field" value={c.pricing} onChange={e=>onChange({...c,pricing:e.target.value})}><option value="QUOTE">Quote Offset</option><option value="CUSHION">Limit Cushion</option></select></label>}
-    {c.pricing==="QUOTE" && !cushionOnly?<><select aria-label="Trail quote side" className="field" value={c.quoteSide} onChange={e=>onChange({...c,quoteSide:e.target.value})}><option value="">Sell Bid / Cover Ask</option><option value="BID">Bid</option><option value="ASK">Ask</option></select>{amount("Quote offset","offset")}</>:!hideCushion && amount("Trail limit cushion","cushion")}
+    {!cushionOnly && <label>Execution <select aria-label="Trail execution" className="field" value={c.pricing} onChange={e=>{
+      const rest = {...c};
+      delete rest.bookLevel;
+      onChange({...rest, pricing:e.target.value});
+    }}><option value="QUOTE">Quote Offset</option><option value="CUSHION">Limit Cushion</option></select></label>}
+    {c.pricing==="QUOTE" && !cushionOnly?<><select aria-label="Trail quote side" className="field" value={c.quoteSide} onChange={e=>onChange({...c,quoteSide:e.target.value})}><option value="">Sell Bid / Cover Ask</option><option value="BID">Bid</option><option value="ASK">Ask</option></select><label>Book level <input aria-label="Trail book level" className="field" type="number" min={1} max={60} step={1}
+      placeholder="Best quote" value={c.bookLevel ?? ""} onChange={e => {
+        const level = Number(e.target.value);
+        const {bookLevel: previous, ...rest} = c;
+        if (!e.target.value) onChange(rest);
+        else if (Number.isInteger(level) && level >= 1 && level <= 60 && level !== previous) onChange({...c, bookLevel: level});
+      }} style={{width: 95}} /></label>{amount("Quote offset","offset")}</>:!hideCushion && amount("Trail limit cushion","cushion")}
     <small style={{flexBasis:"100%"}}>Held by eTape for this engine run. A trigger sends one LIMIT; an unfilled limit can leave exposure open.</small>
   </fieldset>;
 }

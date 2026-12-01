@@ -661,6 +661,7 @@ func (m *subManager) trySubscribe(ctx context.Context, symbols []string, subs []
 	if err := requestCtx.Err(); err != nil {
 		return
 	}
+	subscriptionStart := m.clk.Now()
 	err := m.qotSub(requestCtx, symbols, subs, true)
 	if err == nil {
 		m.mu.Lock()
@@ -669,7 +670,7 @@ func (m *subManager) trySubscribe(ctx context.Context, symbols []string, subs []
 				for _, sub := range subs {
 					k := subKey{Symbol: s, Sub: sub}
 					m.coverageRevision++
-					m.active[k] = &subState{subscribedAt: now, revision: m.coverageRevision}
+					m.active[k] = &subState{subscribedAt: subscriptionStart, revision: m.coverageRevision}
 					m.recordCoverageLocked(k, "admitted", "ordinary")
 					delete(m.subFail, k)
 				}

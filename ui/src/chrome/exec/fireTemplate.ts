@@ -44,6 +44,20 @@ export function fireTemplate(
       toast.push({ level: "danger", text: "no symbol focused — type a symbol in the order ticket or a linked panel" });
       return;
     }
+    if (t.type === "LIMIT" && t.bookLevel && (t.priceSource === "Bid" || t.priceSource === "Ask")) {
+      const sizing = t.sizing;
+      const bookSizing = sizing.mode === "Shares" ? undefined : {
+        mode: sizing.mode, value: sizing.mode === "Dollar" ? sizing.dollar ?? 0 : sizing.pct ?? (sizing.mode === "PositionFraction" ? 100 : 0),
+      };
+      void oc.submit({
+        venue: ctx.venue, symbol: ctx.symbol, side: t.side, type: t.type,
+        tif: t.tif, session: t.session ?? "AUTO", qty: sizing.mode === "Shares" ? sizing.shares ?? 0 : 0,
+        limitPrice: 0, stopPrice: 0,
+        bookPrice: {level: t.bookLevel, side: t.priceSource.toUpperCase(), offset: {value: t.priceOffset, unit: t.priceOffsetUnit ?? "$"}},
+        ...(bookSizing ? {bookSizing} : {}),
+      }, [t.side, bareSymbol(ctx.symbol), "LMT"].join(" "));
+      return;
+    }
     const quote = ctx.quote;
     if (!quote) {
       toast.push({ level: "danger", text: `no live quote for ${bareSymbol(ctx.symbol)} yet — waiting for market data` });

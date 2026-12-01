@@ -399,6 +399,53 @@ func TestEngineHeldStopLimitPostsOneLimitOnlyAfterEligibleTrigger(t *testing.T) 
 	}
 }
 
+func TestEngineHeldBookLevelUsesClosestAskAtTheTrigger(t *testing.T) {
+	now := time.Date(2026, 9, 30, 8, 0, 0, 0, session.Loc())
+	c, clk, broker, ctx := newHeldCore(t, now)
+	ack := c.Do(SubmitOrder{Venue: "v", Symbol: "US.AAPL", Side: SideBuy, Type: TypeStopLimit, TIF: TIFDay, Session: SessionAuto,
+		Qty: 10, StopPrice: 101, LimitPrice: 101, RouteExpected: RouteEngineHeld, BookPrice: &BookPrice{Level: 5}})
+	if !ack.Accepted {
+		t.Fatalf("held submit: %+v", ack)
+	}
+	clk.Advance(time.Millisecond)
+	c.FeedTrailBook(ctx, TrailBook{Symbol: "US.AAPL", Generation: 1, ReceiptMs: clk.Now().UnixMilli(), Asks: []float64{101.02, 101.08, 101.21}})
+	print := eligible(1, clk.Now(), 101)
+	print.Symbol = "US.AAPL"
+	c.FeedEligiblePrint(ctx, print)
+	select {
+	case req := <-broker.submits:
+		if req.Type != TypeLimit || req.LimitPrice != 101.21 || req.ClientOrderID != ack.OrderID {
+			t.Fatalf("unexpected book-priced child: %+v", req)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("trigger did not submit child")
+	}
+}
+
+func TestImmediateBookPriceSizesFromTheSubmittedLimit(t *testing.T) {
+	now := time.Date(2026, 9, 30, 10, 0, 0, 0, session.Loc())
+	c, clk, broker, ctx := newHeldCore(t, now)
+	c.FeedTrailBook(ctx, TrailBook{Symbol: "US.AAPL", Generation: 1, ReceiptMs: clk.Now().UnixMilli(), Bids: []float64{9.90, 9.60, 9.45}})
+	// Drain the execution lane through its public barrier before keypress.
+	drained := make(chan struct{})
+	c.printCh <- executionInput{Done: drained}
+	<-drained
+	ack := c.Do(SubmitOrder{Venue: "v", Symbol: "US.AAPL", Side: SideBuy, Type: TypeLimit, TIF: TIFDay, Session: SessionAuto,
+		BookPrice:  &BookPrice{Level: 5, Side: "BID", Offset: LimitCushion{Value: -.02, Unit: "$"}},
+		BookSizing: &BookSizing{Mode: "Dollar", Value: 95}})
+	if !ack.Accepted {
+		t.Fatalf("book submit: %+v", ack)
+	}
+	select {
+	case req := <-broker.submits:
+		if req.LimitPrice != 9.43 || req.Qty != 10 {
+			t.Fatalf("unexpected book-priced order: %+v", req)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("hotkey did not submit order")
+	}
+}
+
 func TestEngineHeldLITActivatesAtAdmissionWhenFreshPriceAlreadyTouched(t *testing.T) {
 	now := time.Date(2026, 9, 30, 8, 0, 0, 0, session.Loc())
 	c, _, broker, ctx := newHeldCore(t, now)

@@ -329,7 +329,12 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 const blocked = sizingError();
                 readout.textContent = blocked || !s ? `— ${unit} · Est. risk —` :
                     `${formatExecutionQuantity(qty)} ${unit} · Est. risk ${s.kind === "perpetual" ? `${amount.toFixed(2)} ${currency} · ${s.leverage}×${s.autoLeverage ? " Auto" : ""}` : amount.toLocaleString("en-US", { style: "currency", currency: "USD" })}`;
-                if (s?.kind === "stock" && qty > 0 && (s.entryStopDistancePct !== undefined || s.protectionStopDistancePct !== undefined) && !blocked) {
+                if (s?.kind === "stock" && qty > 0 && (s.buyCushion.bookLevel || s.sellCushion.bookLevel) && !blocked) {
+                    const entry = s.buyCushion.bookLevel ? "Book level " + s.buyCushion.bookLevel : "Limit " + pxText(s.buyLimit);
+                    const protection = s.sellCushion.bookLevel ? "Book level " + s.sellCushion.bookLevel : "Limit " + pxText(s.sellLimit);
+                    readout.textContent += "\nEstimated at sizing prices · Entry " + pxText(s.buyLimit) + " · Protection " + pxText(s.sellLimit) +
+                        "\nEntry " + entry + " · Protection " + protection;
+                } else if (s?.kind === "stock" && qty > 0 && (s.entryStopDistancePct !== undefined || s.protectionStopDistancePct !== undefined) && !blocked) {
                     const prices = entryMarket || protectionMarket
                         ? `Sizing prices · Entry ${pxText(s.buyLimit)} · Protection ${pxText(s.sellLimit)}`
                         : `Entry limit ${pxText(s.buyLimit)} · Protection limit ${pxText(s.sellLimit)}`;

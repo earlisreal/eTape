@@ -334,6 +334,11 @@ protection uses the resolved dollar cushion.
 A signed dollar or percentage adjustment to a selected market-price reference, such as Bid or Ask, used to calculate an execution limit.
 _Avoid_: Trail Distance, Limit Cushion
 
+A **Book level** selects a price from an ordered bid or ask side, beginning
+with the best price at Level 1. Quote Offset can adjust the selected price.
+On an eTape-held conditional order using Book level in the Limit Cushion
+selector, the qualifying trigger determines when eTape reads that price.
+
 **Chart Order Gesture**:
 An exact keyboard-modifier and primary-click binding that invokes one Stop-Limit or Limit-if-Touched Action Template, using the clicked chart price as its trigger. One modifier press can create at most one order.
 _Avoid_: Click trading, modifier click

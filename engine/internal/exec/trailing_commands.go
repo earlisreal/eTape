@@ -2,6 +2,7 @@ package exec
 
 import (
 	"context"
+	"strings"
 	"time"
 )
 
@@ -39,6 +40,12 @@ func (c *Core) configureTrail(ctx context.Context, venue VenueID, id string, obs
 				return blocked("cancel pending add before changing protection execution pricing")
 			}
 		}
+	}
+	if o.RiskEntryID != "" && config.Cushion.BookLevel != o.Held.Trail.Config.Cushion.BookLevel {
+		return blocked("Chart Risk Entry book level is set by the protection preset")
+	}
+	if config.BookLevel != 0 && !strings.HasPrefix(o.Symbol, "US.") {
+		return blocked("book levels require a U.S. stock")
 	}
 	config.Sessions = o.Held.Trail.Config.Sessions
 	if err := validateTrailConfig(&config); err != nil {

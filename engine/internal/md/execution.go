@@ -9,6 +9,9 @@ import (
 )
 
 type ExecutionBook struct {
+	Loss             uint64
+	Seed             bool
+	Bids, Asks       []float64
 	ReceiptMs        int64
 	BidTsMs, AskTsMs *int64
 	Coverage         uint64
@@ -95,12 +98,20 @@ func (c *Core) executionBook(e feed.BookEvent) {
 	if c.executionState.generation == 0 {
 		c.executionState.generation = 1
 	}
-	b := ExecutionBook{Symbol: e.Book.Symbol, Generation: c.executionState.generation, Coverage: e.ExecutionRevision, ReceiptMs: e.Book.Source.ReceiptMs, BidTsMs: e.Book.BidTsMs, AskTsMs: e.Book.AskTsMs}
+	b := ExecutionBook{Loss: e.Book.Source.Loss, Seed: e.Seed, Symbol: e.Book.Symbol, Generation: c.executionState.generation, Coverage: e.ExecutionRevision, ReceiptMs: e.Book.Source.ReceiptMs, BidTsMs: e.Book.BidTsMs, AskTsMs: e.Book.AskTsMs}
 	if len(e.Book.Bids) > 0 {
 		b.Bid = e.Book.Bids[0].Price
 	}
 	if len(e.Book.Asks) > 0 {
 		b.Ask = e.Book.Asks[0].Price
+	}
+	if !e.Seed {
+		for _, level := range e.Book.Bids {
+			b.Bids = append(b.Bids, level.Price)
+		}
+		for _, level := range e.Book.Asks {
+			b.Asks = append(b.Asks, level.Price)
+		}
 	}
 	c.executionEmit(ExecutionEvent{Book: &b})
 }

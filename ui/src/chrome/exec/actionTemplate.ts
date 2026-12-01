@@ -15,7 +15,12 @@ export interface HotkeyDeckConfig {
   showHotkeyLabels: boolean;
 }
 
+export function validBookLevel(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 60 ? value : undefined;
+}
+
 export interface PlaceOrderTemplate {
+  bookLevel?: number | undefined;
 	trail?: TrailConfig;
   kind: "place";
   id: string; label: string;
@@ -104,7 +109,7 @@ export function nextTemplateId(prefix: string, templates: readonly ActionTemplat
 // (clamped [0.1, 10]). Idempotent; manage templates pass through.
 function normalizeTemplate(t: ActionTemplate): ActionTemplate {
   if (t.kind === "risk") {
-    const cushion = (c: LimitCushion | undefined): LimitCushion => ({value: Number.isFinite(c?.value) ? Math.max(0,c!.value) : 0, unit: c?.unit === "%" ? "%" : "$"});
+    const cushion = (c: LimitCushion | undefined): LimitCushion => ({value: Number.isFinite(c?.value) ? Math.max(0,c!.value) : 0, unit: c?.unit === "%" ? "%" : "$", ...(!t.perpetual && validBookLevel(c?.bookLevel) ? {bookLevel:c!.bookLevel} : {})});
     const sellCushion=cushion(t.sellCushion);
     const mode = t.mode === "CashPct" || t.mode === "BuyingPowerPct" ? t.mode : "Dollar";
     return {...t, mode: t.auto && mode === "BuyingPowerPct" ? "CashPct" : mode,
@@ -121,6 +126,10 @@ function normalizeTemplate(t: ActionTemplate): ActionTemplate {
     sizing = { ...sizing, pct: sizing.fraction === "half" ? 50 : 100 };
   }
   const base = { ...t };
+  const level = validBookLevel(t.bookLevel);
+  delete base.bookLevel;
+  if (level && (t.type === "STOP_LIMIT" || t.type === "LIMIT_IF_TOUCHED" ||
+      t.type === "LIMIT" && (t.priceSource === "Bid" || t.priceSource === "Ask"))) base.bookLevel = level;
   if(t.type==="TRAILING_STOP")base.trail=normalizeTrail(t.trail,newTrailConfig(t.side==="COVER"?"COVER":"SELL"));
   delete base.chartBinding;
   delete base.limitCushion;
@@ -142,12 +151,12 @@ function normalizeTrail(value:unknown,defaults:TrailConfig):TrailConfig {
   const amount=(key:string):LimitCushion=>{
     const input=isRecord(raw[key])?raw[key]:{};
     const fallback=key==="cushion"?defaults.cushion:{value:0,unit:"$"};
-    return {value:typeof input.value==="number"&&Number.isFinite(input.value)?input.value:fallback.value,unit:typeof input.unit==="string"?input.unit:fallback.unit};
+    return {value:typeof input.value==="number"&&Number.isFinite(input.value)?input.value:fallback.value,unit:typeof input.unit==="string"?input.unit:fallback.unit,...(validBookLevel(input.bookLevel)?{bookLevel:input.bookLevel as number}:{})};
   };
   const sessions=isRecord(raw.sessions)?{pre:raw.sessions.pre===true,rth:raw.sessions.rth===true,post:raw.sessions.post===true}:defaults.sessions;
   return {mode:text("mode",defaults.mode),value:typeof raw.value==="number"&&Number.isFinite(raw.value)?raw.value:0,
     pricing:text("pricing",defaults.pricing),quoteSide:text("quoteSide",defaults.quoteSide??"BID"),timeframe:text("timeframe",defaults.timeframe??"1m"),
-    sessions,cushion:amount("cushion"),buffer:amount("buffer"),offset:amount("offset")};
+    ...(validBookLevel(raw.bookLevel)?{bookLevel:raw.bookLevel as number}:{}),sessions,cushion:amount("cushion"),buffer:amount("buffer"),offset:amount("offset")};
 }
 
 export function normalizeChartBinding(value: unknown): ChartBinding | undefined {

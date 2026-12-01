@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"strings"
 	"time"
 
 	"github.com/earlisreal/eTape/engine/internal/session"
@@ -46,6 +47,7 @@ func (s TrailSessions) deadline(at time.Time) time.Time {
 }
 
 type TrailConfig struct {
+	BookLevel int           `json:"bookLevel,omitempty"`
 	Mode      string        `json:"mode"`
 	Value     float64       `json:"value"`
 	Sessions  TrailSessions `json:"sessions"`
@@ -73,9 +75,13 @@ type TrailState struct {
 }
 
 type TrailBook struct {
+	Loss                       uint64
+	Seed                       bool
+	Bids, Asks                 []float64
 	ReceiptMs                  int64
 	BidTsMs, AskTsMs           *int64
 	clockInvalid               bool
+	depthClockInvalid          bool
 	bidReceiptMs, askReceiptMs int64
 	Coverage                   uint64
 	Symbol                     string
@@ -116,15 +122,19 @@ func (c *Core) handleTrailBook(ctx context.Context, book TrailBook) {
 	}
 	book.bidReceiptMs, book.askReceiptMs = book.ReceiptMs, book.ReceiptMs
 	if old, ok := c.trailBooks[book.Symbol]; ok && old.Generation == book.Generation && old.Coverage == book.Coverage {
+		if book.Seed && !old.Seed {
+			return
+		}
 		if old.BidTsMs != nil && book.BidTsMs != nil && *old.BidTsMs == *book.BidTsMs {
 			book.bidReceiptMs = old.bidReceiptMs
 		}
 		if old.AskTsMs != nil && book.AskTsMs != nil && *old.AskTsMs == *book.AskTsMs {
 			book.askReceiptMs = old.askReceiptMs
 		}
-		book.clockInvalid = old.clockInvalid || old.ReceiptMs > book.ReceiptMs ||
+		book.depthClockInvalid = old.ReceiptMs > book.ReceiptMs ||
 			old.BidTsMs != nil && book.BidTsMs != nil && *book.BidTsMs < *old.BidTsMs ||
 			old.AskTsMs != nil && book.AskTsMs != nil && *book.AskTsMs < *old.AskTsMs
+		book.clockInvalid = old.clockInvalid || book.depthClockInvalid
 	}
 	c.trailBooks[book.Symbol] = book
 	if s := c.protectionPrices[book.Symbol]; s != nil && s.candidate.Seq > 0 && c.now() < s.candidate.ReceiptMs+protectionWait.Milliseconds() {
@@ -179,6 +189,9 @@ func validateTrailConfig(config *TrailConfig) error {
 	if config.Buffer.Value < 0 || config.Cushion.Value < 0 {
 		return fmt.Errorf("nonnegative buffer and cushion required")
 	}
+	if config.BookLevel != 0 && (config.Pricing != "QUOTE" || config.BookLevel < 1 || config.BookLevel > 60) {
+		return fmt.Errorf("invalid trail book level")
+	}
 	if config.Pricing != "CUSHION" && config.Pricing != "QUOTE" || config.Pricing == "QUOTE" && config.QuoteSide != "BID" && config.QuoteSide != "ASK" {
 		return fmt.Errorf("invalid trail execution recipe")
 	}
@@ -217,6 +230,9 @@ func (c *Core) handleSubmitTrail(ctx context.Context, cm SubmitTrail) CmdAck {
 	}
 	if !finitePositive(cm.PositionPct) || cm.PositionPct > 100 {
 		return blocked("position percentage must be in (0,100]")
+	}
+	if cm.Config.BookLevel != 0 && !strings.HasPrefix(cm.Symbol, "US.") {
+		return blocked("book levels require a U.S. stock")
 	}
 	if err := validateTrailConfig(&cm.Config); err != nil {
 		return blocked(err.Error())
@@ -297,10 +313,11 @@ func (c *Core) saveTrail(o Order, trail TrailState, phase HeldPhase, reason stri
 }
 
 func (c *Core) advanceTrail(ctx context.Context, o Order, p EligiblePrint, deliberate bool) {
-	c.advanceTrailPrice(ctx, o, p, deliberate, false)
+	c.advanceTrailPrice(ctx, o, p, deliberate, "")
 }
 
-func (c *Core) advanceTrailPrice(ctx context.Context, o Order, p EligiblePrint, deliberate, adverse bool) {
+func (c *Core) advanceTrailPrice(ctx context.Context, o Order, p EligiblePrint, deliberate bool, confirmation string) {
+	adverse := confirmation != ""
 	t := *o.Held.Trail
 	if o.RiskEntryID != "" && o.Qty <= 0 {
 		return
@@ -393,7 +410,7 @@ func (c *Core) advanceTrailPrice(ctx context.Context, o Order, p EligiblePrint, 
 			c.rejectTrail(ctx, o, why)
 			return
 		}
-		if t.Config.Pricing == "QUOTE" {
+		if t.Config.Pricing == "QUOTE" && t.Config.BookLevel == 0 {
 			phase, reason = HeldWaitingQuote, "waiting for a valid execution quote"
 		}
 	}
@@ -408,10 +425,14 @@ func (c *Core) advanceTrailPrice(ctx context.Context, o Order, p EligiblePrint, 
 		if o.RiskEntryID != "" && !c.beginRiskExit(ctx, c.riskOwner(o)) {
 			return
 		}
-		if t.Config.Pricing == "QUOTE" {
+		if t.Config.Pricing == "QUOTE" && t.Config.BookLevel == 0 {
 			c.activateTrailQuote(ctx, c.order(o.ID))
 		} else {
-			c.activateHeld(ctx, c.order(o.ID))
+			if confirmation == "timeout" || !adverse && !accepted {
+				c.activateHeld(ctx, c.order(o.ID))
+			} else {
+				c.activateHeldAt(ctx, c.order(o.ID), p)
+			}
 		}
 	}
 }
@@ -460,7 +481,7 @@ func roundTrailPrice(price float64, side Side) float64 {
 	if price >= 1 {
 		tick = .01
 	}
-	if side == SideCover {
+	if side == SideCover || side == SideBuy {
 		price = math.Ceil(price/tick-1e-9) * tick
 	} else {
 		price = math.Floor(price/tick+1e-9) * tick

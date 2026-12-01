@@ -158,7 +158,7 @@ func (c *Core) replaceRiskAdd(ctx context.Context, cm ReplaceOrder, entry, stop 
 		return blocked("event append failed: " + err.Error())
 	}
 	if last, ok := c.lastEligible[entry.Symbol]; ok && c.freshEligiblePrint(last) && StopLimitTriggered(entry.Side, last.Price, entry.StopPrice) {
-		c.activateHeld(ctx, entry)
+		c.activateHeldAt(ctx, entry, last)
 	}
 	return CmdAck{Accepted: true, OrderID: entry.ID}
 }

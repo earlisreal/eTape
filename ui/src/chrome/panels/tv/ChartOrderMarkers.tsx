@@ -161,12 +161,12 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
     const isEntry = marker.order.id === entry.id;
     const short = entry.side === "SHORT";
     const cushion=isEntry?risk.buyCushion:risk.sellCushion;
-    const limit=trigger?resolveLimitCushionPrice(marker.order.side,price,cushion.value,cushion.unit === "%"?"%":"$"):price;
+    const limit=trigger && !cushion.bookLevel ? resolveLimitCushionPrice(marker.order.side,price,cushion.value,cushion.unit === "%"?"%":"$") : price;
     if(isEntry)buy=limit;else sell=limit;
     if(!isEntry && all.some(o=>o.riskEntry?.sharedEntryId===entry.id))
       return {qty:stop.leavesQty,plannedQty:stop.qty,limit,detail:`${formatExecutionQuantity(stop.leavesQty)} shares · Shared protection`};
     const sellTrigger=risk.sharedEntryId?(short ? Math.min : Math.max)(stop.stopPrice,risk.addStopPrice??stop.stopPrice):marker.order.id!==entry.id && trigger?price:stop.stopPrice;
-    if(risk.sharedEntryId)sell=resolveLimitCushionPrice(short ? "COVER" : "SELL",sellTrigger,risk.sellCushion.value,risk.sellCushion.unit === "%"?"%":"$");
+    if(risk.sharedEntryId)sell=risk.sellCushion.bookLevel ? sellTrigger : resolveLimitCushionPrice(short ? "COVER" : "SELL",sellTrigger,risk.sellCushion.value,risk.sellCushion.unit === "%"?"%":"$");
     const locked=!!entry.held?.childClientId;
     const stopDistance = !locked && trigger && (risk.entryStopDistancePct !== undefined || risk.protectionStopDistancePct !== undefined);
     const entryTrigger = isEntry && trigger ? price : entry.stopPrice;
@@ -218,8 +218,13 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
     const limitLabel = regularMarket ? "extended-hours limit" : "limit";
     const add=marker.order.riskEntry?.sharedEntryId && !marker.order.riskEntry.stopApplied?`\nShared stop ${priceText(marker.order.riskEntry.addStopPrice??0)} or higher on first fill`:"";
     const held = marker.order.held;
+    const bookLevel = held?.bookPrice?.level ?? held?.trail?.config.bookLevel;
+    const priceDetail = bookLevel && !held?.childClientId
+      ? "Book level " + bookLevel + " at trigger"
+      : limitLabel + " " + markerPriceText(marker, limit);
+    const depthFeedback = held?.bookPriceReason ? "\n" + held.bookPriceReason : "";
     const phase = `${marker.phase || marker.order.status}${held?.pausedReason ? ` · ${held.pausedReason}` : ""}`;
-    return `${quantity}\n${marker.order.side} ${type} · ${limitLabel} ${markerPriceText(marker, limit)}\n${held && marker.kind !== "limit" ? "Held by eTape · " : ""}${marker.order.riskEntry ? "Risk Entry · " : marker.order.riskEntryId ? "Linked Protection · " : ""}${phase}${add}`;
+    return `${quantity}\n${marker.order.side} ${type} · ${priceDetail}\n${held && marker.kind !== "limit" ? "Held by eTape · " : ""}${marker.order.riskEntry ? "Risk Entry · " : marker.order.riskEntryId ? "Linked Protection · " : ""}${phase}${add}${depthFeedback}`;
   };
 
   const layout = () => {
