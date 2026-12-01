@@ -371,7 +371,7 @@ func (f *OpenDFeed) emit(ctx context.Context, ev feed.Event) {
 	}
 	if book, ok := ev.(feed.BookEvent); ok {
 		coverage := f.sub.ExecutionCoverage(book.Book.Symbol, feed.SubBook)
-		book.ExecutionVerified = coverage.Verified && f.cli != nil && book.Book.Source.Connection == f.cli.captureGeneration.Load() &&
+		book.ExecutionVerified = coverage.Verified && (!book.Seed || book.ExecutionRevision == coverage.Revision) && f.cli != nil && book.Book.Source.Connection == f.cli.captureGeneration.Load() &&
 			book.Book.Source.ReceiptMs >= coverage.SinceMs
 		book.ExecutionRevision = coverage.Revision
 		ev = book
@@ -555,6 +555,7 @@ func (f *OpenDFeed) optionalBookSeedWorker(ctx context.Context) {
 		case symbol := <-f.optionalBookSeedq:
 			// Separate admission and seed state keep ordinary BOOK work free
 			// to run at foreground priority while this background read waits.
+			coverage := f.sub.ExecutionCoverage(symbol, feed.SubBook)
 			book, err := seedRetry(WithBackgroundRequest(ctx), f.clk, func() (feed.Book, error) { return f.bf.bookSnapshot(WithBackgroundRequest(ctx), symbol) })
 			if err != nil {
 				if f.cli.opt.Recorder != nil {
@@ -562,7 +563,7 @@ func (f *OpenDFeed) optionalBookSeedWorker(ctx context.Context) {
 				}
 				continue
 			}
-			f.emit(ctx, feed.BookEvent{Book: book, Seed: true})
+			f.emit(ctx, feed.BookEvent{Book: book, Seed: true, ExecutionRevision: coverage.Revision})
 		}
 	}
 }
@@ -656,6 +657,7 @@ func (f *OpenDFeed) seed(ctx context.Context, job seedJob) {
 	if claimed[feed.SubBook] {
 		reads.Go(func() {
 			start := f.clk.Now()
+			coverage := f.sub.ExecutionCoverage(symbol, feed.SubBook)
 			book, err := seedRetry(ctx, f.clk, func() (feed.Book, error) {
 				return f.bf.bookSnapshot(ctx, symbol)
 			})
@@ -664,7 +666,7 @@ func (f *OpenDFeed) seed(ctx context.Context, job seedJob) {
 			if err != nil {
 				slog.Warn("seed book failed", "symbol", symbol, "err", err)
 			} else {
-				f.emit(ctx, feed.BookEvent{Book: book, Seed: true})
+				f.emit(ctx, feed.BookEvent{Book: book, Seed: true, ExecutionRevision: coverage.Revision})
 			}
 		})
 	}

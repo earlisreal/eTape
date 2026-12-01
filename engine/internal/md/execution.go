@@ -105,13 +105,13 @@ func (c *Core) executionBook(e feed.BookEvent) {
 	if len(e.Book.Asks) > 0 {
 		b.Ask = e.Book.Asks[0].Price
 	}
-	if !e.Seed {
-		for _, level := range e.Book.Bids {
-			b.Bids = append(b.Bids, level.Price)
-		}
-		for _, level := range e.Book.Asks {
-			b.Asks = append(b.Asks, level.Price)
-		}
+	b.Bids = make([]float64, len(e.Book.Bids))
+	for index, level := range e.Book.Bids {
+		b.Bids[index] = level.Price
+	}
+	b.Asks = make([]float64, len(e.Book.Asks))
+	for index, level := range e.Book.Asks {
+		b.Asks[index] = level.Price
 	}
 	c.executionEmit(ExecutionEvent{Book: &b})
 }

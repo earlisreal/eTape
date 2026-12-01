@@ -82,6 +82,8 @@ type TrailBook struct {
 	BidTsMs, AskTsMs           *int64
 	clockInvalid               bool
 	depthClockInvalid          bool
+	depthReceiptMs             int64
+	depthBidTsMs, depthAskTsMs *int64
 	bidReceiptMs, askReceiptMs int64
 	Coverage                   uint64
 	Symbol                     string
@@ -106,6 +108,10 @@ func (c *Core) FeedTrailBook(ctx context.Context, book TrailBook) {
 	}
 }
 
+func clockRegressed(current, previous *int64) bool {
+	return current != nil && previous != nil && *current < *previous
+}
+
 func (c *Core) handleTrailBook(ctx context.Context, book TrailBook) {
 	if book.Generation < c.trailBookGeneration {
 		return
@@ -121,6 +127,7 @@ func (c *Core) handleTrailBook(ctx context.Context, book TrailBook) {
 		c.trailBooks = make(map[string]TrailBook)
 	}
 	book.bidReceiptMs, book.askReceiptMs = book.ReceiptMs, book.ReceiptMs
+	book.depthReceiptMs, book.depthBidTsMs, book.depthAskTsMs = book.ReceiptMs, book.BidTsMs, book.AskTsMs
 	if old, ok := c.trailBooks[book.Symbol]; ok && old.Generation == book.Generation && old.Coverage == book.Coverage {
 		if book.Seed && !old.Seed {
 			return
@@ -131,9 +138,18 @@ func (c *Core) handleTrailBook(ctx context.Context, book TrailBook) {
 		if old.AskTsMs != nil && book.AskTsMs != nil && *old.AskTsMs == *book.AskTsMs {
 			book.askReceiptMs = old.askReceiptMs
 		}
-		book.depthClockInvalid = old.ReceiptMs > book.ReceiptMs ||
-			old.BidTsMs != nil && book.BidTsMs != nil && *book.BidTsMs < *old.BidTsMs ||
-			old.AskTsMs != nil && book.AskTsMs != nil && *book.AskTsMs < *old.AskTsMs
+		book.depthClockInvalid = old.depthReceiptMs > book.ReceiptMs ||
+			clockRegressed(book.BidTsMs, old.depthBidTsMs) || clockRegressed(book.AskTsMs, old.depthAskTsMs)
+		if book.depthClockInvalid {
+			book.depthReceiptMs, book.depthBidTsMs, book.depthAskTsMs = old.depthReceiptMs, old.depthBidTsMs, old.depthAskTsMs
+		} else {
+			if book.BidTsMs == nil {
+				book.depthBidTsMs = old.depthBidTsMs
+			}
+			if book.AskTsMs == nil {
+				book.depthAskTsMs = old.depthAskTsMs
+			}
+		}
 		book.clockInvalid = old.clockInvalid || book.depthClockInvalid
 	}
 	c.trailBooks[book.Symbol] = book

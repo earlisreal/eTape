@@ -446,6 +446,39 @@ func TestImmediateBookPriceSizesFromTheSubmittedLimit(t *testing.T) {
 	}
 }
 
+func TestBookPriceWaitsForDepthClockToRecoverAfterRegression(t *testing.T) {
+	now := time.Date(2026, 9, 30, 10, 0, 0, 0, session.Loc())
+	c, clk, broker, ctx := newHeldCore(t, now)
+	update := func(clockMs int64, price float64) {
+		clk.Advance(time.Millisecond)
+		c.FeedTrailBook(ctx, TrailBook{Symbol: "US.AAPL", Seed: clockMs == 10, Generation: 1,
+			ReceiptMs: clk.Now().UnixMilli(), BidTsMs: &clockMs, Bids: []float64{price}})
+		drained := make(chan struct{})
+		c.printCh <- executionInput{Done: drained}
+		<-drained
+	}
+	order := SubmitOrder{Venue: "v", Symbol: "US.AAPL", Side: SideBuy, Type: TypeLimit, TIF: TIFDay,
+		Qty: 1, BookPrice: &BookPrice{Level: 1, Side: "BID"}}
+	update(10, 9.90)
+	update(8, 9.80)
+	update(9, 9.81)
+	if ack := c.Do(order); ack.Accepted {
+		t.Fatal("depth older than the last usable provider clock was accepted")
+	}
+	update(11, 9.91)
+	if ack := c.Do(order); !ack.Accepted {
+		t.Fatalf("book did not recover: %+v", ack)
+	}
+	select {
+	case req := <-broker.submits:
+		if req.LimitPrice != 9.91 {
+			t.Fatalf("unexpected book price: %+v", req)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("recovered book did not submit order")
+	}
+}
+
 func TestEngineHeldLITActivatesAtAdmissionWhenFreshPriceAlreadyTouched(t *testing.T) {
 	now := time.Date(2026, 9, 30, 8, 0, 0, 0, session.Loc())
 	c, _, broker, ctx := newHeldCore(t, now)
