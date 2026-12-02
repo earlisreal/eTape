@@ -285,7 +285,7 @@ export function ScannerPanel(
         </div>
       )}
       <div className="scanner-results">
-        <table className="scanner-table">
+        <table className="scanner-table stock-scanner-table">
           <thead>
             <tr style={{ color: palette.textMuted, textAlign: "right" }}>
               {shownColumns.map((c) => (
@@ -306,7 +306,7 @@ export function ScannerPanel(
                 onContextMenu={(e) => { e.preventDefault(); if (cv.session) stores.scanner.markSeen(cv.session, r.symbol, scannerId); setMenu({ clientX: e.clientX, clientY: e.clientY, symbol: r.symbol }); }}
                 onMouseEnter={() => setHoveredSymbol(r.symbol)}
                 onMouseLeave={() => setHoveredSymbol((h) => (h === r.symbol ? null : h))}
-                style={{ cursor: "pointer", textAlign: "right", userSelect: "none", fontWeight: r.isUnseen ? 700 : undefined,
+                style={{ textAlign: "right", userSelect: "none", fontWeight: r.isUnseen ? 700 : undefined,
                   background: r.isUnseen ? "rgba(154,106,27,.10)" : selected ? "transparent"
                     : hoveredSymbol === r.symbol ? "rgba(154,106,27,.06)" : "transparent",
                   boxShadow: selected ? `inset 0 0 0 1px ${palette.accent}` : r.isUnseen ? `inset 2px 0 0 ${palette.accent}` : "none",

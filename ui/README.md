@@ -90,6 +90,9 @@ to confirm that the figures belong to the active session. Use **Columns** in
 a Watchlist header to show or hide metrics for that panel. **Reset columns**
 restores the defaults. Hiding the sorted column returns to saved row order.
 
+The Scanner results table uses the standard arrow cursor. Click a column
+header to sort or a row to select it.
+
 In a stock workspace, click **Use this Watchlist** or **Use this Scanner** to
 fill that window's pinned charts. Each window has its own **Following** switch
 in the top bar and saves its own selection. The Watchlist uses the shared

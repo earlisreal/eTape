@@ -46,6 +46,7 @@
 .scanner-table .scanner-column-button { width: 100%; padding: 2px 8px; text-align: inherit; white-space: nowrap; }
 .scanner-column-button:focus-visible, .scanner-symbol-button:focus-visible { outline-offset: -2px; }
 .scanner-table tbody tr { cursor: pointer; text-align: right; user-select: none; transition: var(--btn-transition); }
+.stock-scanner-table .col-head.sortable, .stock-scanner-table tbody tr { cursor: default; }
 .scanner-table tbody tr:where(:not(.scanner-empty)):hover { background: rgba(154,106,27,.06); }
 .scanner-table tbody tr.scanner-selected { background: transparent; box-shadow: inset 0 0 0 1px var(--accent); }
 .scanner-table td.mono { padding: 2px 8px; font-weight: 500; }
