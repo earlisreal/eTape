@@ -49,7 +49,8 @@ use a temporary retryable cache.
 
 Owner-plate ETF rejections split the batch to isolate unsupported ETFs, cache
 their absent Industry for the process lifetime, and resolve the remaining
-stocks. Quota, permission, rate, and unknown errors remain retryable batch
-failures and never cache absent metadata.
+stocks. An isolated ETF rejection is logged at DEBUG. Quota, permission, rate,
+and unknown errors remain retryable batch failures and never cache absent
+metadata.
 
 Test: `go test ./internal/stockinfo`.

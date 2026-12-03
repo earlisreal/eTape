@@ -308,7 +308,11 @@ func (p *Poller) ownerPlateChunk(ctx context.Context, ch []string) {
 		}
 		if len(ch) == 1 {
 			p.industry[ch[0]] = ""
-			slog.Info("stockinfo: owner-plate unresolvable, caching absent industry", "symbol", ch[0], "reason", resp.GetRetMsg())
+			level := slog.LevelInfo
+			if opend.IsOwnerPlateUnsupportedETF(resp.GetRetMsg()) {
+				level = slog.LevelDebug
+			}
+			slog.Log(ctx, level, "stockinfo: owner-plate unresolvable, caching absent industry", "symbol", ch[0], "reason", resp.GetRetMsg())
 			return
 		}
 		mid := len(ch) / 2

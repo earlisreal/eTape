@@ -2,7 +2,9 @@ package stockinfo
 
 import (
 	"context"
+	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -707,6 +709,11 @@ func TestResolveIndustriesIsolatesBadSymbolAndCachesEmptyOnPersistentFailure(t *
 }
 
 func TestResolveIndustriesIsolatesETFAndStopsRetrying(t *testing.T) {
+	var logs strings.Builder
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
 	syms := []string{"US.AAA", "US.SPY", "US.CCC"}
 	fr := newFakeRequester()
 	good := ownerPlateBatchOrPoison("SPY")
@@ -725,6 +732,9 @@ func TestResolveIndustriesIsolatesETFAndStopsRetrying(t *testing.T) {
 	}
 	if industry, ok := p.industry["US.SPY"]; !ok || industry != "" {
 		t.Fatalf("unsupported ETF industry = %q, cached = %v", industry, ok)
+	}
+	if !strings.Contains(logs.String(), `level=DEBUG msg="stockinfo: owner-plate unresolvable, caching absent industry" symbol=US.SPY`) {
+		t.Fatalf("expected a debug log for the unsupported ETF, got %q", logs.String())
 	}
 	calls := fr.calls[opend.ProtoQotGetOwnerPlate]
 	p.resolveIndustries(context.Background(), syms)
