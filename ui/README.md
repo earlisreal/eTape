@@ -91,7 +91,9 @@ a Watchlist header to show or hide metrics for that panel. **Reset columns**
 restores the defaults. Hiding the sorted column returns to saved row order.
 
 The Scanner results table uses the standard arrow cursor. Click a column
-header to sort or a row to select it.
+header to sort or a row to select it. Single-clicking a row in Scanner or
+Watchlist applies the same thin accent outline. Clicking a new Scanner hit
+clears its left-edge marker.
 
 In a stock workspace, click **Use this Watchlist** or **Use this Scanner** to
 fill that window's pinned charts. Each window has its own **Following** switch
