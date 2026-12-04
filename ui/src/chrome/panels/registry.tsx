@@ -191,7 +191,7 @@ export const PANELS: Record<string, PanelDef> = {
   },
   "watchlist": {
     component: WatchlistPanel,
-    topics: ["watchlist.rows"],
+    topics: ["watchlist.rows", "scanner.trade_rate"],
     title: "Watchlist",
     glyph: "★",
     description: "Your pinned symbols, quote snapshots",

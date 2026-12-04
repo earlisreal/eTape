@@ -1,5 +1,5 @@
 import { createPortal } from "react-dom";
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import type { PanelProps } from "./registry";
 import { ScannerSyncControl } from "./ScannerControls";
 import { PanelHeaderActionsSlotContext } from "./headerSlot";
@@ -14,6 +14,8 @@ import { TVContextMenu, type MenuEntry } from "./tv/TVContextMenu";
 import { menuChrome } from "../menuChrome";
 import { useToasts } from "../Toast";
 import { useDismissibleLayer } from "../controls/useDismissibleLayer";
+import { EMPTY_SCANNER_RATES } from "../../data/ScannerTradeRateStore";
+import { TradeRateCell } from "./TradeRateCell";
 
 // A row view over the watchlist snapshot: symbols is authoritative membership +
 // order, but rows may lag by up to one poll — a symbol absent from rows still
@@ -37,6 +39,7 @@ const COLUMNS = [
   { col: "sessionChangePct", label: "Session %", name: "Session Change %" },
   { col: "vol", label: "Volume", name: "Volume" },
   { col: "sessionVolume", label: "Session Vol", name: "Session Volume" },
+  { col: "tradeRate", label: "TPM", name: "Trades per minute" },
 ] as const;
 const METRICS = COLUMNS.filter((column) => column.col !== "sym");
 type Metric = typeof METRICS[number]["col"];
@@ -105,10 +108,21 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
     ? SESSION_LABELS[session] : null;
   const visible = COLUMNS.filter(({ col }) => col === "sym" || !hidden.includes(col));
 
+  const rateStore = stores.scannerTradeRate;
+  const sortByRate = sort?.col === "tradeRate";
+  const subscribeToRates = useCallback(
+    (notify: () => void) => sortByRate ? rateStore.subscribe(notify) : () => {},
+    [rateStore, sortByRate],
+  );
+  const rates = useSyncExternalStore(
+    subscribeToRates,
+    () => sortByRate ? rateStore.getSnapshot() : EMPTY_SCANNER_RATES,
+  );
   const rows = useMemo(() => {
     const views = snap.symbols.map((sym) => toRowView(sym, snap.rows.get(sym), showSession));
+    if (sortByRate) return sortRows(views, sort, { tradeRate: (r) => rates[r.symbol] ?? null });
     return sortRows(views, sort, SORT_ACCESSORS);
-  }, [snap.symbols, snap.rows, showSession, sort]);
+  }, [snap.symbols, snap.rows, showSession, sort, sortByRate, rates]);
 
   const updateHidden = (next: Metric[]) => {
     setHidden(next);
@@ -282,6 +296,7 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
                   transition: "background 120ms ease" }}>
                 {visible.map(({ col }) => {
                   if (col === "sym") return <td key={col} style={symCell}>{bareSymbol(r.symbol)}</td>;
+                  if (col === "tradeRate") return <TradeRateCell key={col} store={rateStore} symbol={r.symbol} style={numCell} />;
                   const style = { ...numCell, opacity: stale ? 0.55 : 1 };
                   if (col === "last") return <td key={col} style={style}>{r.last === null ? "—" : formatPrice(r.last, quoteDecimals(r.last, 2))}</td>;
                   if (col === "changePct" || col === "sessionChangePct") {

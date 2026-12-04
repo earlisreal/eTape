@@ -14,7 +14,8 @@ import { TVContextMenu, type MenuEntry } from "./tv/TVContextMenu";
 import { menuChrome } from "../menuChrome";
 import { PanelHeaderSlotContext } from "./headerSlot";
 import { ScannerHeader, ScannerSyncControl } from "./ScannerControls";
-import { EMPTY_SCANNER_RATES, type ScannerTradeRateStore } from "../../data/ScannerTradeRateStore";
+import { EMPTY_SCANNER_RATES } from "../../data/ScannerTradeRateStore";
+import { TradeRateCell } from "./TradeRateCell";
 import { rankScannerRows, readScannerSort, scannerModeSort } from "../scannerSync";
 import { focusMainWorkspace } from "../windows";
 import { soundEngine } from "../../sound/SoundEngine";
@@ -79,13 +80,6 @@ const defaultSortForVisibleColumns = (mode: ScannerFilters["mode"], settings: Co
 };
 
 const unitScale = (unit: "K" | "M") => unit === "K" ? 1_000 : 1_000_000;
-
-function TradeRateCell({ store, symbol }: { store: ScannerTradeRateStore; symbol: string }) {
-  const rate = useSyncExternalStore((cb) => store.subscribe(cb), () => store.getSnapshot()[symbol]);
-  return <td className="mono" title="Reported trades over the last 60 seconds of live ticker coverage.">
-    {rate?.toLocaleString() ?? "—"}
-  </td>;
-}
 
 export function ScannerPanel(
   { config, scannerId = "legacy", stores, linkGroups, commands, onConfigChange, group: groupProp, scannerSync }: PanelProps,

@@ -65,7 +65,7 @@ describe("WatchlistPanel", () => {
     expect(screen.getByText("MISSING")).toBeTruthy();
     const cells = screen.getByText("MISSING").closest("tr")!.querySelectorAll("td");
     expect(screen.getByText("MISSING").textContent).toBe("MISSING");
-    expect([...cells].slice(1).map((c) => c.textContent)).toEqual(["—", "—", "—", "—", "—"]);
+    expect([...cells].slice(1).map((c) => c.textContent)).toEqual(["—", "—", "—", "—", "—", "—"]);
   });
 
   it("shows current session values, sorts raw values, and restores saved order when hiding the sort", () => {
