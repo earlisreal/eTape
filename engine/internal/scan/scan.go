@@ -26,6 +26,7 @@ import (
 	"github.com/earlisreal/eTape/engine/internal/feed"
 	"github.com/earlisreal/eTape/engine/internal/feed/opend"
 	"github.com/earlisreal/eTape/engine/internal/session"
+	"github.com/earlisreal/eTape/engine/internal/store"
 	"github.com/earlisreal/eTape/engine/internal/uihub/wsmsg"
 
 	qotcommon "github.com/earlisreal/eTape/engine/internal/feed/opend/pb/qotcommon"
@@ -224,7 +225,8 @@ type Poller struct {
 	otc                   map[string]bool            // symbol -> resolved exchange type (true = OTC/Pink); absent = unknown
 	seen                  map[string]map[string]bool // session -> symbol -> seen
 	seenDay               int64                      // ET day of the current seen-sets + float cache
-	scannerLifecycleMu    sync.Mutex                 // serializes panel ownership with final poll publication
+	recordHistory         func([]store.ScannerHistoryHit)
+	scannerLifecycleMu    sync.Mutex // serializes panel ownership with final poll publication
 	mu                    sync.RWMutex
 	filters               wsmsg.ScannerFilters
 	baseline              bool

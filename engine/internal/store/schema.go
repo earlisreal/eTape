@@ -4,6 +4,23 @@ package store
 // sys_events, and execution persistence. All timestamps are epoch
 // milliseconds (INTEGER), matching the domain's TsMs/BucketMs int64 fields.
 const schemaSQL = `
+CREATE TABLE IF NOT EXISTS scanner_history (
+ id INTEGER PRIMARY KEY,
+ workspace_id TEXT NOT NULL,
+ panel_id TEXT NOT NULL,
+ cycle_start_ms INTEGER NOT NULL,
+ hit_ms INTEGER NOT NULL,
+ hit_date TEXT NOT NULL,
+ session TEXT NOT NULL,
+ symbol TEXT NOT NULL,
+ price REAL,
+ float_shares REAL,
+ session_volume INTEGER,
+ UNIQUE(workspace_id,panel_id,cycle_start_ms,symbol)
+);
+CREATE INDEX IF NOT EXISTS scanner_history_page ON scanner_history(workspace_id,panel_id,hit_date,hit_ms DESC,id DESC);
+CREATE INDEX IF NOT EXISTS scanner_history_expiry ON scanner_history(hit_date);
+
 CREATE TABLE IF NOT EXISTS bars_10s (
   symbol TEXT NOT NULL, ts INTEGER NOT NULL,
   o REAL, h REAL, l REAL, c REAL, v INTEGER,

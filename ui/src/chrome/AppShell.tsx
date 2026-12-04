@@ -46,6 +46,7 @@ import { PanelHeaderHostProvider } from "./panels/headerSlot";
 import { CryptoListContext } from "./cryptoScanner";
 import { useCryptoFollowing } from "./useCryptoFollowing";
 import { PanelSymbolRuntime, planScannerSync, rankScannerRows, readScannerSort, ScannerSyncRuntime, type ScannerSyncPanelState, type ScannerSyncPlan } from "./scannerSync";
+import { ScannerHistorySourcesContext } from "./scannerHistorySources";
 import { DEFAULT_SCANNER_FILTERS, scannerFiltersFromSettings } from "./scannerFilters";
 
 // Task 3: permanent "don't show again" flag for the first-run venue-setup
@@ -936,6 +937,18 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
   ), [componentIds, workspaceName, stores, scheduler, linkGroups, demandRegistry, commands,
     onConfigChange, onGroupChange, removePanel, scannerSyncRuntime, cryptoSyncRuntime, panelSymbols, syncConfig?.enabled]);
 
+  const historySources = useMemo(() => {
+    const ordered = orderedPanelIds(ws?.layout);
+    const scanners = (ws?.panels ?? []).filter((panel) => panel.panelId === "scanner");
+    return scanners.sort((a, b) => {
+      const position = (id: string) => ordered.indexOf(id) < 0 ? ordered.length : ordered.indexOf(id);
+      return position(a.id) - position(b.id);
+    }).map((panel, index) => ({
+      id: panel.id,
+      label: `Scanner ${index + 1} · ${({ gainers: "Gainers", losers: "Losers", most_active: "Most active", session_volume: "Session Volume" })[scannerFiltersFromSettings(panel.settings).mode]}`,
+    }));
+  }, [ws?.panels, ws?.layout]);
+
   if (!ws) return <div style={{ padding: 12 }}>loading workspace…</div>;
 
   // Allocate a fresh panel id and default settings per panel type, add it to
@@ -1027,7 +1040,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
             // doesn't reference dockview's pre-clear() state at all.
             next.panels.forEach((p, i) => {
               api.addPanel({
-                id: p.id, component: p.id, title: p.panelId === "crypto-scanner" ? PANELS[p.panelId]?.title ?? p.panelId : p.panelId,
+                id: p.id, component: p.id, title: (p.panelId === "crypto-scanner" || p.panelId === "scanner-history") ? PANELS[p.panelId]?.title ?? p.panelId : p.panelId,
                 ...dockviewPanelConstraints(p.panelId),
                 ...(i === 0 ? {} : { position: { direction: i % 2 ? "right" : "below" } as const }),
               });
@@ -1119,7 +1132,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
     if (!restored) {
       ws.panels.forEach((p, i) => {
         event.api.addPanel({
-          id: p.id, component: p.id, title: p.panelId === "crypto-scanner" ? PANELS[p.panelId]?.title ?? p.panelId : p.panelId,
+          id: p.id, component: p.id, title: (p.panelId === "crypto-scanner" || p.panelId === "scanner-history") ? PANELS[p.panelId]?.title ?? p.panelId : p.panelId,
           ...dockviewPanelConstraints(p.panelId),
           ...(i === 0 ? {} : { position: { direction: i % 2 ? "right" : "below" } as const }),
         });
@@ -1196,11 +1209,13 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
           {ws.panels.length === 0 ? (
             <EmptyState onAddPanel={addPanel} onApplyPreset={applyPresetToWorkspace} onOpenMonitoring={onOpenMonitoring} showTryDemo={showTryDemo} onTryDemo={onTryDemo} onImportLayoutFile={importLayoutFile} />
           ) : (
+            <ScannerHistorySourcesContext.Provider value={historySources}>
             <PanelHeaderHostProvider>
               <DockviewReact components={components} onReady={onReady}
                 defaultTabComponent={PanelHeaderTab} singleTabMode="fullwidth"
                 theme={mode === "light" ? themeLight : themeDark} />
             </PanelHeaderHostProvider>
+            </ScannerHistorySourcesContext.Provider>
           )}
         </div>
         <SettingsModal open={settings.open} section={settings.section}

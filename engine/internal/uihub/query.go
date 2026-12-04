@@ -37,8 +37,9 @@ type perpetualOpeningPreviewer interface {
 }
 
 type queries struct {
-	fills  fillsQuerier
-	charts interface {
+	scannerHistory scannerHistoryReader
+	fills          fillsQuerier
+	charts         interface {
 		QueryChartWindow(uint64, wsmsg.QueryChartWindowArgs) wsmsg.QueryChartWindowResult
 	}
 	clk               clock.Clock
@@ -110,7 +111,7 @@ func (q *queries) handleAsync(ctx context.Context, name string, args json.RawMes
 
 func isAsyncQuery(name string) bool {
 	switch name {
-	case "QueryVolumeProfile", "QueryStopLimitRoute", "QueryPerpetualOpening", "QueryVenueInstrumentEligibility", "QueryLocateEligibility", "QueryLocateQuotes", "QueryLocates", "QueryLocate", "QueryAlpacaStockMargin":
+	case "QueryScannerHistorySources", "QueryScannerHistory", "QueryVolumeProfile", "QueryStopLimitRoute", "QueryPerpetualOpening", "QueryVenueInstrumentEligibility", "QueryLocateEligibility", "QueryLocateQuotes", "QueryLocates", "QueryLocate", "QueryAlpacaStockMargin":
 		return true
 	default:
 		return false
@@ -121,6 +122,8 @@ var alpacaMarginSymbol = regexp.MustCompile(`^US\.[A-Z0-9][A-Z0-9.-]{0,19}$`)
 
 func (q *queries) handleContext(ctx context.Context, name string, args json.RawMessage) any {
 	switch name {
+	case "QueryScannerHistorySources", "QueryScannerHistory":
+		return q.queryScannerHistory(ctx, name, args)
 	case "QueryAlpacaStockMargin":
 		var a wsmsg.QueryAlpacaStockMarginArgs
 		if q.alpacaStockMargin == nil || json.Unmarshal(args, &a) != nil || !alpacaMarginSymbol.MatchString(a.Symbol) {

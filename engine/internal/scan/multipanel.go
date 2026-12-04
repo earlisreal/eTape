@@ -15,6 +15,7 @@ import (
 	"github.com/earlisreal/eTape/engine/internal/feed/opend"
 	"github.com/earlisreal/eTape/engine/internal/feed/opend/pb/qotstockscreen"
 	"github.com/earlisreal/eTape/engine/internal/session"
+	"github.com/earlisreal/eTape/engine/internal/store"
 	"github.com/earlisreal/eTape/engine/internal/uihub/wsmsg"
 )
 
@@ -27,12 +28,14 @@ func (r backgroundRequester) Request(ctx context.Context, protoID uint32, req pr
 }
 
 type scannerPanelState struct {
-	filters     wsmsg.ScannerFilters
-	board       map[string]rankItem
-	seen        map[string]map[string]bool
-	baseline    bool
-	discoveryAt time.Time
-	status      string
+	historyReady bool
+	generation   uint64
+	filters      wsmsg.ScannerFilters
+	board        map[string]rankItem
+	seen         map[string]map[string]bool
+	baseline     bool
+	discoveryAt  time.Time
+	status       string
 }
 
 type scannerConnection struct {
@@ -140,6 +143,8 @@ func (p *Poller) setPanelFiltersLocked(id string, filters wsmsg.ScannerFilters) 
 	}
 	if !sameFilters(state.filters, filters) {
 		state.filters = filters
+		state.historyReady = false
+		state.generation++
 		state.board = map[string]rankItem{}
 		state.baseline = true
 		state.seen = map[string]map[string]bool{}
@@ -277,6 +282,8 @@ func (p *Poller) pauseScannerPanelLocked(id string) []wsmsg.ScannerRankPayload {
 	state.seen = map[string]map[string]bool{}
 	state.baseline = true
 	state.discoveryAt = time.Time{}
+	state.historyReady = false
+	state.generation++
 	state.status = "paused"
 	updates := make([]wsmsg.ScannerRankPayload, 0, 4)
 	for _, sessionName := range []string{"premarket", "rth", "afterhours", "overnight"} {
@@ -387,6 +394,15 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		p.mu.Unlock()
 		return
 	}
+	type panelGeneration struct {
+		state    *scannerPanelState
+		revision uint64
+	}
+	generations := make(map[string]panelGeneration, len(panels))
+	for _, panel := range panels {
+		state := p.scannerPanels[panel.id]
+		generations[panel.id] = panelGeneration{state, state.generation}
+	}
 	workCtx, cancel := context.WithCancel(ctx)
 	p.panelPollID++
 	pollID := p.panelPollID
@@ -455,6 +471,8 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 	source := map[string][]rankItem{}
 	sourceAt := map[string]time.Time{}
 	sourceErr := map[string]error{}
+	current := map[string][]rankItem{}
+	currentReady := map[string]bool{}
 	for _, mode := range []string{"gainers", "losers"} {
 		if !modes[mode] {
 			continue
@@ -466,6 +484,7 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 			sourceErr[mode] = err
 		}
 		source[mode], sourceAt[mode] = items, at
+		current[mode], currentReady[mode] = items, err == nil
 		if phase == session.RTH && !bootstrapped {
 			pre, preAt, preErr := p.cachedPanelRank(ctx, scannerRankKey(poolDay, "bootstrap/"+mode), now, scannerRankCadence, func() ([]rankItem, error) {
 				return p.fetchRank(ctx, session.PreMarket, mode)
@@ -489,9 +508,11 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		}
 		if modes["session_volume"] {
 			source["session_volume"], sourceAt["session_volume"] = items, at
+			current["session_volume"], currentReady["session_volume"] = items, err == nil
 		}
 		if modes["most_active"] {
 			source["most_active"], sourceAt["most_active"] = items, at
+			current["most_active"], currentReady["most_active"] = items, err == nil
 		}
 	}
 	if modes["session_volume"] && phase != session.RTH {
@@ -502,11 +523,14 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 			sourceErr["session_volume"] = err
 		}
 		source["session_volume"], sourceAt["session_volume"] = items, at
+		current["session_volume"], currentReady["session_volume"] = items, err == nil
 	}
 	if modes["most_active"] && phase != session.RTH {
 		combined := dedupeRankItems(append(append([]rankItem{}, source["gainers"]...), source["losers"]...))
 		sort.Slice(combined, func(i, j int) bool { return combined[i].Volume > combined[j].Volume })
 		source["most_active"] = combined
+		current["most_active"] = append(append([]rankItem{}, current["gainers"]...), current["losers"]...)
+		currentReady["most_active"] = currentReady["gainers"] && currentReady["losers"]
 		sourceAt["most_active"] = minTime(sourceAt["gainers"], sourceAt["losers"])
 		if sourceErr["gainers"] != nil {
 			sourceErr["most_active"] = sourceErr["gainers"]
@@ -552,6 +576,7 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		hits    []string
 	}
 	var publishes []panelPublish
+	var recorded []store.ScannerHistoryHit
 	p.scannerLifecycleMu.Lock()
 	p.mu.Lock()
 	panels = p.activePanelSubsetLocked(panels)
@@ -561,8 +586,20 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		p.scannerLifecycleMu.Unlock()
 		return
 	}
+	admittedAt := p.clk.Now()
+	cycle := session.TradingCycleStart(now)
+	if p.recordHistory != nil && (session.PhaseAt(admittedAt) != phase || !session.TradingCycleStart(admittedAt).Equal(cycle)) {
+		p.mu.Unlock()
+		p.scannerLifecycleMu.Unlock()
+		p.pokeScannerPoll()
+		return
+	}
 	for _, panel := range panels {
 		state := p.scannerPanels[panel.id]
+		generation := generations[panel.id]
+		if state != generation.state || (state != nil && state.generation != generation.revision) {
+			continue
+		}
 		if state == nil || !sameFilters(panel.filters, state.filters) {
 			continue
 		}
@@ -574,6 +611,19 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		poolFilters := panel.filters
 		poolFilters.MinRelativeVolume = 0
 		var warmingRows []wsmsg.ScannerRow
+		var eligibleHits map[string]bool
+		mode := panel.filters.Mode
+		if p.recordHistory != nil && phase != session.Closed {
+			if state.historyReady {
+				eligibleHits = make(map[string]bool, len(current[mode]))
+				for _, item := range current[mode] {
+					if _, present := state.board[item.Symbol]; !present {
+						eligibleHits[item.Symbol] = true
+					}
+				}
+			}
+			state.historyReady = state.historyReady || currentReady[mode]
+		}
 		for _, item := range source[panel.filters.Mode] {
 			item, ok := all[item.Symbol]
 			if !ok {
@@ -595,6 +645,9 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 				Mode: "session_volume", FloatUnit: panel.filters.FloatUnit, VolumeUnit: panel.filters.VolumeUnit,
 				SessionVolumeUnit: panel.filters.SessionVolumeUnit,
 			})...)
+		}
+		if len(eligibleHits) > 0 {
+			recorded = appendHistoryRows(recorded, rows, eligibleHits, panel.id, sess, admittedAt, cycle)
 		}
 		sortPanelRows(rows, panel.filters.Mode)
 		if at := sourceAt[panel.filters.Mode]; !at.IsZero() {
@@ -645,6 +698,9 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		}
 	}
 	p.scannerLifecycleMu.Unlock()
+	if len(recorded) > 0 {
+		p.recordHistory(recorded)
+	}
 }
 
 func (p *Poller) activePanelSubsetLocked(panels []activeScannerPanel) []activeScannerPanel {

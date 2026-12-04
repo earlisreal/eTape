@@ -22,7 +22,10 @@ import { OrderTicketPanel } from "./OrderTicketPanel";
 import { LocatesPanel } from "./LocatesPanel";
 import { TAPE_MIN_WIDTH } from "../../render/tape/tapeLayout";
 
+import { ScannerHistoryPanel } from "./ScannerHistoryPanel";
+
 export interface PanelProps {
+  workspaceId?: string;
   config: PanelConfig;
   scannerId?: string;
   stores: Stores;
@@ -170,6 +173,14 @@ export const PANELS: Record<string, PanelDef> = {
     symbolBearing: false,
     headerControls: true,
   },
+  "scanner-history": {
+    component: ScannerHistoryPanel,
+    topics: ["scanner.history.changed"],
+    title: "Scanner History",
+    glyph: "%",
+    description: "Browse recorded stock Scanner hits",
+    symbolBearing: false,
+  },
   "crypto-scanner": {
     component: CryptoListPanel,
     topics: [],
@@ -255,7 +266,7 @@ export const PANELS: Record<string, PanelDef> = {
 export const DEV_PANELS = new Set(["smoke-painter"]);
 export const isDevPanel = (panelId: string): boolean => DEV_PANELS.has(panelId);
 
-const CATALOG_ORDER = ["chart", "ladder", "tape", "scanner", "crypto-scanner", "watchlist", "stock-info", "locates",
+const CATALOG_ORDER = ["chart", "ladder", "tape", "scanner", "scanner-history", "crypto-scanner", "watchlist", "stock-info", "locates",
   "account", "order-ticket", "alerts", "connection-status"];
 // "account-bar", "positions", and (as of Task 8) "open-orders" all stay
 // registered in PANELS (above) as back-compat aliases for saved workspace docs,

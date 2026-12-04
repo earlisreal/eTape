@@ -11,6 +11,8 @@ import { HealthStore } from "./HealthStore";
 import { SessionStore } from "./SessionStore";
 import { BootStore } from "./BootStore";
 import { ExecStore } from "./ExecStore";
+import { ScannerHistoryChanges } from "./ScannerHistoryChanges";
+import type { ScannerHistoryChanged } from "../wire/contract";
 import { ScannerStore } from "./ScannerStore";
 import { WatchlistStore } from "./WatchlistStore";
 import { NewsStore } from "./NewsStore";
@@ -34,6 +36,7 @@ export interface Stores {
   boot: BootStore;
   exec: ExecStore;
   scanner: ScannerStore;
+  scannerHistoryChanges: ScannerHistoryChanges;
   watchlist: WatchlistStore;
   news: NewsStore;
   stockDetail: StockDetailStore;
@@ -58,6 +61,7 @@ export function makeStores(): Stores {
     boot: new BootStore(),
     exec: new ExecStore(),
     scanner: new ScannerStore(),
+    scannerHistoryChanges: new ScannerHistoryChanges(),
     watchlist: new WatchlistStore(),
     news: new NewsStore(),
     stockDetail: new StockDetailStore(),
@@ -85,6 +89,7 @@ export function routeToStore(stores: Stores, m: SnapshotMsg | DeltaMsg): void {
     case "md.tape.status": stores.tapeStatus.apply(m); return;
     case "md.bars": stores.bars.apply(m); return;
     case "md.indicator": stores.indicators.apply(m); return;
+    case "scanner.history.changed": stores.scannerHistoryChanges.publish(m.payload as ScannerHistoryChanged); return;
     case "scanner.rank":
     case "scanner.hit": stores.scanner.apply(m); return;
     case "watchlist.rows": stores.watchlist.apply(m); return;

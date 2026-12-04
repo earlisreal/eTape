@@ -11,7 +11,7 @@
 export type Topic =
   | "alerts.state" | "alerts.trigger"
   | "md.quote" | "md.book" | "md.tape" | "md.tape.status" | "md.bars" | "md.indicator"
-  | "scanner.rank" | "scanner.hit"
+  | "scanner.rank" | "scanner.hit" | "scanner.history.changed"
   | "news.item"
   | "stock.detail"
   | "watchlist.rows"
@@ -1327,4 +1327,48 @@ export interface PriceAlertPreviewArgs {
 export interface PriceAlertPreview {
   price: number /* float64 */;
   tsMs: number /* int64 */;
+}
+
+//////////
+// source: scannerhistory.go
+
+export interface ScannerHistoryRow {
+  id: number /* int64 */;
+  hitMs: number /* int64 */;
+  session: string;
+  symbol: string;
+  price: number | null;
+  floatShares: number | null;
+  sessionVolume: number | null;
+}
+export interface ScannerHistoryCursor {
+  hitMs: number /* int64 */;
+  id: number /* int64 */;
+}
+export interface ScannerHistoryArgs {
+  workspaceId: string;
+  panelId?: string;
+  date?: string;
+  limit?: number /* int */;
+  before?: ScannerHistoryCursor;
+}
+export interface ScannerHistoryPage {
+  rows: ScannerHistoryRow[];
+  next?: ScannerHistoryCursor;
+  error?: string;
+}
+export interface ScannerHistorySource {
+  panelId: string;
+  lastDate: string;
+}
+export interface ScannerHistorySources {
+  sources: ScannerHistorySource[];
+  today: string;
+  firstDate: string;
+  error?: string;
+}
+export interface ScannerHistoryChanged {
+  workspaceId: string;
+  panelId: string;
+  date: string;
 }

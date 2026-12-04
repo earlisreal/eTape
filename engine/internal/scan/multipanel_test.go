@@ -16,6 +16,7 @@ import (
 	snappb "github.com/earlisreal/eTape/engine/internal/feed/opend/pb/qotgetsecuritysnapshot"
 	"github.com/earlisreal/eTape/engine/internal/feed/opend/pb/qotstockscreen"
 	"github.com/earlisreal/eTape/engine/internal/session"
+	"github.com/earlisreal/eTape/engine/internal/store"
 	"github.com/earlisreal/eTape/engine/internal/uihub/wsmsg"
 )
 
@@ -33,6 +34,8 @@ func TestManagedRelativeVolumeFilterWarmsBeforeAdmission(t *testing.T) {
 	}
 	sf, pub := &spyFeed{}, &capturePub{}
 	p := New(config.Scan{Enabled: true}, fr, pub, clk, sf, nil, func(context.Context, string, time.Time, time.Time) ([]feed.Bar, error) { return nil, nil })
+	var history []store.ScannerHistoryHit
+	p.recordHistory = func(hits []store.ScannerHistoryHit) { history = append(history, hits...) }
 	filters := p.Filters()
 	filters.MinRelativeVolume, filters.MinChangePct = 2, 10
 	if err := p.SetScannerWorkspace(1, wsmsg.SetScannerWorkspaceArgs{WorkspaceID: "main", Panels: []wsmsg.ScannerPanelSettings{{PanelID: "scanner-a", Filters: filters}}}); err != nil {
@@ -60,6 +63,12 @@ func TestManagedRelativeVolumeFilterWarmsBeforeAdmission(t *testing.T) {
 	rows := pub.ranks[len(pub.ranks)-1].Rows
 	if len(rows) != 1 || rows[0].Symbol != "US.LOWF" || rows[0].RelativeVolume == nil || *rows[0].RelativeVolume != 3 {
 		t.Fatalf("warmed candidate did not reach board: %+v", rows)
+	}
+	clk.Advance(3 * time.Second)
+	p.pollOnce(context.Background(), clk.Now())
+	if len(history) != 1 || history[0].Symbol != rows[0].Symbol ||
+		history[0].Price == nil || *history[0].Price != *rows[0].Last {
+		t.Fatalf("expected one hit after empty baseline, with the admitted price, got %+v", history)
 	}
 }
 

@@ -128,6 +128,7 @@ func New(clk clock.Clock, cfg Config, ex ExecCore, st Stores, ind Indicators, va
 	cmd.restart = requestRestart
 	cmd.startDemo = startDemo
 	qry := newQueries(st, clk, h)
+	qry.scannerHistory, _ = st.(scannerHistoryReader)
 	if !cfg.Demo {
 		qry.profileReader = cfg.VolumeProfiles
 	}

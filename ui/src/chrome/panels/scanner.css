@@ -62,3 +62,20 @@
 .crypto-list-controls select { max-width: 100%; }
 .crypto-list-controls input { flex: 1 1 115px; min-width: 0; }
 .scanner-table .scanner-symbol-button:disabled { cursor: default; }
+
+.scanner-history-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 8px;
+}
+.scanner-history-controls select { max-width: min(245px, 100%); }
+.scanner-history-controls input, .scanner-history-controls select,
+.scanner-history-controls button {
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+}
+.scanner-history-panel th, .scanner-history-panel td { white-space: nowrap; }

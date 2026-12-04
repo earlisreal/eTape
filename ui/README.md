@@ -95,6 +95,15 @@ header to sort or a row to select it. Single-clicking a row in Scanner or
 Watchlist applies the same thin accent outline. Clicking a new Scanner hit
 clears its left-edge marker.
 
+Add **Scanner History** to review when a symbol first appeared on one
+Scanner Board. Choose a Scanner from the workspace and a New York date.
+The newest hits are first, with the session, price, float, and session volume
+as they appeared at the hit. Missing values appear as dashes. Double-click
+a row to load its symbol into the panel's Link Group.
+Active Scanners record independently of this panel and sound settings.
+Startup and filter changes seed the board silently. Local history covers
+30 trading days and includes removed Scanners until their hits expire.
+
 In a stock workspace, click **Use this Watchlist** or **Use this Scanner** to
 fill that window's pinned charts. Each window has its own **Following** switch
 in the top bar and saves its own selection. The Watchlist uses the shared

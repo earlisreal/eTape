@@ -18,6 +18,15 @@ Scanner price filters use the same session-aware provider price published in the
 
 Session Volume is published as a nullable sortable row field and remains independent of the Scanner Panel's per-panel column visibility/order settings. Hidden columns do not disable their filters.
 
+Scanner History captures new Scanner Board admissions in the engine, with
+the admission timestamp, session, Last, Float, and Session Volume. Creating,
+resuming, or changing a Scanner seeds the first successful discovery silently.
+Premarket bootstrap-only rows and closed-market rows are excluded. Each Scanner
+can record a symbol once per scheduled NYSE-close cycle. The new after-hours
+board can record hits on its first poll when the Scanner was already active.
+The recorder batches SQLite writes separately from polling and sends a History
+refresh notice after commit. History adds no feed demand.
+
 Reported Short Interest is a board-only asynchronous 3249 enrichment. The worker requests one US symbol at a time, paces requests at least one second apart, keeps a process-local 24-hour cache, and preserves the provider's raw `sharesShort` plus `timestampStr` report date without split adjustment. Missing or failed refreshes stay unavailable or retain the last successful value; enrichment never blocks rank polling and successful results republish the complete `scanner.rank` payload.
 
 Test: `go test ./internal/scan`.

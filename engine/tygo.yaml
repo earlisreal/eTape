@@ -48,7 +48,7 @@ packages:
       export type Topic =
         | "alerts.state" | "alerts.trigger"
         | "md.quote" | "md.book" | "md.tape" | "md.tape.status" | "md.bars" | "md.indicator"
-        | "scanner.rank" | "scanner.hit"
+        | "scanner.rank" | "scanner.hit" | "scanner.history.changed"
         | "news.item"
         | "stock.detail"
         | "watchlist.rows"

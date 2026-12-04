@@ -80,6 +80,8 @@ func outboundCoalesceKey(s staged, snap bool) string {
 	// client only needs the newest ranking, so coalesce per session key. (See
 	// the orthogonality note above: classify puts this in classImmediate, but
 	// that only governs broadcast timing, not per-client shedding.)
+	case wsmsg.TopicScannerHistoryChanged:
+		return "d|scanner.history.changed|" + s.Key
 	case wsmsg.TopicScannerRank:
 		return "d|scanner.rank|" + s.Key
 	// stock.detail is a latest-value-per-symbol replace (fundamentals refresh

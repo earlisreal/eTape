@@ -4,6 +4,8 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Scanner History](2026-12-04-scanner-history.md)
+
 - [Responsive chart timeframe selection](2026-11-30-responsive-chart-timeframes.md)
 
 - [Watchlist Following pages](2026-11-30-watchlist-following-pages.md)

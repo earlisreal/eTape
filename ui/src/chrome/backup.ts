@@ -27,6 +27,7 @@ export function structuralWorkspace(workspace: Workspace): Workspace {
   const panels = workspace.panels.map((panel) => {
     const settings = { ...panel.settings };
     delete settings.symbol;
+    if (panel.panelId === "scanner-history") delete settings.scannerHistoryPanelId;
     return { ...panel, settings };
   });
   const linkMarkets = structuredClone(workspace.linkMarkets);
@@ -94,6 +95,12 @@ export function prepareImportedWorkspace(imported: Workspace, currentName: strin
   if (workspace.scannerSync && (currentName !== CRYPTO_MONITORING_WORKSPACE_ID || workspace.scannerSync.sourceKind === "watchlist")) {
     workspace.scannerSync = { enabled: workspace.scannerSync.enabled };
   }
+  workspace.panels = workspace.panels.map((panel) => {
+    if (panel.panelId !== "scanner-history" || panel.settings.scannerHistoryPanelId === undefined) return panel;
+    const settings = { ...panel.settings };
+    delete settings.scannerHistoryPanelId;
+    return { ...panel, settings };
+  });
   return reconcileToGrid(workspace, workspace.layout);
 }
 
@@ -112,7 +119,7 @@ export function applyPanelConstraintsToLayout(
     if (typeof panel !== "object" || panel === null || Array.isArray(panel)) return [id, panel];
     const panelId = configById.get(id)?.panelId ?? "";
     const def = panelDefs[panelId];
-    const title = panelId === "crypto-scanner" ? def?.title : undefined;
+    const title = panelId === "crypto-scanner" || panelId === "scanner-history" ? def?.title : undefined;
     const minimumWidth = def?.minimumWidth;
     if (title === undefined && minimumWidth === undefined) return [id, panel];
     changed = true;
