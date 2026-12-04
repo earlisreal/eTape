@@ -95,7 +95,7 @@ describe("LadderPanel", () => {
     fireEvent.change(screen.getByLabelText("depth levels"), { target: { value: "60" } });
     fireEvent.click(screen.getByRole("button", { name: "Ok" }));
     expect(onConfigChange).toHaveBeenCalledWith({ levels: 60 });
-  });
+  }, 15_000); // The first 2D canvas setup can exceed five seconds on Windows CI.
 
   it("scrolls a deep book without allowing the page to scroll", () => {
     const { stores, surface, container } = renderLadder({ symbol: "US.AAPL", levels: 60 }, 256);
