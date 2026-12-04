@@ -26,6 +26,9 @@ async function openScanner(page: Page, name: string) {
     });
   });
   await page.goto(`/?workspace=${name}`);
+  // Demo startup adds and selects Watchlist on named workspaces.
+  await expect(page.getByRole("tab", { name: "Watchlist" })).toBeVisible();
+  await page.getByTestId("panel-tab-scanner").click();
   await expect(page.getByRole("columnheader", { name: "Trades/min" })).toBeVisible();
   const rows = Array.from({ length: 400 }, (_, i) => ({
     symbol: `US.RATE${String(i).padStart(3, "0")}`,
