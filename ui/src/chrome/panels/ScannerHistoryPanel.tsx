@@ -8,7 +8,7 @@ import type { PanelProps } from "./registry";
 import "./scanner.css";
 
 const FIRST_PAGE: ScannerHistoryCursor[] = [];
-const COLUMNS = ["Time (ET)", "Symbol", "Price", "Float", "Session Vol", "Trades/min at hit"];
+const COLUMNS = ["Time (ET)", "Symbol", "Price", "Float", "Session Vol", "TPM"];
 
 export function ScannerHistoryPanel({ config, workspaceId, commands, stores, linkGroups, group, onConfigChange }: PanelProps) {
   const live = useContext(ScannerHistorySourcesContext);
@@ -125,7 +125,8 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
           <thead>
             <tr>
               {COLUMNS.map((label) => (
-                <th key={label} scope="col" className={label === "Symbol" ? "col-head scanner-symbol" : "col-head"}>{label}</th>
+                <th key={label} scope="col" title={label === "TPM" ? "Trades per minute at hit" : undefined}
+                  className={label === "Symbol" ? "col-head scanner-symbol" : "col-head"}>{label}</th>
               ))}
             </tr>
           </thead>

@@ -18,8 +18,8 @@ Scanner price filters use the same session-aware provider price published in the
 
 Session Volume is published as a nullable sortable row field and remains independent of the Scanner Panel's per-panel column visibility/order settings. Hidden columns do not disable their filters.
 
-Trades/min counts distinct timely execution reports during the last 60 completed
-seconds, sampled each second from existing US ticker subscriptions. The Scanner
+**TPM** (trades per minute) counts distinct timely execution reports during the
+last 60 completed seconds, sampled each second from existing US ticker subscriptions. The Scanner
 shows a dash while coverage is missing or warming up and zero for a fully
 observed quiet minute. The column is sortable beside Session Volume by default.
 The sort applies to the table. Scanner Following continues with its ordinary

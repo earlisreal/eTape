@@ -33,7 +33,7 @@ const METRIC_COLUMNS: { col: MetricColumn; label: string }[] = [
   { col: "relVol", label: "REL VOL" },
   { col: "vol", label: "Vol" },
   { col: "sessionVol", label: "Session Vol" },
-  { col: "tradeRate", label: "Trades/min" },
+  { col: "tradeRate", label: "TPM" },
   { col: "turnover", label: "Turnover" },
   { col: "shortInterest", label: "Short Int" },
 ];
@@ -315,7 +315,7 @@ export function ScannerPanel(
           <thead>
             <tr style={{ color: palette.textMuted, textAlign: "right" }}>
               {shownColumns.map((c) => (
-                <th key={c.col} scope="col" onClick={() => clickSort(c.col)}
+                <th key={c.col} scope="col" onClick={() => clickSort(c.col)} title={c.col === "tradeRate" ? "Trades per minute" : undefined}
                   className={`col-head sortable${sort?.col === c.col ? " sort-active" : ""}`}>
                   {c.label} {sortIndicator(sort, c.col)}
                 </th>

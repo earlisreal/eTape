@@ -29,7 +29,7 @@ async function openScanner(page: Page, name: string) {
   // Demo startup adds and selects Watchlist on named workspaces.
   await expect(page.getByRole("tab", { name: "Watchlist" })).toBeVisible();
   await page.getByTestId("panel-tab-scanner").click();
-  await expect(page.getByRole("columnheader", { name: "Trades/min" })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "TPM" })).toBeVisible();
   const rows = Array.from({ length: 400 }, (_, i) => ({
     symbol: `US.RATE${String(i).padStart(3, "0")}`,
     changePct: i / 100, last: 1, floatShares: 100_000, sessionVolume: 1_000,
@@ -50,7 +50,7 @@ test("trade rate updates sort a long board in one window and preserve the other 
     openScanner(page, "trade-rate-one"),
     openScanner(otherPage, "trade-rate-two"),
   ]);
-  await page.getByRole("columnheader", { name: "Trades/min" }).click();
+  await page.getByRole("columnheader", { name: "TPM" }).click();
   const rates = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`US.RATE${String(i).padStart(3, "0")}`, i]));
   first.publish(rates);
   second.publish(rates);

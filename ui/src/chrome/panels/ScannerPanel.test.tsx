@@ -115,7 +115,7 @@ describe("ScannerPanel", () => {
     } }));
     act(() => rateStore.apply({ rates: { "US.A": 0, "US.C": 240 } }));
     const symbols = () => screen.getAllByRole("row").slice(1).map((row) => row.querySelector("td")?.textContent);
-    const header = screen.getByRole("columnheader", { name: /Trades\/min/ });
+    const header = screen.getByRole("columnheader", { name: /TPM/ });
     fireEvent.click(header);
     expect(onConfigChange).toHaveBeenLastCalledWith({ tradeRateDirection: "desc" });
     expect(symbols()).toEqual(["C", "A", "B"]);
@@ -142,7 +142,7 @@ describe("ScannerPanel", () => {
     act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "premarket",
       payload: { refreshedAt: "2026-07-08T13:00:00.000Z", rows: [] } }));
     expect(screen.getAllByRole("columnheader").map((header) => header.textContent?.replace(/[▴▾]/g, "").trim())).toEqual([
-      "Symbol", "%", "Last", "Float", "REL VOL", "Vol", "Session Vol", "Trades/min", "Turnover", "Short Int",
+      "Symbol", "%", "Last", "Float", "REL VOL", "Vol", "Session Vol", "TPM", "Turnover", "Short Int",
     ]);
   });
 
@@ -165,7 +165,7 @@ describe("ScannerPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "columns" }));
     fireEvent.click(screen.getByRole("button", { name: "move Session Vol up" }));
     expect(screen.getAllByRole("columnheader").map((header) => header.textContent?.replace(/[▴▾]/g, "").trim())).toEqual([
-      "Symbol", "%", "Last", "Float", "REL VOL", "Session Vol", "Vol", "Trades/min", "Turnover", "Short Int",
+      "Symbol", "%", "Last", "Float", "REL VOL", "Session Vol", "Vol", "TPM", "Turnover", "Short Int",
     ]);
     fireEvent.click(screen.getByRole("button", { name: "Reset columns" }));
     expect(onConfigChange).toHaveBeenLastCalledWith(expect.objectContaining({ scannerColumns: { order: ["changePct", "last", "float", "relVol", "vol", "sessionVol", "tradeRate", "turnover", "shortInterest"], hidden: [] } }));
@@ -195,7 +195,7 @@ describe("ScannerPanel", () => {
     const { scanner } = renderPanel({ settings: { scannerColumns: { order: ["sessionVol", "sessionVol", "unknown", "vol"], hidden: ["sessionVol", "sessionVol", "unknown"] } } });
     act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "premarket", payload: { refreshedAt: "2026-07-08T13:00:00.000Z", rows: [] } }));
     expect(screen.getAllByRole("columnheader").map((header) => header.textContent?.replace(/[▴▾]/g, "").trim())).toEqual([
-      "Symbol", "Trades/min", "Vol", "%", "Last", "Float", "REL VOL", "Turnover", "Short Int",
+      "Symbol", "TPM", "Vol", "%", "Last", "Float", "REL VOL", "Turnover", "Short Int",
     ]);
   });
 
