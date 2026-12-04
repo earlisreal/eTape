@@ -81,8 +81,9 @@ type seedKey struct {
 }
 
 type seedState struct {
-	inFlight    bool
-	completedAt time.Time
+	inFlight       bool
+	completedAt    time.Time
+	tickerRevision uint64
 }
 
 // fetchDedupWindow mirrors the provider's seven-day unique-symbol history
@@ -297,6 +298,7 @@ func (f *OpenDFeed) finishTickerSeed(ctx context.Context, symbol string, ticks [
 	delete(f.tickerGated, symbol)
 	state := f.seedStates[seedKey{symbol: symbol, sub: feed.SubTicker}]
 	state.inFlight = false
+	state.tickerRevision = f.sub.ExecutionCoverage(symbol, feed.SubTicker).Revision
 	if success {
 		state.completedAt = f.clk.Now()
 	} else {

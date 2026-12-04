@@ -11,7 +11,7 @@
 export type Topic =
   | "alerts.state" | "alerts.trigger"
   | "md.quote" | "md.book" | "md.tape" | "md.tape.status" | "md.bars" | "md.indicator"
-  | "scanner.rank" | "scanner.hit" | "scanner.history.changed"
+  | "scanner.rank" | "scanner.trade_rate" | "scanner.hit" | "scanner.history.changed"
   | "news.item"
   | "stock.detail"
   | "watchlist.rows"
@@ -1340,6 +1340,10 @@ export interface ScannerHistoryRow {
   price: number | null;
   floatShares: number | null;
   sessionVolume: number | null;
+  tradesPerMin?: number /* int */;
+}
+export interface ScannerTradeRates {
+  rates: { [key: string]: number /* int */};
 }
 export interface ScannerHistoryCursor {
   hitMs: number /* int64 */;

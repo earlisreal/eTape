@@ -23,6 +23,40 @@ func (f *OpenDFeed) TickerAvailability(symbol string) (active, capacity bool) {
 	return f.sub.TickerAvailability(symbol)
 }
 
+// TradeRateCoverage lists acknowledged live ticker revisions past the cache gate.
+// A busy feed returns nil since push delivery can be waiting for the core.
+func (f *OpenDFeed) TradeRateCoverage() map[string]uint64 {
+	if !f.mu.TryLock() {
+		return nil
+	}
+	defer f.mu.Unlock()
+	if !f.sub.mu.TryLock() {
+		return nil
+	}
+	defer f.sub.mu.Unlock()
+	out := make(map[string]uint64)
+	if !f.sub.connectionDown {
+		for key, slot := range f.sub.active {
+			if key.Sub == feed.SubTicker && !f.sub.quarantine[key] && f.tradeRateReady(key.Symbol, slot.revision) {
+				out[key.Symbol] = slot.revision
+			}
+		}
+	}
+	return out
+}
+
+func (f *OpenDFeed) TradeRateValid(symbol string, revision uint64) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	coverage := f.sub.ExecutionCoverage(symbol, feed.SubTicker)
+	return coverage.Verified && coverage.Revision == revision && f.tradeRateReady(symbol, revision)
+}
+
+func (f *OpenDFeed) tradeRateReady(symbol string, revision uint64) bool {
+	return revision != 0 && !f.tickerGated[symbol] &&
+		f.seedStates[seedKey{symbol: symbol, sub: feed.SubTicker}].tickerRevision == revision
+}
+
 func (m *subManager) ExecutionCoverage(symbol string, sub feed.SubType) feed.Coverage {
 	m.mu.Lock()
 	defer m.mu.Unlock()

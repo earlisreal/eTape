@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PanelProps } from "./registry";
 import type { ScannerFilters, ScannerSession } from "../../wire/contract";
 import { useTheme } from "../ThemeProvider";
@@ -14,6 +14,7 @@ import { TVContextMenu, type MenuEntry } from "./tv/TVContextMenu";
 import { menuChrome } from "../menuChrome";
 import { PanelHeaderSlotContext } from "./headerSlot";
 import { ScannerHeader, ScannerSyncControl } from "./ScannerControls";
+import { EMPTY_SCANNER_RATES, type ScannerTradeRateStore } from "../../data/ScannerTradeRateStore";
 import { rankScannerRows, readScannerSort, scannerModeSort } from "../scannerSync";
 import { focusMainWorkspace } from "../windows";
 import { soundEngine } from "../../sound/SoundEngine";
@@ -22,7 +23,7 @@ import { DEFAULT_SCANNER_FILTERS, scannerFiltersFromSettings } from "../scannerF
 const SESSION_LABEL: Record<ScannerSession, string> = {
   premarket: "Pre-market", rth: "RTH", afterhours: "After-hours", overnight: "Overnight",
 };
-type ScannerColumn = "sym" | "changePct" | "last" | "float" | "relVol" | "vol" | "sessionVol" | "turnover" | "shortInterest";
+type ScannerColumn = "sym" | "changePct" | "last" | "float" | "relVol" | "vol" | "sessionVol" | "tradeRate" | "turnover" | "shortInterest";
 type MetricColumn = Exclude<ScannerColumn, "sym">;
 type ColumnSettings = { order: MetricColumn[]; hidden: MetricColumn[] };
 const METRIC_COLUMNS: { col: MetricColumn; label: string }[] = [
@@ -32,6 +33,7 @@ const METRIC_COLUMNS: { col: MetricColumn; label: string }[] = [
   { col: "relVol", label: "REL VOL" },
   { col: "vol", label: "Vol" },
   { col: "sessionVol", label: "Session Vol" },
+  { col: "tradeRate", label: "Trades/min" },
   { col: "turnover", label: "Turnover" },
   { col: "shortInterest", label: "Short Int" },
 ];
@@ -50,7 +52,11 @@ function readColumnSettings(settings: Record<string, unknown>): ColumnSettings {
       if (isMetricColumn(value) && !seen.has(value)) { seen.add(value); order.push(value); }
     }
   }
-  for (const value of DEFAULT_COLUMN_ORDER) if (!seen.has(value)) order.push(value);
+  for (const value of DEFAULT_COLUMN_ORDER) {
+    if (seen.has(value)) continue;
+    if (value === "tradeRate") order.splice(order.indexOf("sessionVol") + 1, 0, value);
+    else order.push(value);
+  }
   const hidden = Array.isArray(raw?.hidden)
     ? raw.hidden.filter(isMetricColumn).filter((value, index, values) => values.indexOf(value) === index)
     : [];
@@ -74,6 +80,13 @@ const defaultSortForVisibleColumns = (mode: ScannerFilters["mode"], settings: Co
 
 const unitScale = (unit: "K" | "M") => unit === "K" ? 1_000 : 1_000_000;
 
+function TradeRateCell({ store, symbol }: { store: ScannerTradeRateStore; symbol: string }) {
+  const rate = useSyncExternalStore((cb) => store.subscribe(cb), () => store.getSnapshot()[symbol]);
+  return <td className="mono" title="Reported trades over the last 60 seconds of live ticker coverage.">
+    {rate?.toLocaleString() ?? "—"}
+  </td>;
+}
+
 export function ScannerPanel(
   { config, scannerId = "legacy", stores, linkGroups, commands, onConfigChange, group: groupProp, scannerSync }: PanelProps,
 ): JSX.Element {
@@ -87,7 +100,19 @@ export function ScannerPanel(
   const [menu, setMenu] = useState<{ clientX: number; clientY: number; symbol: string } | null>(null);
   const snap = useSyncExternalStore((cb) => stores.scanner.subscribe(cb), () => stores.scanner.getSnapshot());
   const cv = useMemo(() => stores.scanner.currentView(scannerId), [snap, stores.scanner, scannerId]);
-  const [sort, setSort] = useState<SortState>(() => readScannerSort(config.settings));
+  const [sort, setSort] = useState<SortState>(() => {
+    const dir = config.settings.tradeRateDirection;
+    return dir === "asc" || dir === "desc" ? { col: "tradeRate", dir } : readScannerSort(config.settings);
+  });
+  const rateStore = stores.scannerTradeRate;
+  const sortByRate = sort?.col === "tradeRate";
+  const persistOrdinarySort = useCallback((next: SortState) => {
+    onConfigChange(sortByRate ? { sort: next, tradeRateDirection: null } : { sort: next });
+  }, [onConfigChange, sortByRate]);
+  const rates = useSyncExternalStore(
+    (cb) => sortByRate ? rateStore.subscribe(cb) : () => {},
+    () => sortByRate ? rateStore.getSnapshot() : EMPTY_SCANNER_RATES,
+  );
   const [columnSettings, setColumnSettings] = useState<ColumnSettings>(() => readColumnSettings(config.settings));
   const sortedMode = useRef<ScannerFilters["mode"] | null>(null);
   const [appliedFilters, setAppliedFilters] = useState<ScannerFilters | null>(null);
@@ -141,7 +166,7 @@ export function ScannerPanel(
       if (sortHidden) {
         const next = defaultSortForVisibleColumns(filters.mode, columnSettings);
         setSort(next);
-        onConfigChange({ sort: next });
+        persistOrdinarySort(next);
       }
       return;
     }
@@ -149,9 +174,9 @@ export function ScannerPanel(
     sortedMode.current = filters.mode;
     const next = defaultSortForVisibleColumns(filters.mode, columnSettings);
     setSort(next);
-    onConfigChange({ sort: next });
-  }, [filters.mode, columnSettings, sort, onConfigChange]);
-  const rows = useMemo(() => rankScannerRows(cv.rows, sort), [cv.rows, sort]);
+    persistOrdinarySort(next);
+  }, [filters.mode, columnSettings, sort, persistOrdinarySort]);
+  const rows = useMemo(() => rankScannerRows(cv.rows, sort, rates), [cv.rows, sort, rates]);
   const shownColumns = useMemo(() => visibleColumns(columnSettings), [columnSettings]);
 
   const openFilters = () => { setColumnsOpen(false); setDraft(filters); setFiltersOpen(true); };
@@ -174,7 +199,7 @@ export function ScannerPanel(
     if (draft.mode !== filters.mode) {
       const next = defaultSortForVisibleColumns(draft.mode, columnSettings);
       setSort(next);
-      onConfigChange({ sort: next });
+      persistOrdinarySort(next);
     }
     setFiltersOpen(false);
   };
@@ -182,7 +207,8 @@ export function ScannerPanel(
   const clickSort = (col: string) => {
     const next = toggleSort(sort, col);
     setSort(next);
-    onConfigChange({ sort: next });
+    if (next?.col === "tradeRate") onConfigChange({ tradeRateDirection: next.dir });
+    else persistOrdinarySort(next);
   };
   const updateColumnSettings = (next: ColumnSettings) => {
     setColumnSettings(next);
@@ -190,7 +216,7 @@ export function ScannerPanel(
     if (sort && next.hidden.includes(sort.col as MetricColumn)) {
       const fallback = defaultSortForVisibleColumns(filters.mode, next);
       setSort(fallback);
-      onConfigChange({ sort: fallback });
+      persistOrdinarySort(fallback);
     }
   };
   const toggleColumn = (column: MetricColumn) => {
@@ -320,6 +346,7 @@ export function ScannerPanel(
                     case "relVol": return <td key={column.col} className="mono" title="Latest daily volume divided by the mean of up to 50 preceding daily bars.">{formatRelativeVolume(r.relativeVolume)}</td>;
                     case "vol": return <td key={column.col} className="mono" title="Latest reported base daily volume.">{formatCompactShares(r.volume)}</td>;
                     case "sessionVol": return <td key={column.col} className="mono" title="Provider-reported volume for the current Scanner session.">{formatCompactShares(r.sessionVolume)}</td>;
+                    case "tradeRate": return <TradeRateCell key={column.col} store={rateStore} symbol={r.symbol} />;
                     case "turnover": return <td key={column.col} className="mono" title="Latest reported base daily dollar turnover.">{formatDollarTurnover(r.turnover)}</td>;
                     case "shortInterest": return <td key={column.col} className="mono" title={r.shortInterestAsOf ? `as of ${r.shortInterestAsOf}` : undefined}>{formatShortInterest(r.shortInterest)}</td>;
                   }

@@ -51,11 +51,12 @@ type mirror struct {
 	historyRevision int64
 
 	// scanner / news
-	rank         map[string]wsmsg.ScannerRankPayload // key session
-	detail       map[string]wsmsg.StockDetailPayload // key symbol
-	news         []wsmsg.NewsItem                    // bounded recent, upserted by article ID
-	watchlist    wsmsg.WatchlistRowsPayload          // the one global list snapshot
-	watchlistSet bool                                // false until the first publish
+	scannerTradeRates wsmsg.ScannerTradeRates
+	rank              map[string]wsmsg.ScannerRankPayload // key session
+	detail            map[string]wsmsg.StockDetailPayload // key symbol
+	news              []wsmsg.NewsItem                    // bounded recent, upserted by article ID
+	watchlist         wsmsg.WatchlistRowsPayload          // the one global list snapshot
+	watchlistSet      bool                                // false until the first publish
 
 	// execution
 	accounts     map[string]wsmsg.AccountRow  // key venue
@@ -406,6 +407,8 @@ func (m *mirror) applyPub(s staged) {
 	switch s.Topic {
 	case wsmsg.TopicAlertsState:
 		m.priceAlerts = s.Payload.(wsmsg.PriceAlertState)
+	case wsmsg.TopicScannerTradeRate:
+		m.scannerTradeRates = s.Payload.(wsmsg.ScannerTradeRates)
 	case wsmsg.TopicScannerRank:
 		payload := s.Payload.(wsmsg.ScannerRankPayload)
 		if payload.Status == "deleted" {
@@ -509,6 +512,12 @@ func (m *mirror) snapshotFrames(topic wsmsg.Topic) []staged {
 			pts := make([]wsmsg.IndicatorPoint, 0, len(m.indicators[k]))
 			out = append(out, staged{Topic: topic, Key: k, Payload: append(pts, m.indicators[k]...)})
 		}
+	case wsmsg.TopicScannerTradeRate:
+		rates := m.scannerTradeRates
+		if rates.Rates == nil {
+			rates.Rates = map[string]int{}
+		}
+		out = append(out, staged{Topic: topic, Payload: rates})
 	case wsmsg.TopicScannerRank:
 		for _, sess := range sortedKeysOf(m.rank) {
 			out = append(out, staged{Topic: topic, Key: sess, Payload: m.rank[sess]})

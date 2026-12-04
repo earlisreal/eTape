@@ -587,6 +587,10 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		return
 	}
 	admittedAt := p.clk.Now()
+	var tradeRate func(string) (int, bool)
+	if p.recordHistory != nil && p.tradeRatesAt != nil {
+		tradeRate = p.tradeRatesAt(admittedAt)
+	}
 	cycle := session.TradingCycleStart(now)
 	if p.recordHistory != nil && (session.PhaseAt(admittedAt) != phase || !session.TradingCycleStart(admittedAt).Equal(cycle)) {
 		p.mu.Unlock()
@@ -647,7 +651,15 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 			})...)
 		}
 		if len(eligibleHits) > 0 {
+			first := len(recorded)
 			recorded = appendHistoryRows(recorded, rows, eligibleHits, panel.id, sess, admittedAt, cycle)
+			if tradeRate != nil {
+				for i := first; i < len(recorded); i++ {
+					if rate, ok := tradeRate(recorded[i].Symbol); ok {
+						recorded[i].TradesPerMin = &rate
+					}
+				}
+			}
 		}
 		sortPanelRows(rows, panel.filters.Mode)
 		if at := sourceAt[panel.filters.Mode]; !at.IsZero() {

@@ -19,12 +19,16 @@ import (
 
 // Config sizes the core. Zero values get defaults.
 type Config struct {
-	Recorder      feed.Recorder
-	TapeRing      int         // per-symbol tick ring capacity (default 65536)
-	AnchorSecs    int64       // intraday bucket anchor (default session.AnchorSecsDefault)
-	FinalizedBar  func(Bar)   // optional lossless sink, called before UI emission
-	Clock         clock.Clock // optional injected clock for derived time-driven state
-	ExecutionData bool        // ordered lossless execution evidence, independent of UI consumers
+	Recorder          feed.Recorder
+	TapeRing          int         // per-symbol tick ring capacity (default 65536)
+	AnchorSecs        int64       // intraday bucket anchor (default session.AnchorSecsDefault)
+	FinalizedBar      func(Bar)   // optional lossless sink, called before UI emission
+	Clock             clock.Clock // optional injected clock for derived time-driven state
+	TradeRateCoverage func() map[string]uint64
+	TradeRateValid    func(string, uint64) bool
+	TradeRateLoss     func() uint64
+	PublishTradeRates func(map[string]int)
+	ExecutionData     bool // ordered lossless execution evidence, independent of UI consumers
 }
 
 type inMsg interface{ isInMsg() }
@@ -96,19 +100,25 @@ func (historyBarrierMsg) isInMsg()   {}
 
 // Core is the single-writer market-data state machine.
 type Core struct {
-	processingOrdinal uint64
-	recordingSeed     bool
-	cfg               Config
-	inbox             chan inMsg
-	updates           chan Update
-	marks             chan Mark
-	eligiblePrints    chan EligiblePrint
-	bookOut           chan feed.Book
-	execution         chan ExecutionEvent
-	executionCtx      context.Context
-	executionState    executionState
-	droppedInbox      atomic.Uint64
-	droppedUpdates    atomic.Uint64
+	tradeRates         map[string]*tradeRateWindow
+	tradeRateLatest    atomic.Pointer[tradeRateSample]
+	tradeRatePublished map[string]int
+	tradeRateClock     time.Time
+	tradeRateFeedLoss  uint64
+	tradeRateInboxLoss uint64
+	processingOrdinal  uint64
+	recordingSeed      bool
+	cfg                Config
+	inbox              chan inMsg
+	updates            chan Update
+	marks              chan Mark
+	eligiblePrints     chan EligiblePrint
+	bookOut            chan feed.Book
+	execution          chan ExecutionEvent
+	executionCtx       context.Context
+	executionState     executionState
+	droppedInbox       atomic.Uint64
+	droppedUpdates     atomic.Uint64
 
 	// Domain state — touched ONLY inside Run's goroutine.
 	books       *bookStore
@@ -161,6 +171,9 @@ func New(cfg Config) *Core {
 		bars:           newBarEngine(cfg.AnchorSecs),
 		inds:           newIndicatorSet(),
 		now:            cfg.Clock.Now(),
+	}
+	if cfg.TradeRateCoverage != nil {
+		c.tradeRates = make(map[string]*tradeRateWindow)
 	}
 	if cfg.Recorder != nil {
 		c.bars.record = c.record
@@ -448,24 +461,29 @@ func (c *Core) applyEventAt(ev feed.Event, at time.Time) {
 	case feed.BarsDailyEvent:
 		c.bars.applyDaily(c, e.Bars, at)
 	case feed.ConnUpEvent:
+		c.resetTradeRates("")
 		c.executionGap(at)
 		c.advanceTransport(false, at)
 		c.emit(ConnUpdate{Up: true})
 	case feed.ConnDownEvent:
+		c.resetTradeRates("")
 		c.executionGap(at)
 		c.advanceTransport(true, at)
 		c.eligiblePrints <- EligiblePrint{Gap: true, RecvTsMs: at.UnixMilli()}
 		c.emit(ConnUpdate{Up: false})
 	case feed.ResyncedEvent:
+		c.resetTradeRates("")
 		c.executionGap(at)
 		c.bars.markGaps() // Task 11: next tick-derived bars carry Gap
 		c.eligiblePrints <- EligiblePrint{Gap: true, RecvTsMs: at.UnixMilli()}
 		c.emit(ResyncedUpdate{})
 	case feed.DataGapEvent:
+		c.resetTradeRates("")
 		c.executionGap(at)
 		c.bars.markGaps()
 		c.eligiblePrints <- EligiblePrint{Gap: true, RecvTsMs: at.UnixMilli()}
 	case feed.SymbolGapEvent:
+		c.resetTradeRates(e.Symbol)
 		c.bars.sym(e.Symbol).gapPending = true
 		c.eligiblePrints <- EligiblePrint{Symbol: e.Symbol, Gap: true, RecvTsMs: at.UnixMilli()}
 	}
@@ -516,6 +534,9 @@ func (c *Core) advanceTransport(down bool, now time.Time) {
 // unchanged visible value.
 func (c *Core) applyTime(now time.Time) {
 	c.now = now
+	if c.cfg.TradeRateCoverage != nil {
+		c.publishTradeRates(now)
+	}
 	c.recordOpenBases()
 	symbols := make([]string, 0, len(c.luld))
 	for symbol := range c.luld {
@@ -580,6 +601,9 @@ func (c *Core) applyTicks(e feed.TicksEvent) {
 		return
 	}
 	accepted = c.stampEligibility(accepted)
+	if c.tradeRates != nil {
+		c.countTrades(e, symbol, accepted)
+	}
 	tape := c.tapes[symbol]
 	if tape == nil {
 		tape = newRing(c.cfg.TapeRing)

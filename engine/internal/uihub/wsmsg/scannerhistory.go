@@ -8,6 +8,11 @@ type ScannerHistoryRow struct {
 	Price         *float64 `json:"price" tstype:"number | null,required"`
 	FloatShares   *float64 `json:"floatShares" tstype:"number | null,required"`
 	SessionVolume *int64   `json:"sessionVolume" tstype:"number | null,required"`
+	TradesPerMin  *int     `json:"tradesPerMin,omitempty"`
+}
+
+type ScannerTradeRates struct {
+	Rates map[string]int `json:"rates"`
 }
 
 type ScannerHistoryCursor struct {

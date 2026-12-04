@@ -20,6 +20,7 @@ const (
 	TopicIndicator     Topic = "md.indicator"
 
 	TopicScannerRank           Topic = "scanner.rank"
+	TopicScannerTradeRate      Topic = "scanner.trade_rate"
 	TopicScannerHistoryChanged Topic = "scanner.history.changed"
 	TopicScannerHit            Topic = "scanner.hit"
 	TopicNews                  Topic = "news.item"
@@ -45,7 +46,7 @@ const (
 var AllTopics = map[Topic]bool{
 	TopicAlertsState: true, TopicAlertsTrigger: true,
 	TopicQuote: true, TopicBook: true, TopicTape: true, TopicTapeStatus: true, TopicBars: true, TopicIndicator: true,
-	TopicScannerRank: true, TopicScannerHit: true, TopicScannerHistoryChanged: true, TopicNews: true, TopicStockDetail: true, TopicWatchlistRows: true,
+	TopicScannerRank: true, TopicScannerTradeRate: true, TopicScannerHit: true, TopicScannerHistoryChanged: true, TopicNews: true, TopicStockDetail: true, TopicWatchlistRows: true,
 	TopicExecAccount: true, TopicExecPositions: true, TopicExecOrders: true,
 	TopicExecClosedOrders: true,
 	TopicExecFills:        true, TopicExecStatus: true, TopicExecTrades: true,

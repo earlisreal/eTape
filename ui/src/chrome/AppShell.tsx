@@ -698,7 +698,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
       return planWatchlistFollowing(ws, engineState === "open" ? watchlistSymbols : null);
     }
     const rankedSymbols = selectedSource
-      ? rankScannerRows(scannerView.rows, readScannerSort(selectedSource.settings)).map((row) => row.symbol)
+      ? rankScannerRows(scannerView.rows, readScannerSort(selectedSource.settings, scannerView.filters?.mode)).map((row) => row.symbol)
       : [];
     return planScannerSync({
       slots: stockFollowing ? monitoringSlots(ws) : [],
@@ -772,10 +772,10 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
       const sourceDoc = sourceWorkspaceId === workspaceName ? current : selectedSourceWorkspace;
       const scanner = sourceDoc?.panels.find((panel) => panel.id === sync.sourcePanelId && panel.panelId === "scanner");
       if (!scanner) return;
-      const rows = stores.scanner.currentView(`${sourceWorkspaceId}/${scanner.id}`).rows;
+      const sourceView = stores.scanner.currentView(`${sourceWorkspaceId}/${scanner.id}`);
       plan = planScannerSync({
         slots: monitoringSlots(current),
-        rankedSymbols: rankScannerRows(rows, readScannerSort(scanner.settings)).map((row) => row.symbol),
+        rankedSymbols: rankScannerRows(sourceView.rows, readScannerSort(scanner.settings, sourceView.filters?.mode)).map((row) => row.symbol),
         enabled: true,
         sourceAvailable: true,
       });

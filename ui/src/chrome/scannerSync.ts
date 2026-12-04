@@ -55,15 +55,22 @@ export function scannerModeSort(mode: ScannerFilters["mode"]): SortState {
   return { col: "changePct", dir: mode === "losers" ? "asc" : "desc" };
 }
 
-export function readScannerSort(settings: Record<string, unknown>): SortState {
+export function readScannerSort(settings: Record<string, unknown>, mode?: ScannerFilters["mode"]): SortState {
   const raw = settings.sort as { col?: unknown; dir?: unknown } | undefined;
   const col = raw?.col === "volRatio" ? "relVol" : raw?.col;
   return typeof col === "string" && (raw?.dir === "asc" || raw?.dir === "desc")
     ? { col, dir: raw.dir }
-    : DEFAULT_SCANNER_SORT;
+    : mode && (settings.tradeRateDirection === "asc" || settings.tradeRateDirection === "desc")
+      ? scannerModeSort(mode)
+      : DEFAULT_SCANNER_SORT;
 }
 
-export function rankScannerRows(rows: readonly ScannerRowView[], sort: SortState): ScannerRowView[] {
+export function rankScannerRows(rows: readonly ScannerRowView[], sort: SortState,
+  rates?: Readonly<Record<string, number>>,
+): ScannerRowView[] {
+  if (sort?.col === "tradeRate" && rates) {
+    return sortRows([...rows], sort, { tradeRate: (row) => rates[row.symbol] ?? null });
+  }
   return sortRows([...rows], sort, scannerSortAccessors);
 }
 

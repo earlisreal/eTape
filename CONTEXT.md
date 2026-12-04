@@ -90,7 +90,7 @@ _Avoid_: Monitoring window, monitoring layout
 
 **Scanner Sync**:
 A persistent, toggleable mode in a stock workspace driven by one Scanner Source that maintains that window’s pinned Chart Panel symbols from ranked Scanner results. Its top set contains as many symbols as the workspace has pinned Chart Panels; a Chart Panel keeps its current symbol until it leaves that set. It remains enabled but pauses when no pinned Chart Panel exists; unmatched Chart Panels retain their current symbols when the Scanner Source returns too few rows.
-The Scanner Source's selected sort order, including Relative Volume (Daily Rate) and Reported Short Interest, determines that top set.
+The Scanner Source's last sort other than Trades/min determines that top set. Trades/min orders the displayed Scanner table.
 _Avoid_: Auto load, scanner auto-refresh
 
 **Unassigned Chart Panel**:

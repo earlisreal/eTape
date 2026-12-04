@@ -43,6 +43,11 @@ func appendHistoryRows(out []store.ScannerHistoryHit, rows []wsmsg.ScannerRow, a
 	return out
 }
 
+// SetTradeRateReader wires the immutable rate sample before the poller starts.
+func (p *Poller) SetTradeRateReader(read func(time.Time) func(string) (int, bool)) {
+	p.tradeRatesAt = read
+}
+
 // RunWithHistory owns the recorder and joins it before its caller closes the store.
 func (p *Poller) RunWithHistory(ctx context.Context, db *store.Store) error {
 	batches := make(chan []store.ScannerHistoryHit, 64)

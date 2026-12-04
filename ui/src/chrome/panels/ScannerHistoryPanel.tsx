@@ -8,7 +8,7 @@ import type { PanelProps } from "./registry";
 import "./scanner.css";
 
 const FIRST_PAGE: ScannerHistoryCursor[] = [];
-const COLUMNS = ["Time (ET)", "Symbol", "Price", "Float", "Session Vol"];
+const COLUMNS = ["Time (ET)", "Symbol", "Price", "Float", "Session Vol", "Trades/min at hit"];
 
 export function ScannerHistoryPanel({ config, workspaceId, commands, stores, linkGroups, group, onConfigChange }: PanelProps) {
   const live = useContext(ScannerHistorySourcesContext);
@@ -140,6 +140,7 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
                 <td className="mono">{row.price === null ? "—" : formatPrice(row.price, quoteDecimals(row.price, 2))}</td>
                 <td className="mono">{formatCompactShares(row.floatShares)}</td>
                 <td className="mono">{formatCompactShares(row.sessionVolume)}</td>
+                <td className="mono">{row.tradesPerMin?.toLocaleString() ?? "—"}</td>
               </tr>)}
           </tbody>
         </table>

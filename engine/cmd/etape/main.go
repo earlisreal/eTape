@@ -436,7 +436,10 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 			st.ArchiveDaily(stored)
 		}
 	}
-	core := md.New(md.Config{TapeRing: cfg.MD.TapeRing, AnchorSecs: anchorSecs, FinalizedBar: archiveFinalizedBar, Clock: uihubClk, Recorder: recordingSink, ExecutionData: true})
+	rateFeed := &scannerTradeRateFeed{}
+	rateUpdates := make(scannerTradeRateUpdates, 1)
+	core := md.New(md.Config{TradeRateCoverage: rateFeed.coverage, TradeRateValid: rateFeed.valid,
+		TradeRateLoss: rateFeed.loss, PublishTradeRates: rateUpdates.publish, TapeRing: cfg.MD.TapeRing, AnchorSecs: anchorSecs, FinalizedBar: archiveFinalizedBar, Clock: uihubClk, Recorder: recordingSink, ExecutionData: true})
 	coreDone := make(chan struct{})
 	go func() {
 		defer close(coreDone)
@@ -718,6 +721,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 
 	// --- fan-in: md/exec Updates -> hub; mark bridge md -> exec ---
 	var forwardWG sync.WaitGroup
+	forwardWG.Go(func() { rateUpdates.forward(ctx, hub) })
 	forwardWG.Add(1)
 	go func() { defer forwardWG.Done(); forwardMD(ctx, core, execCore, hub, seeder, vbs) }()
 	go forwardExec(ctx, execCore, hub)
@@ -770,6 +774,11 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		// and day") on the most common (default random) path. Call once.
 		seed := demoSeedValue(*demoSeed)
 		gen := synth.New(seed, clock.System{})
+		demoCoverage := make(map[string]uint64)
+		for _, symbol := range gen.Symbols() {
+			demoCoverage[symbol] = 1
+		}
+		rateFeed.demo.Store(&demoCoverage)
 		gen.Seed(st, clock.System{}.Now().UnixMilli()) // flushes internally
 		wl.Seed(gen.Symbols())                         // synth universe; trusted, no probe; into throwaway demo.db
 		sf := synth.NewFeed(gen, st, clock.System{})
@@ -799,6 +808,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 			Hysteresis:           time.Duration(cfg.Feed.UnsubHysteresisSecs) * time.Second,
 			DisableExtendedTime:  !cfg.Feed.ExtendedTime,
 		})
+		rateFeed.live.Store(fd)
 		recordingProducers.Go(func() { _ = client.Run(ctx) })
 		recordingProducers.Go(func() { _ = fd.Run(ctx) })
 		pipeWG.Add(1)
@@ -986,7 +996,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 			}()
 		})
 	}
-	startPollers(ctx, cfg, scannerDefaults, pollReq, demand, hub, uihubClk, st, wl, hasTZVenue(cfg), mmProbe, accountPoller, firstAlpacaAssetReader(vbs), backfillOne, scannerHistoryFetch, !*demo, &scanWG)
+	startPollers(ctx, cfg, scannerDefaults, pollReq, demand, hub, uihubClk, st, wl, hasTZVenue(cfg), mmProbe, accountPoller, firstAlpacaAssetReader(vbs), backfillOne, scannerHistoryFetch, core.TradeRatesAt, !*demo, &scanWG)
 	mode := "live"
 	if *demo {
 		mode = "demo"
@@ -1544,10 +1554,11 @@ func scannerRELVolFetcher(client *histalpaca.Client, feedName string, demo bool)
 	return client.ScannerDailyBars
 }
 
-func startPollers(ctx context.Context, cfg config.Config, defaults wsmsg.ScannerFilters, r pollerRequester, demand demandFeeder, hub *uihub.Hub, clk clock.Clock, st *store.Store, wl *watchlist.List, hasTZ bool, mmProbe rttProber, accountHealth health.AccountHealthSource, assetReader stockInfoAssetReader, backfillOne func(context.Context, string), relativeVolumeFetch func(context.Context, string, time.Time, time.Time) ([]feed.Bar, error), startQuota bool, scanWG *sync.WaitGroup) {
+func startPollers(ctx context.Context, cfg config.Config, defaults wsmsg.ScannerFilters, r pollerRequester, demand demandFeeder, hub *uihub.Hub, clk clock.Clock, st *store.Store, wl *watchlist.List, hasTZ bool, mmProbe rttProber, accountHealth health.AccountHealthSource, assetReader stockInfoAssetReader, backfillOne func(context.Context, string), relativeVolumeFetch func(context.Context, string, time.Time, time.Time) ([]feed.Bar, error), tradeRatesAt func(time.Time) func(string) (int, bool), startQuota bool, scanWG *sync.WaitGroup) {
 	ssrResolver := ssr.New(st)
 	scanPoller := scan.New(cfg.Scan, r, hub, clk, demand, backfillOne, relativeVolumeFetch, ssrResolver)
 	_ = scanPoller.SetFilters(restoreScannerFilters(st, defaults))
+	scanPoller.SetTradeRateReader(tradeRatesAt)
 	hub.SetScanner(scanPoller)
 	newsPlan := func() news.SymbolPlan { return newsSymbolPlan(scanPoller.PoolSymbols(), hub.ActiveDemandSymbols()) }
 	symbols := func() []string { return newsPlan().All() }

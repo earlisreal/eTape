@@ -226,6 +226,7 @@ type Poller struct {
 	seen                  map[string]map[string]bool // session -> symbol -> seen
 	seenDay               int64                      // ET day of the current seen-sets + float cache
 	recordHistory         func([]store.ScannerHistoryHit)
+	tradeRatesAt          func(time.Time) func(string) (int, bool)
 	scannerLifecycleMu    sync.Mutex // serializes panel ownership with final poll publication
 	mu                    sync.RWMutex
 	filters               wsmsg.ScannerFilters

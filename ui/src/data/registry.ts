@@ -12,7 +12,8 @@ import { SessionStore } from "./SessionStore";
 import { BootStore } from "./BootStore";
 import { ExecStore } from "./ExecStore";
 import { ScannerHistoryChanges } from "./ScannerHistoryChanges";
-import type { ScannerHistoryChanged } from "../wire/contract";
+import { ScannerTradeRateStore } from "./ScannerTradeRateStore";
+import type { ScannerHistoryChanged, ScannerTradeRates } from "../wire/contract";
 import { ScannerStore } from "./ScannerStore";
 import { WatchlistStore } from "./WatchlistStore";
 import { NewsStore } from "./NewsStore";
@@ -36,6 +37,7 @@ export interface Stores {
   boot: BootStore;
   exec: ExecStore;
   scanner: ScannerStore;
+  scannerTradeRate: ScannerTradeRateStore;
   scannerHistoryChanges: ScannerHistoryChanges;
   watchlist: WatchlistStore;
   news: NewsStore;
@@ -61,6 +63,7 @@ export function makeStores(): Stores {
     boot: new BootStore(),
     exec: new ExecStore(),
     scanner: new ScannerStore(),
+    scannerTradeRate: new ScannerTradeRateStore(),
     scannerHistoryChanges: new ScannerHistoryChanges(),
     watchlist: new WatchlistStore(),
     news: new NewsStore(),
@@ -90,6 +93,7 @@ export function routeToStore(stores: Stores, m: SnapshotMsg | DeltaMsg): void {
     case "md.bars": stores.bars.apply(m); return;
     case "md.indicator": stores.indicators.apply(m); return;
     case "scanner.history.changed": stores.scannerHistoryChanges.publish(m.payload as ScannerHistoryChanged); return;
+    case "scanner.trade_rate": stores.scannerTradeRate.apply(m.payload as ScannerTradeRates); return;
     case "scanner.rank":
     case "scanner.hit": stores.scanner.apply(m); return;
     case "watchlist.rows": stores.watchlist.apply(m); return;

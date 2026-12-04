@@ -82,6 +82,8 @@ func outboundCoalesceKey(s staged, snap bool) string {
 	// that only governs broadcast timing, not per-client shedding.)
 	case wsmsg.TopicScannerHistoryChanged:
 		return "d|scanner.history.changed|" + s.Key
+	case wsmsg.TopicScannerTradeRate:
+		return "d|scanner.trade_rate"
 	case wsmsg.TopicScannerRank:
 		return "d|scanner.rank|" + s.Key
 	// stock.detail is a latest-value-per-symbol replace (fundamentals refresh

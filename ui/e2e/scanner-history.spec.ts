@@ -11,7 +11,7 @@ test("Scanner History updates live and can browse a removed Scanner", async ({ p
   const date = "2026-12-04";
   const hit: ScannerHistoryRow = {
     id: 1, hitMs: Date.parse(`${date}T14:42:18Z`), session: "rth", symbol: "US.XYZ",
-    price: 0.386, floatShares: null, sessionVolume: 0,
+    price: 0.386, floatShares: null, sessionVolume: 0, tradesPerMin: 0,
   };
   let rows = [hit];
   let publish = () => { throw new Error("History connection missing"); };
@@ -45,17 +45,18 @@ test("Scanner History updates live and can browse a removed Scanner", async ({ p
   await page.getByRole("button", { name: /Scanner History Browse/ }).click();
   const history = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: /^Time \(ET\)$/i }) });
   const headers = history.getByRole("columnheader");
-  await expect(headers).toHaveText(["Time (ET)", "Symbol", "Price", "Float", "Session Vol"], { ignoreCase: true });
+  await expect(headers).toHaveText(["Time (ET)", "Symbol", "Price", "Float", "Session Vol", "Trades/min at hit"], { ignoreCase: true });
   await expect(headers.first()).toHaveCSS("text-transform", "uppercase");
   const first = page.getByRole("row").filter({ hasText: "XYZ" });
-  await expect(first.getByRole("cell")).toHaveCount(5);
+  await expect(first.getByRole("cell")).toHaveCount(6);
   await expect(first).toContainText("09:42:18");
   await expect(first).toContainText("0.386");
   await expect(first).toContainText("—");
   await expect(first.getByRole("cell").last()).toHaveText("0");
-  rows = [{ ...hit, id: 2, symbol: "US.AMA", hitMs: hit.hitMs + 1_000 }, hit];
+  rows = [{ ...hit, id: 2, symbol: "US.AMA", hitMs: hit.hitMs + 1_000, tradesPerMin: 240 }, hit];
   publish();
-  await expect(page.getByRole("row").filter({ hasText: "AMA" })).toBeVisible();
+  await expect(page.getByRole("row").filter({ hasText: "AMA" }).getByRole("cell").last()).toHaveText("240");
+  await expect(first.getByRole("cell").last()).toHaveText("0");
   await first.click();
   await expect(first).toHaveAttribute("aria-selected", "true");
   await page.getByLabel("History date (ET)").fill("2026-12-03");

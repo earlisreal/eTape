@@ -38,7 +38,7 @@ function renderPanel(
   const props = { config, scannerId, stores, linkGroups, onConfigChange, scheduler: {} as never,
     width: 400, height: 300, commands, group: groupProp, scannerSync } as unknown as PanelProps;
   const view = render(<ThemeProvider><PanelHeaderSlotContext.Provider value={headerSlot}><ScannerPanel {...props} /></PanelHeaderSlotContext.Provider></ThemeProvider>);
-  return { scanner, focus, onConfigChange, commands, ...view };
+  return { scanner, rateStore: stores.scannerTradeRate, focus, onConfigChange, commands, ...view };
 }
 
 describe("ScannerPanel", () => {
@@ -53,7 +53,7 @@ describe("ScannerPanel", () => {
     for (const [i, want] of ["0.1234", "0.5000", "1.0000", "1.00", "0.00", "—"].entries()) {
       const cells = screen.getByText(`P${i}`).closest("tr")!.querySelectorAll("td");
       expect(cells[2].textContent).toBe(want);
-      expect(cells[7].textContent).toBe("0.12");
+      expect(cells[8].textContent).toBe("0.12");
     }
   });
   it("owns Scanner Sound while unmuted and persists a panel-local mute", () => {
@@ -106,6 +106,27 @@ describe("ScannerPanel", () => {
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
   });
 
+  it("sorts by live trades without overwriting the saved Following sort", () => {
+    const { scanner, rateStore, onConfigChange, focus } = renderPanel({ settings: { sort: { col: "sym", dir: "asc" } } });
+    act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "rth", payload: {
+      refreshedAt: "2026-07-08T13:00:00.000Z", rows: ["A", "B", "C"].map((symbol) => ({
+        ...scannerShortInterestDefaults, symbol: "US." + symbol, changePct: 0, last: 1, floatShares: 1, volume: 0,
+      })),
+    } }));
+    act(() => rateStore.apply({ rates: { "US.A": 0, "US.C": 240 } }));
+    const symbols = () => screen.getAllByRole("row").slice(1).map((row) => row.querySelector("td")?.textContent);
+    const header = screen.getByRole("columnheader", { name: /Trades\/min/ });
+    fireEvent.click(header);
+    expect(onConfigChange).toHaveBeenLastCalledWith({ tradeRateDirection: "desc" });
+    expect(symbols()).toEqual(["C", "A", "B"]);
+    fireEvent.click(header);
+    expect(symbols()).toEqual(["A", "C", "B"]);
+    act(() => rateStore.apply({ rates: { "US.B": 12 } }));
+    expect(symbols()).toEqual(["B", "A", "C"]);
+    fireEvent.doubleClick(screen.getByText("B"));
+    expect(focus).toHaveBeenCalledWith(expect.anything(), "US.B");
+  });
+
   it("shows rows while their first quote snapshot is pending", () => {
     const { scanner } = renderPanel();
     act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "rth",
@@ -121,7 +142,7 @@ describe("ScannerPanel", () => {
     act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "premarket",
       payload: { refreshedAt: "2026-07-08T13:00:00.000Z", rows: [] } }));
     expect(screen.getAllByRole("columnheader").map((header) => header.textContent?.replace(/[▴▾]/g, "").trim())).toEqual([
-      "Symbol", "%", "Last", "Float", "REL VOL", "Vol", "Session Vol", "Turnover", "Short Int",
+      "Symbol", "%", "Last", "Float", "REL VOL", "Vol", "Session Vol", "Trades/min", "Turnover", "Short Int",
     ]);
   });
 
@@ -144,10 +165,10 @@ describe("ScannerPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "columns" }));
     fireEvent.click(screen.getByRole("button", { name: "move Session Vol up" }));
     expect(screen.getAllByRole("columnheader").map((header) => header.textContent?.replace(/[▴▾]/g, "").trim())).toEqual([
-      "Symbol", "%", "Last", "Float", "REL VOL", "Session Vol", "Vol", "Turnover", "Short Int",
+      "Symbol", "%", "Last", "Float", "REL VOL", "Session Vol", "Vol", "Trades/min", "Turnover", "Short Int",
     ]);
     fireEvent.click(screen.getByRole("button", { name: "Reset columns" }));
-    expect(onConfigChange).toHaveBeenLastCalledWith(expect.objectContaining({ scannerColumns: { order: ["changePct", "last", "float", "relVol", "vol", "sessionVol", "turnover", "shortInterest"], hidden: [] } }));
+    expect(onConfigChange).toHaveBeenLastCalledWith(expect.objectContaining({ scannerColumns: { order: ["changePct", "last", "float", "relVol", "vol", "sessionVol", "tradeRate", "turnover", "shortInterest"], hidden: [] } }));
   });
 
   it("falls back from a hidden active sort to the mode default", () => {
@@ -174,7 +195,7 @@ describe("ScannerPanel", () => {
     const { scanner } = renderPanel({ settings: { scannerColumns: { order: ["sessionVol", "sessionVol", "unknown", "vol"], hidden: ["sessionVol", "sessionVol", "unknown"] } } });
     act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "premarket", payload: { refreshedAt: "2026-07-08T13:00:00.000Z", rows: [] } }));
     expect(screen.getAllByRole("columnheader").map((header) => header.textContent?.replace(/[▴▾]/g, "").trim())).toEqual([
-      "Symbol", "Vol", "%", "Last", "Float", "REL VOL", "Turnover", "Short Int",
+      "Symbol", "Trades/min", "Vol", "%", "Last", "Float", "REL VOL", "Turnover", "Short Int",
     ]);
   });
 

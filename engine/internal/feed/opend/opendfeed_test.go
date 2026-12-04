@@ -30,6 +30,15 @@ func nextEvent(t *testing.T, ch <-chan feed.Event) feed.Event {
 	}
 }
 
+func TestTradeRateCoverageSkipsBusyFeed(t *testing.T) {
+	f := NewOpenDFeed(nil, FeedOptions{})
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if coverage := f.TradeRateCoverage(); coverage != nil {
+		t.Fatalf("busy feed returned a coverage snapshot: %v", coverage)
+	}
+}
+
 func TestHistoryQuotaRefreshBlocksNewHistorySpending(t *testing.T) {
 	f := NewOpenDFeed(nil, FeedOptions{})
 	if err := f.BeginHistoryQuotaRefresh(context.Background()); err != nil {
