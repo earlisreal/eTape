@@ -61,7 +61,7 @@ func (s *Store) commitScannerHistory(op scannerHistoryOp) ([]wsmsg.ScannerHistor
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	changed := make(map[wsmsg.ScannerHistoryChanged]bool)
 	for _, hit := range op.hits {
 		result, err := tx.ExecContext(op.ctx, `INSERT INTO scanner_history
