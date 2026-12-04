@@ -7,10 +7,8 @@ import { ScannerHistorySourcesContext } from "../scannerHistorySources";
 import type { PanelProps } from "./registry";
 import "./scanner.css";
 
-const SESSION: Record<string, string> = {
-  premarket: "Premarket", rth: "Regular", afterhours: "After-hours", overnight: "Overnight",
-};
 const FIRST_PAGE: ScannerHistoryCursor[] = [];
+const COLUMNS = ["Time (ET)", "Symbol", "Price", "Float", "Session Vol"];
 
 export function ScannerHistoryPanel({ config, workspaceId, commands, stores, linkGroups, group, onConfigChange }: PanelProps) {
   const live = useContext(ScannerHistorySourcesContext);
@@ -124,15 +122,20 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
       {(!connected || result?.error) && result?.rows?.length ? <div role="status">{message}</div> : null}
       <div className="scanner-results">
         <table className="scanner-table stock-scanner-table">
-          <thead><tr>{["Time (ET)", "Session", "Symbol", "Price at hit", "Float", "Session Vol"].map((label) => <th key={label} scope="col">{label}</th>)}</tr></thead>
+          <thead>
+            <tr>
+              {COLUMNS.map((label) => (
+                <th key={label} scope="col" className={label === "Symbol" ? "col-head scanner-symbol" : "col-head"}>{label}</th>
+              ))}
+            </tr>
+          </thead>
           <tbody>
-            {!sourceAvailable || !result?.rows?.length ? <tr className="scanner-empty"><td colSpan={6}>{message}</td></tr>
+            {!sourceAvailable || !result?.rows?.length ? <tr className="scanner-empty"><td colSpan={COLUMNS.length}>{message}</td></tr>
               : result.rows.map((row) => <tr key={row.id} className={selected === row.id ? "scanner-selected" : ""}
                 aria-selected={selected === row.id} tabIndex={0} onClick={() => setSelected(row.id)}
                 onDoubleClick={() => linkGroups.focus((group === undefined ? config.group : group) ?? "green", row.symbol)}
                 onKeyDown={(event) => { if (event.key === "Enter") linkGroups.focus((group === undefined ? config.group : group) ?? "green", row.symbol); }}>
                 <td className="mono">{formatClock(row.hitMs)}</td>
-                <td>{SESSION[row.session] ?? row.session}</td>
                 <td className="mono scanner-symbol">{bareSymbol(row.symbol)}</td>
                 <td className="mono">{row.price === null ? "—" : formatPrice(row.price, quoteDecimals(row.price, 2))}</td>
                 <td className="mono">{formatCompactShares(row.floatShares)}</td>

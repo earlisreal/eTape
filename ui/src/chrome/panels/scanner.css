@@ -78,4 +78,4 @@
   border: 1px solid var(--border);
   border-radius: 3px;
 }
-.scanner-history-panel th, .scanner-history-panel td { white-space: nowrap; }
+.scanner-history-panel td { white-space: nowrap; }

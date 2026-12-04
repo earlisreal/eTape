@@ -43,7 +43,12 @@ test("Scanner History updates live and can browse a removed Scanner", async ({ p
   await page.goto(`/?workspace=${workspace}`);
   await page.getByRole("button", { name: "+ Add panel" }).click();
   await page.getByRole("button", { name: /Scanner History Browse/ }).click();
+  const history = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: /^Time \(ET\)$/i }) });
+  const headers = history.getByRole("columnheader");
+  await expect(headers).toHaveText(["Time (ET)", "Symbol", "Price", "Float", "Session Vol"], { ignoreCase: true });
+  await expect(headers.first()).toHaveCSS("text-transform", "uppercase");
   const first = page.getByRole("row").filter({ hasText: "XYZ" });
+  await expect(first.getByRole("cell")).toHaveCount(5);
   await expect(first).toContainText("09:42:18");
   await expect(first).toContainText("0.386");
   await expect(first).toContainText("—");

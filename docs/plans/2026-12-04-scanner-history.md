@@ -8,9 +8,9 @@ Add a dockable **Scanner History** panel for US stocks. It answers when a
 symbol appeared on a particular Scanner Board and what the Scanner showed at
 that moment. It opens on today's New York date with the newest hits first.
 
-| Time (ET) | Session | Symbol | Price at hit | Float | Session Vol |
-| --- | --- | --- | --- | --- | --- |
-| 09:42:18 | Regular | XYZ | $3.86 | 7.2M | 1.34M |
+| Time (ET) | Symbol | Price | Float | Session Vol |
+| --- | --- | --- | --- | --- |
+| 09:42:18 | XYZ | $3.86 | 7.2M | 1.34M |
 
 Each History panel displays one Scanner. The engine records every active
 stock Scanner independently of History panel visibility and Scanner Sound.
@@ -209,7 +209,7 @@ identity and linking.
    refreshes and discard stale responses after source/date switches.
    Refresh the newest page live and keep older pages stable while the
    trader is browsing them.
-5. Render the six columns with Scanner's existing
+5. Render the five columns using Scanner's column header style and existing
    [price and time formatting](../../ui/src/render/format.ts) and
    [share formatting](../../ui/src/chrome/format.ts). Show distinct states
    for loading, no source, an empty day, an unavailable connection, and a

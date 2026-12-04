@@ -97,7 +97,7 @@ clears its left-edge marker.
 
 Add **Scanner History** to review when a symbol first appeared on one
 Scanner Board. Choose a Scanner from the workspace and a New York date.
-The newest hits are first, with the session, price, float, and session volume
+The newest hits are first, with the hit time, price, float, and session volume
 as they appeared at the hit. Missing values appear as dashes. Double-click
 a row to load its symbol into the panel's Link Group.
 Active Scanners record independently of this panel and sound settings.
