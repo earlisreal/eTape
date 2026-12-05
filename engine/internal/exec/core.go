@@ -881,17 +881,24 @@ func (c *Core) pump(ctx context.Context, _ VenueID, b Broker) {
 // appendAndFold persists an event synchronously (append failure is returned so
 // the submit path can block), then folds it and emits the matching Update.
 func (c *Core) appendAndFold(ev Event, src Source) error {
-	env := EnvelopeOf(ev, src, 0)
-	fill, _ := FillRowOf(ev)
-	seq, err := c.store.AppendExecEvent(env, fill)
-	if err != nil {
-		return err
-	}
 	var prior Order
 	var hadPrior bool
 	if filled, ok := ev.(OrderFilled); ok {
 		prior = c.order(filled.F.OrderID)
 		_, hadPrior = c.state.OrderVenue(filled.F.OrderID)
+		qtyDelta := filled.CumQty - prior.ExecutedQty
+		// A broker snapshot can already account for part of a queued fill.
+		if hadPrior && prior.Venue == filled.F.Venue && qtyDelta > 0 && finitePositive(filled.F.Qty) &&
+			normalizedStockQuantity(filled.F.Symbol, qtyDelta-filled.F.Qty) == 0 {
+			filled.F.EntryPrice = c.fillEntryPrice(filled)
+		}
+		ev = filled
+	}
+	env := EnvelopeOf(ev, src, 0)
+	fill, _ := FillRowOf(ev)
+	seq, err := c.store.AppendExecEvent(env, fill)
+	if err != nil {
+		return err
 	}
 	c.state.Apply(ev)
 	c.protectionRevision[ev.Venue()]++
@@ -913,6 +920,20 @@ func (c *Core) appendAndFold(ev Event, src Source) error {
 }
 
 func positionExecKey(v VenueID, id string) string { return string(v) + "\x00" + id }
+
+func (c *Core) fillEntryPrice(e OrderFilled) float64 {
+	f := e.F
+	if e.PositionFromSnapshot || e.EstimatedPrice || !finitePositive(f.Price) ||
+		!c.state.PositionsReady(f.Venue) || c.trailPositionChecks[f.Venue] != nil ||
+		(e.PositionExecID != "" && c.positionExecIDs[positionExecKey(f.Venue, e.PositionExecID)]) {
+		return 0
+	}
+	p := c.state.Venue(f.Venue).Positions[f.Symbol]
+	if p.Qty == 0 || (p.Qty > 0) == longward(f.Side) || !finitePositive(p.AvgPrice) {
+		return 0
+	}
+	return p.AvgPrice
+}
 
 func (c *Core) applyPositionFill(e OrderFilled, prior Order, hadPrior bool) {
 	if !c.state.PositionsReady(e.F.Venue) || e.F.Symbol == "" || !hadPrior || e.CumQty <= prior.ExecutedQty {

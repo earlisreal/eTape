@@ -467,6 +467,7 @@ export interface Fill {
   qty: number /* float64 */;
   price: number /* float64 */;
   tsMs: number /* int64 */;
+  entryPrice?: number /* float64 */;
 }
 /**
  * ClosedTradeRow is one completed round trip: a position that opened from flat

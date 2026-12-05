@@ -155,6 +155,28 @@ describe("AccountPanel", () => {
     expect([...screen.getByTestId("fills-table").querySelectorAll('tbody [data-column="price"]')].map((cell) => cell.textContent))
       .toEqual(["0.00", "1.00", "0.5000", "0.1234"]);
   });
+  it("shows and sorts signed closing fill differences after an older fill is enriched", async () => {
+    const { props, stores } = mkProps();
+    stores.exec.apply({ kind: "snapshot", topic: "exec.status", payload: status(true) });
+    const fill = { venue: "alpaca-paper", symbol: "US.AAPL", qty: 1, side: "SELL" as const, price: 10 };
+    const cover = { ...fill, orderId: "cover", tsMs: 2, side: "COVER" as const };
+    stores.fills.ingest([
+      { ...fill, orderId: "loss", tsMs: 1, entryPrice: 11 },
+      cover,
+      { ...fill, orderId: "flat", tsMs: 3, entryPrice: 10 },
+      { ...fill, orderId: "legacy", tsMs: 4 },
+    ]);
+    wrap(props);
+    fireEvent.click(screen.getByRole("button", { name: "Fills" }));
+    const table = screen.getByTestId("fills-table");
+    const cells = () => [...table.querySelectorAll('tbody [data-column="diff"]')];
+    expect(cells().map((cell) => cell.textContent)).toEqual(["—", "0.00", "—", "−1.00"]);
+    await act(async () => { stores.fills.ingest([{ ...cover, entryPrice: 10.15 }]); });
+    fireEvent.click(screen.getByRole("columnheader", { name: /^Diff\b/ }));
+    expect(cells().map((cell) => cell.textContent)).toEqual(["+0.1500", "0.00", "−1.00", "—"]);
+    expect(cells()[0].getAttribute("title")).toBe("Average entry price: 10.15");
+  });
+
   it("shows verified protection warnings once in the selected Account across tabs", () => {
     const { props, stores, linkGroups } = mkProps();
     const st = status(false, "alpaca-paper", "alpaca-live");

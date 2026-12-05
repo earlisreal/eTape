@@ -156,10 +156,11 @@ func (p *pushDecoder) reconcileOrder(venue exec.VenueID, raw *trdcommon.Order) [
 		p.cumQtyByOrderID[moomooOrderID] = o.ExecutedQty
 		p.cumNotionalByOrderID[moomooOrderID] = o.ExecutedQty * o.AvgFillPrice // reset notional to stay consistent with the now-authoritative cum/avg pair
 		out = append(out, exec.OrderFilled{
-			F:         exec.Fill{Venue: venue, OrderID: oid, Symbol: o.Symbol, Side: o.Side, Qty: delta, Price: o.AvgFillPrice, TsMs: ts},
-			CumQty:    o.ExecutedQty,
-			LeavesQty: o.LeavesQty,
-			AvgPrice:  o.AvgFillPrice,
+			F:              exec.Fill{Venue: venue, OrderID: oid, Symbol: o.Symbol, Side: o.Side, Qty: delta, Price: o.AvgFillPrice, TsMs: ts},
+			EstimatedPrice: true,
+			CumQty:         o.ExecutedQty,
+			LeavesQty:      o.LeavesQty,
+			AvgPrice:       o.AvgFillPrice,
 		})
 	}
 

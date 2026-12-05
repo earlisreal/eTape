@@ -300,6 +300,7 @@ type Fill struct {
 	Price      float64
 	TsMs       int64
 	Multiplier float64 `json:"multiplier,omitempty"`
+	EntryPrice float64 `json:"entryPrice,omitempty"`
 }
 
 // Position mirrors the broker's authoritative per-symbol position; Qty is signed
@@ -492,6 +493,7 @@ type FillRow struct {
 	TsMs       int64
 	Venue      string
 	Multiplier float64
+	EntryPrice float64
 }
 
 // ExportFillRow is a fills row enriched with its table PK (fill_id), the

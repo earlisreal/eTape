@@ -201,7 +201,7 @@ test("sub-dollar prices fit all Account tables at normal and minimum column widt
     status: "PARTIALLY_FILLED", rejectReason: "", replacesId: "", createdMs: now, updatedMs: now,
   };
   const position: PositionRow = { venue: "sim-paper", symbol: "US.PENNY", qty: 100, avgPrice: 0.1234, unrealizedPnl: 0.25, dayBasis: 0.1234, openedMs: now };
-  const fill: Fill = { venue: "sim-paper", orderId: order.id, symbol: order.symbol, side: "BUY", qty: 40, price: 0.1205, tsMs: now };
+  const fill: Fill = { venue: "sim-paper", orderId: order.id, symbol: order.symbol, side: "COVER", qty: 40, price: 0.1205, tsMs: now, entryPrice: 0.1234 };
   const trade: ClosedTradeRow = { venue: "sim-paper", symbol: order.symbol, qty: 100, isLong: true,
     entryPrice: 0.1234, exitPrice: 0.1259, realized: 0.25, openMs: now - 1000, closeMs: now, seq: 1 };
   await page.routeWebSocket("**/ws", (socket) => {
@@ -246,7 +246,7 @@ test("sub-dollar prices fit all Account tables at normal and minimum column widt
     await page.getByRole("button", { name: /^Positions/ }).click();
     await expectPricesFit(page.locator("table").filter({ has: page.locator("[data-column='flatten']") }), { avgPrice: "0.1234" }, `sub-dollar-${width}-positions.png`);
     await page.getByRole("button", { name: "Fills", exact: true }).click();
-    await expectPricesFit(page.getByTestId("fills-table").locator("table"), { price: "0.1205" }, `sub-dollar-${width}-fills.png`);
+    await expectPricesFit(page.getByTestId("fills-table").locator("table"), { price: "0.1205", diff: "+0.0029" }, `sub-dollar-${width}-fills.png`);
     await page.getByRole("button", { name: "Trade History", exact: true }).click();
     await expectPricesFit(page.getByTestId("trade-history-table"), { entryPrice: "0.1234", exitPrice: "0.1259", diff: "0.0025" }, `sub-dollar-${width}-history.png`);
     await expect(page.getByTestId("trade-history-table").locator('tbody [data-column="realized"]')).toHaveText("0.25");

@@ -727,7 +727,8 @@ func (a *Adapter) diffOpenOrderLocked(o exec.Order) []exec.BrokerEvent {
 			Venue: a.venue, OrderID: o.ID, Symbol: o.Symbol, Side: o.Side,
 			Qty: o.ExecutedQty - prevFilled, Price: o.AvgFillPrice, TsMs: a.now(),
 		},
-		CumQty: o.ExecutedQty, LeavesQty: o.LeavesQty, AvgPrice: o.AvgFillPrice,
+		EstimatedPrice: true,
+		CumQty:         o.ExecutedQty, LeavesQty: o.LeavesQty, AvgPrice: o.AvgFillPrice,
 	}}
 }
 
@@ -769,7 +770,8 @@ func (a *Adapter) resolveMissingOrder(ctx context.Context, oid string) []exec.Br
 				Venue: a.venue, OrderID: oid, Symbol: o.Symbol, Side: o.Side,
 				Qty: o.ExecutedQty - prevFilled, Price: o.AvgFillPrice, TsMs: ts,
 			},
-			CumQty: o.ExecutedQty, LeavesQty: o.LeavesQty, AvgPrice: o.AvgFillPrice,
+			EstimatedPrice: true,
+			CumQty:         o.ExecutedQty, LeavesQty: o.LeavesQty, AvgPrice: o.AvgFillPrice,
 		})
 	}
 	switch o.Status {

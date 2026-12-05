@@ -886,6 +886,7 @@ func (a *Adapter) synthesizeTransitionLocked(domainOID string, o exec.Order) []e
 			if strings.HasPrefix(domainOID, "ET") {
 				out = append(out, exec.OrderFilled{
 					F:              exec.Fill{Venue: a.venue, OrderID: domainOID, Symbol: o.Symbol, Side: o.Side, Qty: qty, Price: o.AvgFillPrice, TsMs: ts},
+					EstimatedPrice: true,
 					PositionExecID: execID, CumQty: domainCumQty, LeavesQty: domainLeavesQty, AvgPrice: o.AvgFillPrice,
 				})
 			} else {

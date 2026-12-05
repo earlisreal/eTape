@@ -87,6 +87,7 @@ func fillRowToWire(r exec.FillRow) wsmsg.Fill {
 	return wsmsg.Fill{
 		Venue: r.Venue, OrderID: r.OrderID, Symbol: r.Symbol,
 		Side: wsmsg.Side(r.Side), Qty: r.Qty, Price: r.Price, TsMs: r.TsMs,
+		EntryPrice: r.EntryPrice,
 	}
 }
 

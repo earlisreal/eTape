@@ -383,13 +383,14 @@ type ClosedOrder struct {
 }
 
 type Fill struct {
-	Venue   string  `json:"venue"`
-	OrderID string  `json:"orderId"`
-	Symbol  string  `json:"symbol"`
-	Side    Side    `json:"side"`
-	Qty     float64 `json:"qty"`
-	Price   float64 `json:"price"`
-	TsMs    int64   `json:"tsMs"`
+	Venue      string  `json:"venue"`
+	OrderID    string  `json:"orderId"`
+	Symbol     string  `json:"symbol"`
+	Side       Side    `json:"side"`
+	Qty        float64 `json:"qty"`
+	Price      float64 `json:"price"`
+	TsMs       int64   `json:"tsMs"`
+	EntryPrice float64 `json:"entryPrice,omitempty"`
 }
 
 // ClosedTradeRow is one completed round trip: a position that opened from flat

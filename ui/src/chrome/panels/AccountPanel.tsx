@@ -581,12 +581,35 @@ function PositionsTable({
 const FILLS_DEFAULT_SORT: SortState = { col:"time", dir:"desc" };
 const FILLS_COLUMNS: ResizableColumn[] = [
   { col:"symbol", label:"Symbol", defaultWidth:84, minWidth:68 }, { col:"side", label:"Side", defaultWidth:56, minWidth:48 }, { col:"qty", label:"Qty", defaultWidth:56, minWidth:48 },
-  { col:"price", label:"Price", defaultWidth:72, minWidth:60 }, { col:"time", label:"Time", defaultWidth:84, minWidth:68 }, { col:"orderId", label:"Order ID", defaultWidth:140, minWidth:100 },
+  { col:"price", label:"Price", defaultWidth:72, minWidth:60 }, { col:"diff", label:"Diff", defaultWidth:84, minWidth:68 },
+  { col:"time", label:"Time", defaultWidth:84, minWidth:68 }, { col:"orderId", label:"Order ID", defaultWidth:140, minWidth:100 },
 ];
-const FILLS_SORT_ACCESSORS: Record<string, (f:Fill) => number|string> = {
+
+function fillDiff(f: Fill): number | null {
+  if (f.entryPrice === undefined) return null;
+  return f.side === "BUY" || f.side === "COVER" ? f.entryPrice - f.price : f.price - f.entryPrice;
+}
+
+const FILLS_SORT_ACCESSORS: Record<string, (f:Fill) => number|string|null> = {
   symbol:(f) => bareSymbol(f.symbol), side:(f) => f.side, qty:(f) => f.qty,
-  price:(f) => f.price, time:(f) => f.tsMs, orderId:(f) => f.orderId,
+  price:(f) => f.price, diff:fillDiff, time:(f) => f.tsMs, orderId:(f) => f.orderId,
 };
+
+function FillDiffCell({ fill, palette, style }: {
+  fill: Fill; palette: ReturnType<typeof useTheme>["palette"]; style: React.CSSProperties;
+}): JSX.Element {
+  const diff = fillDiff(fill);
+  if (diff === null || fill.entryPrice === undefined) return <td data-column="diff" style={style}>—</td>;
+  const decimals = quoteDecimals(Math.abs(diff), 2);
+  const entryDecimals = fill.symbol.startsWith("PERP.") ? marketPriceDecimals(fill.symbol, fill.entryPrice) : quoteDecimals(fill.entryPrice, 2);
+  const magnitude = formatPrice(Math.abs(diff), diff !== 0 && fill.symbol.startsWith("PERP.")
+    ? Math.max(decimals, entryDecimals, marketPriceDecimals(fill.symbol, fill.price))
+    : decimals);
+  const sign = Number(magnitude) === 0 ? "" : diff > 0 ? "+" : "−";
+  const color = sign === "+" ? palette.up : sign === "−" ? palette.down : undefined;
+  return <td data-column="diff" style={{ ...style, color }}
+    title={`Average entry price: ${formatPrice(fill.entryPrice, entryDecimals)}`}>{sign}{magnitude}</td>;
+}
 
 function readFillsSort(settings:Record<string, unknown>):SortState {
   const raw = settings.fillsSort as { col?:unknown; dir?:unknown } | undefined;
@@ -614,6 +637,7 @@ function FillsTable({ stores, palette, venue, cycleStartMs, config, onConfigChan
     </tr></thead><tbody>{fills.map((f, n) => <tr key={`${f.orderId}-${f.tsMs}-${n}`} style={{ borderTop:`1px solid ${palette.border}` }}>
       <td data-column="symbol" style={cell}>{bareSymbol(f.symbol)}</td><td data-column="side" style={cell}>{sideLabel(f.side)}</td>
       <td data-column="qty" style={cell}>{formatExecutionQuantity(f.qty)}</td><td data-column="price" style={cell}>{formatPrice(f.price, quoteDecimals(f.price, 2))}</td>
+      <FillDiffCell fill={f} palette={palette} style={cell} />
       <td data-column="time" style={cell}>{formatClock(f.tsMs)}</td><td data-column="orderId" style={cell}>{f.orderId}</td>
     </tr>)}</tbody></table>
   </div>;

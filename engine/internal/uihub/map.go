@@ -230,6 +230,7 @@ func mapFill(f exec.Fill) wsmsg.Fill {
 	return wsmsg.Fill{
 		Venue: string(f.Venue), OrderID: f.OrderID, Symbol: f.Symbol,
 		Side: sideToWire(f.Side), Qty: f.Qty, Price: f.Price, TsMs: f.TsMs,
+		EntryPrice: f.EntryPrice,
 	}
 }
 

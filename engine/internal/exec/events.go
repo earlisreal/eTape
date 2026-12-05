@@ -67,6 +67,8 @@ type OrderFilled struct {
 	AvgPrice             float64
 	PositionExecID       string
 	PositionFromSnapshot bool `json:",omitempty"`
+	// EstimatedPrice marks fills recorded from a cumulative order average.
+	EstimatedPrice bool `json:",omitempty"`
 }
 type OrderCanceled struct {
 	V   VenueID

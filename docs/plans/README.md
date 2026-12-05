@@ -4,6 +4,7 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Account Fills Diff](2026-12-05-account-fill-diff.md)
 - [Scanner Trades/min](2026-12-04-scanner-trade-rate.md)
 - [Scanner History](2026-12-04-scanner-history.md)
 

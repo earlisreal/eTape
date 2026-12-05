@@ -35,7 +35,17 @@ export class FillStore extends PaintStore {
     let changed = false;
     for (const f of fills) {
       const k = key(f);
-      if (this.seen.has(k)) continue;
+      if (this.seen.has(k)) {
+        // Chart history can seed the fill before Account loads its entry price.
+        if (f.entryPrice !== undefined) {
+          const existing = this.bySymbol.get(f.symbol)?.find((fill) => key(fill) === k);
+          if (existing && existing.entryPrice === undefined) {
+            existing.entryPrice = f.entryPrice;
+            changed = true;
+          }
+        }
+        continue;
+      }
       this.seen.add(k);
       const arr = this.bySymbol.get(f.symbol) ?? [];
       arr.push(f);

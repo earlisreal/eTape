@@ -272,11 +272,22 @@ func TestCapstoneReplayLogEqualsState(t *testing.T) {
 	f3 := c.Do(exec.SubmitOrder{Venue: "sim-2", Symbol: "AAPL", Side: exec.SideBuy, Type: exec.TypeLimit, TIF: exec.TIFDay, Qty: 3, LimitPrice: 100})
 	waitFor(t, c, func(u exec.Update) bool { f, ok := u.(exec.FillUpdate); return ok && f.Fill.OrderID == f3.OrderID })
 
+	f4 := c.Do(exec.SubmitOrder{Venue: "sim-1", Symbol: "AAPL", Side: exec.SideSell, Type: exec.TypeLimit, TIF: exec.TIFDay, Qty: 4, LimitPrice: 100})
+	update := waitFor(t, c, func(u exec.Update) bool { f, ok := u.(exec.FillUpdate); return ok && f.Fill.OrderID == f4.OrderID }).(exec.FillUpdate)
+	if update.Fill.EntryPrice != 100 {
+		t.Errorf("closing fill entry price = %v, want 100", update.Fill.EntryPrice)
+	}
+
 	// Quiesce: stop Run so reading live state via StateForTest is race-free,
 	// then flush the store.
 	cancel()
 	<-done
 	st.Flush()
+
+	fills, err := st.QueryVenueFillsSince(context.Background(), "sim-1", 0)
+	if err != nil || len(fills) != 3 || fills[0].EntryPrice != 0 || fills[2].EntryPrice != 100 {
+		t.Fatalf("stored fills = %+v, %v", fills, err)
+	}
 
 	// Read the persisted log back and fold it.
 	envs, err := st.ReadExecEventsSince(0)
