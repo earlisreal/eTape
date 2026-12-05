@@ -48,12 +48,27 @@ async function trackCrosshairMessages(page: Page): Promise<void> {
   });
 }
 
+async function exposeFutureSpace(page: Page, dragFraction: number) {
+  await page.bringToFront();
+  const plot = page.getByTestId("chart-host").first().locator(".tv-lightweight-charts table tr").first().locator("td").nth(1);
+  const bounds = await plot.boundingBox();
+  if (!bounds) throw new Error("Chart plot is not laid out");
+  const y = bounds.y + bounds.height * 0.4;
+  await page.mouse.move(bounds.x + bounds.width * 0.77, y);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * (0.77 - dragFraction), y, { steps: 6 });
+  await page.mouse.up();
+  await page.mouse.move(0, 0);
+  return bounds;
+}
+
 test("syncs a hovered chart across workspace windows and clears on leave", async ({ page }) => {
   const other = await page.context().newPage();
+  const run = crypto.randomUUID().slice(0, 8);
   await trackCrosshairMessages(page);
   await trackCrosshairMessages(other);
-  const receiverSymbol = await applyTrading(page, "e2e-crosshair-receiver");
-  const sourceSymbol = await applyTrading(other, "e2e-crosshair-source");
+  const receiverSymbol = await applyTrading(page, `e2e-crosshair-receiver-${run}`);
+  const sourceSymbol = await applyTrading(other, `e2e-crosshair-source-${run}`);
   expect(sourceSymbol).toBe(receiverSymbol);
 
   for (const workspacePage of [page, other]) {
@@ -90,7 +105,25 @@ test("syncs a hovered chart across workspace windows and clears on leave", async
   ), { timeout: 5_000 }).toBeGreaterThan(0);
   expect(await page.evaluate(() => (window as unknown as { __crosshairInteractions: number }).__crosshairInteractions)).toBe(0);
 
+  // A fresh move to the right of the last bar must render in the receiving
+  // chart's own blank plot, even though the two viewports are panned differently.
+  const receiverPlot = await exposeFutureSpace(page, 0.60);
+  const sourcePlot = await exposeFutureSpace(other, 0.37);
+  const futureCursor = page.getByTestId("chart-host").first().getByTestId("synced-future-crosshair");
+  await page.evaluate(() => {
+    (window as unknown as { __crosshairInteractions: number }).__crosshairInteractions = 0;
+  });
+  await other.mouse.move(sourcePlot.x + sourcePlot.width * 0.82, sourcePlot.y + sourcePlot.height * 0.4);
+  await expect(futureCursor).toBeVisible();
+  const line = await futureCursor.locator("[data-crosshair-vertical]").boundingBox();
+  expect(line?.x).toBeGreaterThan(receiverPlot.x + receiverPlot.width * 0.5);
+  expect(line?.x).toBeLessThan(receiverPlot.x + receiverPlot.width);
+  await expect(futureCursor.locator("[data-crosshair-horizontal]")).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __crosshairInteractions: number }).__crosshairInteractions)).toBe(0);
+
+  await page.evaluate(() => { (window as unknown as { __crosshairReceived: unknown[] }).__crosshairReceived.length = 0; });
   await other.mouse.move(0, 0);
+  await expect(futureCursor).toBeHidden();
   await expect.poll(async () => {
     const messages = await page.evaluate(() => (window as unknown as { __crosshairReceived: unknown[] }).__crosshairReceived);
     return messages.some((message) => typeof message === "object" && message !== null

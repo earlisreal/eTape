@@ -9,7 +9,8 @@ import { PriceAlertEditor,type AlertEdit } from "../alerts/PriceAlertEditor";
 import { ChartController, type ManagedViewportMode } from "../../render/chart/ChartController";
 import { clampRightScroll, RIGHT_OFFSET_BARS, usesBoundaryManagedFollow, type ChartType } from "../../render/chart/chartTheme";
 import type { ChartApiFacade, CrosshairMove, LwcSeries } from "../../render/chart/ChartApiFacade";
-import { mapCrosshairBar } from "../../render/chart/crosshairSync";
+import { futureCrosshairLogical, futureCrosshairTime, mapCrosshairBar } from "../../render/chart/crosshairSync";
+import { createFutureCrosshair } from "../../render/chart/futureCrosshair";
 import { installOrderCrosshair } from "../../render/chart/orderCrosshair";
 import { DiamondFillPrimitive } from "../../render/chart/diamondPrimitive";
 import { VisibleExtremaPrimitive } from "../../render/chart/visibleExtremaPrimitive";
@@ -70,6 +71,7 @@ type PendingIndicatorHydration = {
 // Adapts a real LWC v5 IChartApi to the controller's minimal ChartApiFacade.
 function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement): {
   facade: ChartApiFacade; setPalette: (p: Palette) => void; diamonds: DiamondFillPrimitive; drawings: DrawingsPrimitive; visibleExtrema: VisibleExtremaPrimitive; volumeProfile: VolumeProfilePrimitive;
+  futureCrosshair: ReturnType<typeof createFutureCrosshair>;
 } {
   let main: ISeriesApi<"Candlestick" | "Bar" | "Line" | "Area"> | null = null;
   let volumeScale: ISeriesApi<"Histogram"> | null = null;
@@ -80,6 +82,7 @@ function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement): {
   const drawings = new DrawingsPrimitive(palette);
   const visibleExtrema = new VisibleExtremaPrimitive(palette);
   const volumeProfile = new VolumeProfilePrimitive(palette);
+  const futureCrosshair = createFutureCrosshair(chart, host, () => main);
 
   const facade: ChartApiFacade = {
     setMainSeries: (kind, options) => {
@@ -179,10 +182,10 @@ function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement): {
     paneStretchFactor: (i) => chart.panes()[i]?.getStretchFactor() ?? 1,
     setPaneStretchFactor: (i, f) => chart.panes()[i]?.setStretchFactor(f),
     priceScaleWidth: () => chart.priceScale("right").width(),
-    remove: () => { orderCrosshair.dispose(); chart.remove(); },
+    remove: () => { orderCrosshair.dispose(); futureCrosshair.dispose(); chart.remove(); },
   };
   const orderCrosshair = installOrderCrosshair(chart, host, facade, () => palette.crosshair);
-  return { facade, setPalette: (p) => { palette = p; session.setPalette(p); diamonds.setPalette(p); drawings.setPalette(p); visibleExtrema.setPalette(p); volumeProfile.setPalette(p); orderCrosshair.refresh(); }, diamonds, drawings, visibleExtrema, volumeProfile };
+  return { facade, setPalette: (p) => { palette = p; session.setPalette(p); diamonds.setPalette(p); drawings.setPalette(p); visibleExtrema.setPalette(p); volumeProfile.setPalette(p); orderCrosshair.refresh(); }, diamonds, drawings, visibleExtrema, volumeProfile, futureCrosshair };
 }
 
 export function ChartPanel({ config, stores, scheduler, width, height, linkGroups, commands, onConfigChange, group: groupProp, symbol: symbolProp, monitoring, active }: PanelProps): JSX.Element {
@@ -290,8 +293,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
   const crosshairSyncEnabledRef = useRef(crosshairSyncEnabled);
   crosshairSyncEnabledRef.current = crosshairSyncEnabled;
   const crosshairSyncHandleRef = useRef<CrosshairSyncHandle | null>(null);
-  const remoteCursorRef = useRef<CrosshairCursor | null>(null);
-  const remoteCrosshairRenderedRef = useRef(false);
   const refreshSelRef = useRef<() => void>(() => {});
   const facadeRef = useRef<ChartApiFacade | null>(null);
   const orderMarkerLayoutRef = useRef<() => void>(() => {});
@@ -364,7 +365,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       if (selectionFrame !== null) return;
       selectionFrame = requestAnimationFrame(() => { selectionFrame = null; refreshSelRef.current?.(); });
     };
-    const { facade, setPalette, diamonds, drawings, visibleExtrema, volumeProfile } = makeFacade(chart, palette, host);
+    const { facade, setPalette, diamonds, drawings, visibleExtrema, volumeProfile, futureCrosshair } = makeFacade(chart, palette, host);
     diamondsRef.current = diamonds;
     diamonds.setVisible(chartSettingsRef.current.showTradeMarkers);
     let viewportGeneration = 0;
@@ -759,37 +760,38 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       if (legendFrame !== null) return;
       legendFrame = requestAnimationFrame(() => { legendFrame = null; updateLegend(); });
     };
+    let remoteCursor: CrosshairCursor | null = null;
+    let remoteCrosshair: "bar" | "future" | null = null;
     const renderRemoteCrosshair = (cursor: CrosshairCursor | null) => {
-      const previousCursor = remoteCursorRef.current;
-      remoteCursorRef.current = cursor;
-      if (!cursor) {
-        if (!remoteCrosshairRenderedRef.current && !previousCursor) return;
-        remoteCrosshairRenderedRef.current = false;
-        remoteCrosshairPointerSequence = localPointerSequence;
-        facade.clearCrosshairPosition();
-        crosshairLogicalRef.current = null;
-        scheduleLegendUpdate();
-        return;
-      }
+      if (!cursor && !remoteCursor) return;
+      remoteCursor = cursor;
       const bars = controller.displayBars();
-      const index = mapCrosshairBar(cursor.timeMs, cursor.timeframe, bars, tfRef.current as Timeframe);
+      const timeframe = tfRef.current as Timeframe;
+      const index = cursor ? mapCrosshairBar(cursor.timeMs, cursor.timeframe, bars, timeframe, cursor.symbol) : null;
+      const logical = index ?? (cursor ? futureCrosshairLogical(controller.barsMs(), cursor.timeMs, timeframe, cursor.symbol) : null);
       const visible = facade.getVisibleLogicalRange();
-      if (index === null || !visible || index < visible.from || index > visible.to) {
-        if (remoteCrosshairRenderedRef.current) {
+      if (!cursor || logical === null || !visible || logical < visible.from || logical > visible.to) {
+        if (remoteCrosshair === "bar") {
           remoteCrosshairPointerSequence = localPointerSequence;
           facade.clearCrosshairPosition();
         }
-        remoteCrosshairRenderedRef.current = false;
+        if (remoteCrosshair === "future") futureCrosshair.hide();
+        remoteCrosshair = null;
         crosshairLogicalRef.current = null;
-        scheduleLegendUpdate();
-        return;
+      } else {
+        remoteCrosshairPointerSequence = localPointerSequence;
+        if (index === null) {
+          if (remoteCrosshair !== "future") facade.clearCrosshairPosition();
+          futureCrosshair.show(logical, cursor.price);
+          remoteCrosshair = "future";
+        } else {
+          if (remoteCrosshair === "future") futureCrosshair.hide();
+          const bar = bars[index];
+          facade.setCrosshairPosition(Date.parse(bar.bucketStart), cursor.price ?? bar.c, cursor.price !== null);
+          remoteCrosshair = "bar";
+        }
+        crosshairLogicalRef.current = index;
       }
-      const bar = bars[index];
-      if (!bar) return;
-      remoteCrosshairPointerSequence = localPointerSequence;
-      facade.setCrosshairPosition(Date.parse(bar.bucketStart), cursor.price ?? bar.c, cursor.price !== null);
-      remoteCrosshairRenderedRef.current = true;
-      crosshairLogicalRef.current = index;
       scheduleLegendUpdate();
     };
     const syncHandle = linkGroups.crosshairSync.register(
@@ -806,8 +808,9 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       }
       if (event.point !== null) {
         remoteCrosshairPointerSequence = -1;
-        remoteCursorRef.current = null;
-        remoteCrosshairRenderedRef.current = false;
+        remoteCursor = null;
+        if (remoteCrosshair === "future") futureCrosshair.hide();
+        remoteCrosshair = null;
         facade.setCrosshairHorizontalLineVisible(true);
       }
       scheduleLegendUpdate();
@@ -817,21 +820,28 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         syncHandle.refresh();
         return;
       }
-      if (event.timeMs === null || groupRef.current === null || !ownSymbolRef.current) {
+      const group = groupRef.current;
+      const symbol = ownSymbolRef.current;
+      if (group === null || !symbol || !crosshairSyncEnabledRef.current) {
         syncHandle.clear();
         return;
       }
       const sourceTimeframe = tfRef.current as Timeframe;
-      if (mapCrosshairBar(event.timeMs, sourceTimeframe, controller.displayBars(), sourceTimeframe) === null) {
+      const barTime = event.timeMs !== null
+        && mapCrosshairBar(event.timeMs, sourceTimeframe, controller.displayBars(), sourceTimeframe, symbol) !== null
+        ? event.timeMs : null;
+      const timeMs = barTime ?? (event.logical === null ? null
+        : futureCrosshairTime(controller.barsMs(), event.logical, sourceTimeframe, symbol));
+      if (timeMs === null) {
         syncHandle.clear();
         return;
       }
       const price = event.paneIndex === 0 ? facade.coordinateToPrice(event.point.y) : null;
       syncHandle.publish({
-        group: groupRef.current,
-        symbol: ownSymbolRef.current,
+        group,
+        symbol,
         timeframe: sourceTimeframe,
-        timeMs: event.timeMs,
+        timeMs,
         price: price !== null && Number.isFinite(price) ? price : null,
       });
     });
@@ -965,7 +975,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         drawings.setDrawings(stores.drawings.forSymbol(currentSymbol));
         drawings.setBars(controller.barsMs(), timeframeToMs(tfRef.current as Timeframe));
         drawings.requestUpdate();
-        if (remoteCursorRef.current) renderRemoteCrosshair(remoteCursorRef.current);
+        if (remoteCursor) renderRemoteCrosshair(remoteCursor);
         updateLegend();
         refreshSelRef.current?.();
         const heights = facade.paneHeights();
@@ -1005,8 +1015,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       profile.dispose(); offProfileSession(); refreshProfileRef.current = () => {};
       off(); offLink(); offHistoryReady(); offConnection?.(); offCrosshair(); syncHandle.dispose(); ro.disconnect();
       if (crosshairSyncHandleRef.current === syncHandle) crosshairSyncHandleRef.current = null;
-      remoteCursorRef.current = null;
-      remoteCrosshairRenderedRef.current = false;
       host.removeEventListener("pointerdown", onViewportPointerDown);
       host.removeEventListener("pointermove", onViewportPointerMove);
       host.removeEventListener("pointermove", onLocalCrosshairInput, true);
@@ -1072,6 +1080,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
   useEffect(() => {
     controllerRef.current?.setPalette(palette);
     setFacadePaletteRef.current?.(palette);
+    forceRepaintRef.current = true;
   }, [palette]);
 
   useEffect(() => { instancesRef.current = instances; }, [instances]);

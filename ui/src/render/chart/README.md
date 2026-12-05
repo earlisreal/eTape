@@ -124,15 +124,18 @@ excluded.
 
 ## Crosshair Sync
 
-The chart facade publishes native pointer time and exact main-pane stock price
-to the UI-only cross-window coordinator. Receivers map that time to their own
-display bars and use Lightweight Charts' imperative crosshair API; their view,
-scales, and history remain unchanged. Indicator-pane pointers share time only.
-The receiver legend selects its mapped candle, and clears back to latest when
-the cursor leaves, its matching candle is absent, or the position is off-screen.
-No-Trade Bars and Volume-Only Bars are eligible; Data Gaps and empty Future
-Buffer positions are not. Cursor movement stays outside React state and legend
-work remains frame-coalesced.
+The chart publishes pointer time and exact main-pane stock price to the UI-only
+cross-window coordinator. Indicator-pane pointers share time only. In right
+padding or the Future Buffer, the chart estimates time using its interval and
+the newest displayed bar. Receivers map that time to a displayed bar or to a
+visible future slot on their own timeframe. The future crosshair is a passive
+overlay that leaves the viewport, scales, and chart data unchanged.
+
+The receiver legend selects its mapped candle and shows the latest values over
+blank space or after the cursor clears. No-Trade Bars and Volume-Only Bars are
+eligible candles. Historical Data Gaps and off-screen positions hide the shared
+cursor. Cursor movement stays outside React state. Legend and future crosshair
+updates are coalesced to animation frames.
 
 `orderCrosshair.ts` hides native horizontal feedback while risk/gesture overlays
 paint their Order Preview Lines. Its setter accepts the current pointer event
