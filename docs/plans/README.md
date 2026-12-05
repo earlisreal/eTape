@@ -2,6 +2,10 @@
 
 Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-feature.md`. Include goal, non-goals, current-code evidence, design decisions, file-level steps, tests, rollout/rollback, and risks. Remove completed task narration; move durable outcomes into subsystem guides or [specifications](../specs/README.md).
 
+**Approved**
+
+- [U.S. stock overnight trading](2026-12-05-us-stock-overnight-trading.md)
+
 Implemented:
 
 - [Account Fills Diff](2026-12-05-account-fill-diff.md)
