@@ -90,6 +90,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
         let frame: number | null = null;
         let hover: PointerEvent | null = null;
         let lastPoint: PointerEvent | null = null;
+        let suppressContextMenu = false;
         let opening: PerpetualOpeningPreview | undefined;
         let warming = false;
         let disposed = false;
@@ -601,10 +602,22 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             return price != null && Number.isFinite(price) && price > 0 ? snap(price) : null;
         };
         const consume = (e: Event) => { e.preventDefault(); e.stopImmediatePropagation(); };
-        const down = (e: PointerEvent) => {
-            if (draft && e.button === 2) {
+        const cancelOnRightPress = (e: PointerEvent) => {
+            consume(e);
+            // The browser dispatches contextmenu separately from the button press.
+            suppressContextMenu = true;
+            clear();
+        };
+        const contextMenu = (e: MouseEvent) => {
+            if (suppressContextMenu && e.button === 2) {
+                suppressContextMenu = false;
                 consume(e);
-                clear();
+            }
+        };
+        const down = (e: PointerEvent) => {
+            suppressContextMenu = false;
+            if (draft && e.button === 2) {
+                cancelOnRightPress(e);
                 return;
             }
             const chip = (e.target as Element)?.closest?.<HTMLElement>("[data-risk-price],[data-risk-choice]");
@@ -666,6 +679,11 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 return;
             if (pointer && e.pointerId !== pointer.id)
                 return;
+            // A second mouse button pressed during a drag dispatches pointermove.
+            if (pointer && e.button === 2 && (e.buttons & 2)) {
+                cancelOnRightPress(e);
+                return;
+            }
             hover = e;
             if (!pointer && (e.target as Element)?.closest?.("[data-drawing-ui],button,input,select,textarea")) { hover = null; cursor(null); schedule(); return; }
             const facade = latest.current.facadeRef.current;
@@ -759,6 +777,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
         const leave = () => { hover = null; cursor(null); schedule(); };
         window.addEventListener(CHART_RISK_ENTRY_EVENT, initiate);
         host.addEventListener("pointerdown", down, true);
+        host.addEventListener("contextmenu", contextMenu, true);
         host.addEventListener("pointerleave", leave);
         window.addEventListener("pointermove", move, true);
         window.addEventListener("pointerup", up, true);
@@ -798,6 +817,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             unsubscribeTrails();
             window.removeEventListener(CHART_RISK_ENTRY_EVENT, initiate);
             host.removeEventListener("pointerdown", down, true);
+            host.removeEventListener("contextmenu", contextMenu, true);
             host.removeEventListener("pointerleave", leave);
             window.removeEventListener("pointermove", move, true);
             window.removeEventListener("pointerup", up, true);

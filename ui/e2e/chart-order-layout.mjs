@@ -534,6 +534,38 @@ try {
     await productionPage.getByTestId("chart-risk-entry").waitFor({ state: "hidden" });
     assert((await productionPage.evaluate(() => window.chartPanelProbe.lastRiskSubmitted)).maxQty > 0, "Enter must submit the simulated pair");
   }
+
+  const riskDraft = productionPage.getByTestId("chart-risk-entry");
+  const chartMenu = productionPage.getByRole("button", { name: "Reset chart view" });
+  const entryY = hostBox.y + hostBox.height * 0.30;
+  const stopY = hostBox.y + hostBox.height * 0.50;
+  for (const stage of ["armed", "first point", "drag", "preview"]) {
+    assert(await productionPage.evaluate(() => window.chartPanelProbe.startRisk()), `Start Chart Risk Entry for ${stage}`);
+    await riskDraft.waitFor({ state: "visible" });
+    if (stage === "drag") {
+      await productionPage.mouse.move(cursor.x, entryY);
+      await productionPage.mouse.down();
+      await productionPage.mouse.move(cursor.x, stopY);
+      await productionPage.mouse.down({ button: "right" });
+      assert(!(await riskDraft.isVisible()), "Pressing the right button during a drag must discard it immediately");
+      await productionPage.mouse.up();
+      await productionPage.mouse.up({ button: "right" });
+    } else {
+      if (stage !== "armed") await productionPage.mouse.click(cursor.x, entryY);
+      if (stage === "preview") {
+        await productionPage.mouse.click(cursor.x, stopY);
+        await productionPage.waitForFunction(() => document.querySelector("[data-risk-price='buy']").title.includes("planned shares"));
+      }
+      await productionPage.mouse.click(cursor.x, stopY, { button: "right" });
+    }
+    assert(!(await riskDraft.isVisible()), `Right-click must discard the ${stage} draft`);
+    assert.equal(await chartMenu.count(), 0, `Discarding the ${stage} draft must leave the chart menu closed`);
+    await productionPage.mouse.click(cursor.x, stopY, { button: "right" });
+    await chartMenu.waitFor({ state: "visible" });
+    await productionPage.mouse.click(hostBox.x + 5, hostBox.y + 5);
+    await chartMenu.waitFor({ state: "hidden" });
+  }
+
   await productionPage.getByRole("button", { name: "indicators", exact: true }).click();
   await productionPage.getByRole("button", { name: "add MACD", exact: true }).click();
   await productionPage.evaluate(() => window.chartPanelProbe.startRisk());
