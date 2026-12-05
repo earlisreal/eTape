@@ -520,6 +520,56 @@ func TestTrailingPercentCoversOnlyConfirmedShortShares(t *testing.T) {
 	}
 }
 
+func TestTrailingBookLevelUsesCrossedBidOrExistingFallback(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		bids  []float64
+		limit float64
+	}{
+		{"crossed Bid 5 with configured offset", []float64{9.74, 9.73, 9.72, 9.71, 9.67}, 9.65},
+		{"missing bids use qualifying trade", nil, 9.69},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			at := time.Date(2026, 10, 20, 10, 0, 0, 0, session.Loc())
+			c, clk, broker, ctx := newHeldCore(t, at)
+			const symbol = "US.AAPL"
+			broker.ev <- BrokerPositions{V: "v", Positions: []Position{{Venue: "v", Symbol: symbol, Qty: 100}}}
+			waitPosition(t, c, symbol, 100)
+			ack := c.Do(SubmitTrail{Venue: "v", Symbol: symbol, Side: SideSell, PositionPct: 100,
+				Config: TrailConfig{Mode: "PRICE", Value: .30, Sessions: TrailSessions{RTH: true}, Pricing: "QUOTE",
+					QuoteSide: "BID", BookLevel: 5, Offset: LimitCushion{Value: -.02, Unit: "$"}}})
+			if !ack.Accepted {
+				t.Fatalf("admit trail: %+v", ack)
+			}
+			clk.Advance(time.Millisecond)
+			initial := eligible(1, clk.Now(), 10)
+			initial.Symbol = symbol
+			feedCorroboratedPrint(t, c, ctx, initial)
+			waitHeldOrder(t, c, ack.OrderID, HeldArmed)
+			book := TrailBook{Symbol: symbol, Generation: 1, Ask: 9.70, Asks: []float64{9.70}, Bids: tc.bids}
+			if len(tc.bids) > 0 {
+				book.Bid = tc.bids[0]
+			}
+			clk.Advance(time.Millisecond)
+			feedProtectionBook(t, c, ctx, book)
+			for seq := int64(2); seq <= 3; seq++ {
+				clk.Advance(time.Millisecond)
+				print := eligible(seq, clk.Now(), 9.69)
+				print.Symbol = symbol
+				c.FeedEligiblePrint(ctx, print)
+			}
+			select {
+			case child := <-broker.submits:
+				if child.ClientOrderID != ack.OrderID || child.Type != TypeLimit || child.Qty != 100 || child.LimitPrice != tc.limit {
+					t.Fatalf("child = %+v, want limit %v", child, tc.limit)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("confirmed crossing did not submit a limit")
+			}
+		})
+	}
+}
+
 func TestTrailingExitRetiresWhenPositionCloses(t *testing.T) {
 	c, clk, broker, ctx := newHeldCore(t, time.Date(2026, 10, 20, 10, 0, 0, 0, session.Loc()))
 	broker.ev <- BrokerPositions{V: "v", Positions: []Position{{Venue: "v", Symbol: "AAPL", Qty: 100}}}

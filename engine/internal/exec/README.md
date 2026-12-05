@@ -100,6 +100,10 @@ opening. A confirmed protective exit uses a fresh qualifying crossing price
 or its saved stop price when depth is unavailable. RTH Market on Trigger
 continues to take precedence for stock Chart Risk Entry.
 
+At activation, eTape-held stock Stop-Limits and Book level Trailing Stops
+can use the selected side of a crossed book. Immediate Limits and held
+Limit-if-Touched orders require uncrossed depth pricing.
+
 ## Trailing stops
 
 `SubmitTrail` admits one reducing SELL/COVER strategy per venue and symbol.

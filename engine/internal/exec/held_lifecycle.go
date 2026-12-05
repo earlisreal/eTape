@@ -435,7 +435,8 @@ func (c *Core) activateHeldAt(ctx context.Context, o Order, trigger EligiblePrin
 		recipe = &BookPrice{Level: trail.Config.BookLevel, Side: trail.Config.QuoteSide, Offset: trail.Config.Offset}
 	}
 	if child.Type == TypeLimit && recipe != nil {
-		child.LimitPrice, bookReason = c.resolveBookPrice(o.Symbol, o.Side, *recipe)
+		allowCrossedBook := o.Perpetual == nil && (o.Type == TypeStopLimit || o.Type == TypeTrailingStop)
+		child.LimitPrice, bookReason = c.resolveBookPrice(o.Symbol, o.Side, *recipe, allowCrossedBook)
 		if child.LimitPrice <= 0 {
 			if !c.protectiveOrder(o) || !reducesPosition(c.state, child) {
 				if err := c.appendAndFold(OrderRejected{V: o.Venue, OID: o.ID, Reason: bookReason, Ts: c.now()}, SrcLocal); err != nil {

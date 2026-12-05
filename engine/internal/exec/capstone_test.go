@@ -52,7 +52,19 @@ func (simulatorRiskDemand) Release(string)                                {}
 func (simulatorRiskDemand) TrailBookCoverage(string) uint64               { return 1 }
 
 func TestSimulatorStopDistanceRiskEntryRoundTrip(t *testing.T) {
-	const symbol = "AAPL"
+	testSimulatorRiskEntryRoundTrip(t, false)
+}
+
+func TestSimulatorCrossedBookRiskEntryRoundTrip(t *testing.T) {
+	testSimulatorRiskEntryRoundTrip(t, true)
+}
+
+func testSimulatorRiskEntryRoundTrip(t *testing.T, crossed bool) {
+	t.Helper()
+	symbol := "AAPL"
+	if crossed {
+		symbol = "US.AAPL"
+	}
 	clk := clock.NewFake(time.Date(2026, 11, 20, 15, 0, 0, 0, time.UTC))
 	st, err := store.Open(store.Options{Path: filepath.Join(t.TempDir(), "risk.db"), Clock: clk})
 	if err != nil {
@@ -84,8 +96,15 @@ func TestSimulatorStopDistanceRiskEntryRoundTrip(t *testing.T) {
 		return ok && a.Account.Venue == "sim-1" && a.Account.TsMs == clk.Now().UnixMilli()
 	})
 	pct := 5.0
-	ack := c.Do(exec.SubmitRiskEntry{Venue: "sim-1", Symbol: symbol, Side: exec.SideBuy, BuyStop: 100, SellStop: 99,
-		Mode: "Dollar", Value: 100, MaxQty: 100, EntryStopDistancePct: &pct, ProtectionStopDistancePct: &pct})
+	request := exec.SubmitRiskEntry{Venue: "sim-1", Symbol: symbol, Side: exec.SideBuy, BuyStop: 100, SellStop: 99,
+		Mode: "Dollar", Value: 100, MaxQty: 100, EntryStopDistancePct: &pct, ProtectionStopDistancePct: &pct}
+	wantQty, wantEntryLimit, wantStopLimit := 90.0, 100.05, 98.95
+	if crossed {
+		request.EntryStopDistancePct, request.ProtectionStopDistancePct = nil, nil
+		request.BuyCushion, request.SellCushion = exec.LimitCushion{BookLevel: 5}, exec.LimitCushion{BookLevel: 5}
+		wantQty, wantEntryLimit, wantStopLimit = 100, 100.04, 98.97
+	}
+	ack := c.Do(request)
 	if !ack.Accepted {
 		t.Fatalf("stock risk entry rejected: %+v", ack)
 	}
@@ -93,19 +112,32 @@ func TestSimulatorStopDistanceRiskEntryRoundTrip(t *testing.T) {
 		clk.Advance(time.Millisecond)
 		at := clk.Now().UnixMilli()
 		seedMarketableBook(sims["sim-1"], symbol, price)
-		c.FeedTrailBook(ctx, exec.TrailBook{Symbol: symbol, Bid: price, Ask: price, Coverage: 1, Generation: 1,
-			ReceiptMs: at, BidTsMs: &at, AskTsMs: &at})
+		book := exec.TrailBook{Symbol: symbol, Bid: price, Ask: price, Coverage: 1, Generation: 1,
+			ReceiptMs: at, BidTsMs: &at, AskTsMs: &at}
+		if crossed {
+			book.Bid = price + .01
+			book.Bids = []float64{book.Bid, price, price - .01, price - .02, price - .03}
+			book.Asks = []float64{book.Ask, price + .01, price + .02, price + .03, price + .04}
+		}
+		c.FeedTrailBook(ctx, book)
 		c.FeedEligiblePrint(ctx, exec.EligiblePrint{Symbol: symbol, Price: price, Seq: seq, TsMs: at, RecvTsMs: at, ReceiptMs: at})
 	}
 	print(1, 100)
 	waitFor(t, c, func(u exec.Update) bool {
 		o, ok := u.(exec.OrderUpdate)
-		return ok && o.Order.RiskEntryID == ack.OrderID && o.Order.Qty == 90 && o.Order.Held != nil && o.Order.Held.Phase == exec.HeldArmed
+		return ok && o.Order.ID == ack.OrderID && o.Order.ExecutedQty == wantQty && o.Order.LimitPrice == wantEntryLimit
 	})
-	print(2, 99)
 	waitFor(t, c, func(u exec.Update) bool {
 		o, ok := u.(exec.OrderUpdate)
-		return ok && o.Order.RiskEntryID == ack.OrderID && o.Order.ExecutedQty == 90
+		return ok && o.Order.RiskEntryID == ack.OrderID && o.Order.Qty == wantQty && o.Order.Held != nil && o.Order.Held.Phase == exec.HeldArmed
+	})
+	print(2, 99)
+	if crossed {
+		print(3, 99) // Protective stops still require corroboration of an unusual trade.
+	}
+	waitFor(t, c, func(u exec.Update) bool {
+		o, ok := u.(exec.OrderUpdate)
+		return ok && o.Order.RiskEntryID == ack.OrderID && o.Order.ExecutedQty == wantQty && o.Order.LimitPrice == wantStopLimit
 	})
 }
 

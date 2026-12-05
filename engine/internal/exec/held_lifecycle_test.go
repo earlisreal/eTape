@@ -399,26 +399,96 @@ func TestEngineHeldStopLimitPostsOneLimitOnlyAfterEligibleTrigger(t *testing.T) 
 	}
 }
 
-func TestEngineHeldBookLevelUsesClosestAskAtTheTrigger(t *testing.T) {
-	now := time.Date(2026, 9, 30, 8, 0, 0, 0, session.Loc())
+func TestEngineHeldStopUsesUsableDepthAtTheTrigger(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		asks   []float64
+		gap    bool
+		reject string
+	}{
+		{name: "closest ask from crossed book", asks: []float64{101.02, 101.08, 101.21}},
+		{name: "missing ask levels", reject: "Ask 5 unavailable"},
+		{name: "feed gap invalidates crossed book", asks: []float64{101.02}, gap: true, reject: "order book unavailable"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Date(2026, 9, 30, 8, 0, 0, 0, session.Loc())
+			c, clk, broker, ctx := newHeldCore(t, now)
+			const symbol = "US.AAPL"
+			ack := c.Do(SubmitOrder{Venue: "v", Symbol: symbol, Side: SideBuy, Type: TypeStopLimit, TIF: TIFDay, Session: SessionAuto,
+				Qty: 10, StopPrice: 101, LimitPrice: 101, RouteExpected: RouteEngineHeld, BookPrice: &BookPrice{Level: 5}})
+			if !ack.Accepted {
+				t.Fatalf("held submit: %+v", ack)
+			}
+			clk.Advance(time.Millisecond)
+			book := TrailBook{Symbol: symbol, Generation: 1, Bid: 101.05, Asks: tc.asks}
+			if len(tc.asks) > 0 {
+				book.Ask = tc.asks[0]
+			}
+			feedProtectionBook(t, c, ctx, book)
+			if tc.gap {
+				feedProtectionBook(t, c, ctx, TrailBook{Symbol: symbol, Generation: 1, Gap: true})
+			}
+			print := eligible(1, clk.Now(), 101)
+			print.Symbol = symbol
+			c.FeedEligiblePrint(ctx, print)
+			if tc.reject != "" {
+				order := waitOrder(t, c, ack.OrderID, func(o Order) bool { return o.Status == StatusRejected })
+				if order.RejectReason != tc.reject {
+					t.Fatalf("reason = %q, want %q", order.RejectReason, tc.reject)
+				}
+				return
+			}
+			select {
+			case req := <-broker.submits:
+				if req.Type != TypeLimit || req.LimitPrice != 101.21 || req.ClientOrderID != ack.OrderID {
+					t.Fatalf("unexpected book-priced child: %+v", req)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("trigger did not submit child")
+			}
+			clk.Advance(time.Millisecond)
+			repeat := eligible(2, clk.Now(), 101.03)
+			repeat.Symbol = symbol
+			c.FeedEligiblePrint(ctx, repeat)
+			feedProtectionBook(t, c, ctx, book)
+			select {
+			case req := <-broker.submits:
+				t.Fatalf("repeat crossing submitted a second child: %+v", req)
+			case <-time.After(30 * time.Millisecond):
+			}
+		})
+	}
+}
+
+func TestCrossedBookStillRejectsLimitAndLimitIfTouched(t *testing.T) {
+	now := time.Date(2026, 9, 30, 10, 0, 0, 0, session.Loc())
 	c, clk, broker, ctx := newHeldCore(t, now)
-	ack := c.Do(SubmitOrder{Venue: "v", Symbol: "US.AAPL", Side: SideBuy, Type: TypeStopLimit, TIF: TIFDay, Session: SessionAuto,
-		Qty: 10, StopPrice: 101, LimitPrice: 101, RouteExpected: RouteEngineHeld, BookPrice: &BookPrice{Level: 5}})
+	const symbol = "US.AAPL"
+	feedProtectionBook(t, c, ctx, TrailBook{Symbol: symbol, Generation: 1, Bid: 101.05, Ask: 101.02,
+		Asks: []float64{101.02}})
+	order := SubmitOrder{Venue: "v", Symbol: symbol, Side: SideBuy, Type: TypeLimit, TIF: TIFDay,
+		Qty: 1, BookPrice: &BookPrice{Level: 1}}
+	if ack := c.Do(order); ack.Accepted || ack.Reason != "order book crossed" {
+		t.Fatalf("immediate Limit: %+v", ack)
+	}
+	order.Type, order.StopPrice, order.LimitPrice = TypeLimitIfTouched, 101, 101
+	order.RouteExpected, order.RouteDeadlineMs = RouteEngineHeld, session.Schedule(now).Close.UnixMilli()
+	ack := c.Do(order)
 	if !ack.Accepted {
-		t.Fatalf("held submit: %+v", ack)
+		t.Fatalf("held Limit-if-Touched submit: %+v", ack)
 	}
 	clk.Advance(time.Millisecond)
-	c.FeedTrailBook(ctx, TrailBook{Symbol: "US.AAPL", Generation: 1, ReceiptMs: clk.Now().UnixMilli(), Asks: []float64{101.02, 101.08, 101.21}})
 	print := eligible(1, clk.Now(), 101)
-	print.Symbol = "US.AAPL"
+	print.Symbol = symbol
 	c.FeedEligiblePrint(ctx, print)
+	rejected := waitOrder(t, c, ack.OrderID, func(o Order) bool { return o.Status == StatusRejected })
+	if rejected.RejectReason != "order book crossed" {
+		t.Fatalf("held Limit-if-Touched rejection: %s", rejected.RejectReason)
+	}
 	select {
 	case req := <-broker.submits:
-		if req.Type != TypeLimit || req.LimitPrice != 101.21 || req.ClientOrderID != ack.OrderID {
-			t.Fatalf("unexpected book-priced child: %+v", req)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("trigger did not submit child")
+		t.Fatalf("unexpected child: %+v", req)
+	default:
 	}
 }
 

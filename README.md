@@ -203,6 +203,10 @@ side uses the closest available level when the book is shallow. Choose
 order or either leg of a stock Chart Risk Entry. For a standalone Trailing
 Stop, set the level under Quote Offset.
 
+When an eTape-held stock stop triggers, it can use the selected Book level
+even if the best bid is above the best ask. The selected limit can still rest
+unfilled.
+
 Chart Risk Entry uses the drawn trigger to size each leg set to Book level.
 The resulting loss is an estimate and can differ from the risk budget.
 See the [order book depth plan](docs/plans/2026-12-01-order-book-depth-pricing.md)

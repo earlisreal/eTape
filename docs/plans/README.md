@@ -8,6 +8,7 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Crossed-book pricing for eTape-held stock stops](2026-12-05-crossed-book-stop-pricing.md)
 - [Account Fills Diff](2026-12-05-account-fill-diff.md)
 - [Scanner Trades/min](2026-12-04-scanner-trade-rate.md)
 - [Scanner History](2026-12-04-scanner-history.md)

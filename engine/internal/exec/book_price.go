@@ -27,7 +27,7 @@ func (p BookPrice) valid() bool {
 		!math.IsNaN(p.Offset.Value) && !math.IsInf(p.Offset.Value, 0)
 }
 
-func (c *Core) resolveBookPrice(symbol string, side Side, recipe BookPrice) (float64, string) {
+func (c *Core) resolveBookPrice(symbol string, side Side, recipe BookPrice, allowCrossedBook bool) (float64, string) {
 	b, ok := c.trailBooks[symbol]
 	if !ok || b.Generation == 0 || b.depthClockInvalid {
 		return 0, "order book unavailable"
@@ -41,7 +41,7 @@ func (c *Core) resolveBookPrice(symbol string, side Side, recipe BookPrice) (flo
 			return 0, "order book coverage unavailable"
 		}
 	}
-	if finitePositive(b.Bid) && finitePositive(b.Ask) && b.Bid > b.Ask {
+	if !allowCrossedBook && finitePositive(b.Bid) && finitePositive(b.Ask) && b.Bid > b.Ask {
 		return 0, "order book crossed"
 	}
 	levels, label := b.Bids, "Bid"

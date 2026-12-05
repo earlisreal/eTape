@@ -1100,7 +1100,7 @@ func (c *Core) handleSubmit(ctx context.Context, cm SubmitOrder) CmdAck {
 			return CmdAck{Reason: "invalid U.S. stock book price setting", OrderID: req.ClientOrderID}
 		}
 		if req.Type == TypeLimit {
-			req.LimitPrice, bookReason = c.resolveBookPrice(req.Symbol, req.Side, *cm.BookPrice)
+			req.LimitPrice, bookReason = c.resolveBookPrice(req.Symbol, req.Side, *cm.BookPrice, false)
 			if req.LimitPrice <= 0 {
 				return CmdAck{Reason: bookReason, OrderID: req.ClientOrderID}
 			}
