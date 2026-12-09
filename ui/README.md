@@ -227,9 +227,11 @@ to its own hotkey and set the risk budget, Limit Cushions, Protection Mode, and
 the entry and protective wick offsets. Each offset defaults to one price
 increment outside its candle edge.
 
-In a linked Candlestick or OHLC Bar chart, press the preset's hotkey and hover
-over a candle. The bottom of the chart shows direction, shares, estimated
-loss, entry, and stop. The readout follows a forming candle as its range changes.
+In a linked Candlestick or OHLC Bar chart, press the preset's hotkey to show
+**▲ Candle Long** or **▼ Candle Short** beside the pointer. The label moves to
+stay inside the price plot and clears when you select a candle or cancel.
+Hover over a candle to see direction, shares, estimated loss, entry, and stop at
+the bottom of the chart. The readout follows a forming candle as its range changes.
 Click the candle to arm the displayed setup. An already-crossed trigger can
 activate immediately through the preset's execution rules. Press Escape to
 discard the selection. [Bar-based Chart Risk Entry specification](../docs/specs/2026-12-09-bar-based-chart-risk-entry.md)

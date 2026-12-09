@@ -27,7 +27,7 @@ function mount(auto = false, preset = template, chartSymbol = preset.perpetual ?
     const host = document.createElement("div");
     document.body.append(host);
     host.getBoundingClientRect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 500, bottom: 400, width: 500, height: 400, toJSON: () => ({}) });
-    const facadeRef = { current: { setOrderCrosshair: vi.fn(), priceScaleWidth: () => 60, paneHeights: () => [400], coordinateToPrice: (y: number) => 12 - y / 100, priceToCoordinate: (p: number) => (12 - p) * 100 } as unknown as ChartApiFacade };
+    const facadeRef = { current: { setOrderCrosshair: vi.fn(), priceScaleWidth: () => 60, paneHeights: () => [400], timeToCoordinate: () => null, coordinateToPrice: (y: number) => 12 - y / 100, priceToCoordinate: (p: number) => (12 - p) * 100 } as unknown as ChartApiFacade };
     const sendCommand = vi.fn(async (name: string, args: unknown): Promise<AckMsg> => { void name; void args; return { kind: "ack", corrId: "1", status: "accepted", orderId: "E1" }; });
     const sendQuery = vi.fn(async (name?: string): Promise<StopLimitRoutePreview | PerpetualOpeningPreview> => {
         if (name === "QueryPerpetualOpening") return { long: { leverage: 5, maxContracts: 1000 }, short: { leverage: 5, maxContracts: 1000 } };

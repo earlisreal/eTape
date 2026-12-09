@@ -17,6 +17,7 @@ Each offset is configured in valid price increments and defaults to one incremen
 
 - Select a candle by its time slot in the price plot. Candlestick and OHLC Bar views support every timeframe, including historical and still-forming candles. A flat candle with valid high and low prices can be selected. A Data Gap or empty chart space has no selectable candle.
 - Route the order through the chart's Link Group and its selected stock Execution Venue. A pinned chart prompts the trader to choose a Link Group. [Execution Venue ownership](../adr/0005-link-group-owned-execution-venue.md)
+- Show **▲ Candle Long** or **▼ Candle Short** beside the pointer when the preset starts, including over empty chart space. Keep the label inside the price plot, offset it from the candle, and clear it when selection completes or is dismissed.
 - Show direction, share estimate, estimated loss, entry trigger, and Initial Stop Price at the bottom of the chart. Update the readout when a forming candle makes a new high or low, including while the pointer stays still. Show the reason when existing Chart Risk Entry rules block the setup.
 - A click needs a valid readout for the candle under the pointer. It completes the selection and starts arming with the displayed trigger prices and share estimate. Later candle revisions cannot change those prices. The displayed share estimate caps the requested quantity, subject to the current capacity and eligibility checks.
 - Escape or a change to the chart's order context dismisses the selection.

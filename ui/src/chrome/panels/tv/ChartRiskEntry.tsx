@@ -55,6 +55,7 @@ type Draft = {
 export function ChartRiskEntry(props: Props): JSX.Element {
     const { push } = useToasts();
     const rootRef = useRef<HTMLDivElement | null>(null);
+    const candleLabelRef = useRef<HTMLDivElement | null>(null);
     const pillLayer = useRef<ReturnType<typeof attachOrderPillLayer> | null>(null);
     useEffect(() => {
         if (!props.hostRef.current || !rootRef.current) return;
@@ -126,6 +127,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             el.textContent = text; };
         const clear = () => { if (draft && latest.current.activeTool === "select") latest.current.facadeRef.current?.setPanZoomEnabled?.(true); draft = null; pointer = null; hover = null;
             candlePreview = undefined; candlePress = undefined;
+            if (candleLabelRef.current) candleLabelRef.current.hidden = true;
             delete host.dataset.riskEntryActive; cursor(null); latest.current.chooserOpenRef.current = false;
             const chooser = rootRef.current?.querySelector<HTMLElement>("[data-risk-chooser]"); if (chooser) chooser.style.display = "none";
             if (rootRef.current)
@@ -305,11 +307,46 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             if (!facade || x < 0 || y < 0 || x >= rect.width - facade.priceScaleWidth() || y >= (facade.paneHeights()[0] ?? 0)) return null;
             return facade.candleAt?.(x) ?? null;
         };
+        const paintCandleLabel = (current: Draft, candleTime: number | undefined) => {
+            const label = candleLabelRef.current;
+            const facade = latest.current.facadeRef.current;
+            if (!label || !facade) return;
+            label.hidden = current.complete;
+            if (current.complete) return;
+
+            const isShort = short();
+            const { up, down } = latest.current.chrome;
+            const text = isShort ? "▼ Candle Short" : "▲ Candle Long";
+            if (label.textContent !== text) label.textContent = text;
+            label.style.borderColor = isShort ? down : up;
+
+            const rect = host.getBoundingClientRect();
+            const plotWidth = rect.width - facade.priceScaleWidth();
+            const plotHeight = facade.paneHeights()[0] ?? rect.height;
+            const inset = 6, gap = 12;
+            label.style.maxWidth = `${Math.max(0, plotWidth - 2 * inset)}px`;
+            const width = label.offsetWidth, height = label.offsetHeight;
+            const maxLeft = Math.max(inset, plotWidth - width - inset);
+            const maxTop = Math.max(inset, plotHeight - height - inset);
+            let left = maxLeft, top = inset;
+            if (hover?.target instanceof Node && host.contains(hover.target)) {
+                const x = hover.clientX - rect.left, y = hover.clientY - rect.top;
+                if (x >= 0 && x < plotWidth && y >= 0 && y < plotHeight) {
+                    const candleX = candleTime === undefined ? x : facade.timeToCoordinate(candleTime * 1000) ?? x;
+                    const before = Math.min(x, candleX) - width - gap;
+                    left = before >= inset ? before : Math.max(x, candleX) + gap;
+                    const above = y - height - gap;
+                    top = above >= inset ? above : y + gap;
+                }
+            }
+            label.style.transform = `translate(${Math.min(maxLeft, left)}px, ${Math.min(maxTop, top)}px)`;
+        };
         const paintCandle = (current: Draft, preset: NonNullable<RiskEntryTemplate["candle"]>) => {
             const direction = short() ? "Short" : "Long";
+            const candle = current.complete ? null : candleAt(hover);
+            paintCandleLabel(current, candle?.time);
             let estimate: ReturnType<typeof size> | undefined;
             if (!current.complete) {
-                const candle = candleAt(hover);
                 const prices = candle && candleRiskPrices(candle, preset);
                 if (candle && prices) {
                     current.buy = prices.buy;
@@ -949,6 +986,9 @@ export function ChartRiskEntry(props: Props): JSX.Element {
         };
     }, [props.active, props.group, props.symbol, props.contextKey, props.chartType, props.activeTool, props.config.templates, props.configLoaded, props.layoutRef, venue, hasRisk, push]);
     return <div ref={rootRef} data-testid="chart-risk-entry" style={{ display: "none", position: "absolute", inset: 0, zIndex: 10, pointerEvents: "none" }}>
+    <div ref={candleLabelRef} data-risk-candle-label hidden aria-hidden="true" style={{ position: "absolute", left: 0, top: 0,
+      width: "max-content", boxSizing: "border-box", padding: "2px 6px", border: "1px solid", borderRadius: 4,
+      color: props.chrome.text, background: props.chrome.bg, font: `600 12px/16px ${TV_FONT}`, overflowWrap: "anywhere" }} />
     <div data-order-line data-risk-buy style={{ position: "absolute", left: 0, borderTop: `2px dashed ${props.chrome.up}` }}/>
     <div data-order-line data-risk-sell style={{ position: "absolute", left: 0, borderTop: `2px dashed ${props.chrome.down}` }}/>
     <div data-risk-preview-price aria-hidden="true" style={{ display: "none", position: "absolute", transform: "translateY(-50%)", height: 21,
