@@ -7,7 +7,10 @@ import (
 	"github.com/earlisreal/eTape/engine/internal/feed"
 )
 
-const tradeRateSeconds = 60
+const (
+	tradeRateSeconds       = 60
+	tradeRateFutureSeconds = 10
+)
 
 type tradeRateBucket struct {
 	second int64
@@ -17,7 +20,8 @@ type tradeRateBucket struct {
 type tradeRateWindow struct {
 	revision uint64
 	since    time.Time
-	buckets  [tradeRateSeconds + 1]tradeRateBucket
+	// Keep completed, current, and ahead-of-clock seconds in separate slots.
+	buckets [tradeRateSeconds + 1 + tradeRateFutureSeconds]tradeRateBucket
 }
 
 type tradeRateReading struct {
@@ -82,7 +86,7 @@ func (c *Core) countTrades(e feed.TicksEvent, symbol string, accepted []feed.Tic
 	latest, from := now.Unix(), window.since.UnixMilli()
 	for _, t := range accepted {
 		second := t.TsMs / 1000
-		if t.TsMs < from || second < latest-tradeRateSeconds || second > latest || !countsAsTrade(t) {
+		if t.TsMs < from || second < latest-tradeRateSeconds || second > latest+tradeRateFutureSeconds || !countsAsTrade(t) {
 			continue
 		}
 		bucket := &window.buckets[second%int64(len(window.buckets))]

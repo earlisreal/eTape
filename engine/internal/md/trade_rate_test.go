@@ -139,3 +139,48 @@ func TestTradeRateWaitsForCoverageAndExpires(t *testing.T) {
 		t.Fatal("rate remained available after a known gap")
 	}
 }
+
+func TestTradeRateBuffersTradesAheadOfEngineClock(t *testing.T) {
+	const symbol = "US.NIVF"
+	start := time.Date(2026, 12, 9, 10, 20, 0, 0, time.UTC)
+	var published map[string]int
+	c := New(Config{
+		TapeRing:          8,
+		TradeRateCoverage: func() map[string]uint64 { return map[string]uint64{symbol: 1} },
+		PublishTradeRates: func(rates map[string]int) { published = rates },
+	})
+	c.applyTime(start)
+
+	received := start.Add(time.Minute + 200*time.Millisecond)
+	c.applyEventAt(feed.TicksEvent{
+		Execution: feed.Coverage{Verified: true, Revision: 1},
+		Ticks: []feed.Tick{
+			{Symbol: symbol, TsMs: start.UnixMilli(), Seq: 1, Price: 0.64, Volume: 53, Delivery: feed.DeliveryRealtime, Condition: feed.TradeConditionOddLot},
+			{Symbol: symbol, TsMs: received.Add(4400 * time.Millisecond).UnixMilli(), Seq: 2, Price: 0.64, Volume: 53, Delivery: feed.DeliveryRealtime, Condition: feed.TradeConditionOddLot},
+			{Symbol: symbol, TsMs: start.Add(70 * time.Second).UnixMilli(), Seq: 3, Price: 0.64, Volume: 53, Delivery: feed.DeliveryRealtime, Condition: feed.TradeConditionOddLot},
+			{Symbol: symbol, TsMs: start.Add(71 * time.Second).UnixMilli(), Seq: 4, Price: 0.64, Volume: 53, Delivery: feed.DeliveryRealtime, Condition: feed.TradeConditionOddLot},
+		},
+	}, received)
+
+	for _, sample := range []struct {
+		after time.Duration
+		want  int
+	}{
+		{60*time.Second + 200*time.Millisecond, 1}, // Pending trades leave the oldest completed second intact.
+		{64 * time.Second, 0},
+		{65 * time.Second, 1}, // The observed 4.4-second skew counts after its exchange second ends.
+		{71 * time.Second, 2}, // The last accepted future second is now complete.
+		{72 * time.Second, 2}, // The trade past the limit was discarded.
+		{125 * time.Second, 1},
+		{131 * time.Second, 0},
+	} {
+		at := start.Add(sample.after)
+		c.applyTime(at)
+		if count, ok := published[symbol]; !ok || count != sample.want {
+			t.Errorf("published TPM at %v = %d, available %t; want %d", sample.after, count, ok, sample.want)
+		}
+		if count, ok := c.TradeRatesAt(at)(symbol); !ok || count != sample.want {
+			t.Errorf("admission TPM at %v = %d, available %t; want %d", sample.after, count, ok, sample.want)
+		}
+	}
+}
