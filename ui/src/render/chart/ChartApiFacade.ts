@@ -42,6 +42,7 @@ export interface ChartApiFacade {
   priceToCoordinate(price: number): number | null;
   logicalToCoordinate(logical: number): number | null;
   coordinateToLogical(x: number): number | null;
+  candleAt?(x: number): { time: number; high: number; low: number } | null;
   coordinateToPrice(y: number): number | null;
   setPanZoomEnabled(on: boolean): void;
   scrollToRealTime(): void;

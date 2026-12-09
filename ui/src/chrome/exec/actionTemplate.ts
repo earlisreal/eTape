@@ -45,7 +45,18 @@ export interface PerpetualRiskLeverage {
   leverageCap?: number;
   bingxExchangeLeverage?: boolean;
 }
+export interface CandleRiskEntry {
+  side: "BUY" | "SHORT";
+  entryTicks?: number;
+  protectionTicks?: number;
+}
+
+export function candleOffsetTicks(value: unknown): number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 1;
+}
+
 export interface RiskEntryTemplate {
+  candle?: CandleRiskEntry | undefined;
   auto?: PerpetualRiskLeverage | undefined;
   perpetual?: (PerpetualRiskLeverage & { side: "BUY" | "SHORT" }) | undefined;
 	protection?: TrailConfig | undefined;
@@ -112,7 +123,10 @@ function normalizeTemplate(t: ActionTemplate): ActionTemplate {
     const cushion = (c: LimitCushion | undefined): LimitCushion => ({value: Number.isFinite(c?.value) ? Math.max(0,c!.value) : 0, unit: c?.unit === "%" ? "%" : "$", ...(!t.perpetual && validBookLevel(c?.bookLevel) ? {bookLevel:c!.bookLevel} : {})});
     const sellCushion=cushion(t.sellCushion);
     const mode = t.mode === "CashPct" || t.mode === "BuyingPowerPct" ? t.mode : "Dollar";
-    return {...t, mode: t.auto && mode === "BuyingPowerPct" ? "CashPct" : mode,
+    const candle = !t.auto && !t.perpetual && (t.candle?.side === "BUY" || t.candle?.side === "SHORT")
+      ? {side: t.candle.side, entryTicks: candleOffsetTicks(t.candle.entryTicks), protectionTicks: candleOffsetTicks(t.candle.protectionTicks)}
+      : undefined;
+    return {...t, candle, mode: t.auto && mode === "BuyingPowerPct" ? "CashPct" : mode,
       value: Number.isFinite(t.value) ? Math.max(0, t.mode === "Dollar" ? t.value : Math.min(100,t.value)) : 0,
       buyCushion: cushion(t.buyCushion), sellCushion,
       marketOnTriggerRth: !t.perpetual && t.marketOnTriggerRth === true ? true : undefined,

@@ -27,7 +27,7 @@ import type { SizingSpec, SizingMode } from "./sizing";
 import {
   CHART_BINDINGS, DEFAULT_TEMPLATES, MANAGEMENT_ACTIONS, defaultLeverageCap, nextTemplateId, normalizeOrderConfig, type ActionTemplate, type ChartBinding, type DeckColor, type ManagementAction,
   type PerpetualRiskLeverage,
-  type HotkeyDeckConfig, type OrderConfig, type PlaceOrderTemplate, type RiskEntryTemplate,
+  candleOffsetTicks, type HotkeyDeckConfig, type OrderConfig, type PlaceOrderTemplate, type RiskEntryTemplate,
 } from "./actionTemplate";
 import { normalizeCombo } from "./hotkeys";
 import { Keycap } from "./Keycap";
@@ -371,18 +371,35 @@ function TemplateCard({ t, palette, dup, chartBindingDup, isFirst, isLast, rawEd
       {t.kind === "risk" ? (
         <div style={fieldRow}>
           <label style={fieldGroup}>Instrument and direction
-            <select className="field" value={t.auto ? "auto" : t.perpetual?.side ?? "stock"} onChange={e => {
+            <select className="field" value={t.candle ? `candle-${t.candle.side}` : t.auto ? "auto" : t.perpetual?.side ?? "stock"} onChange={e => {
               const side = e.target.value;
               const leverage = autoLeverage ? autoSettings(leverageValue) : { leverage: leverageValue };
               const mode = side !== "stock" && t.mode === "BuyingPowerPct" ? "CashPct" : t.mode;
-              if (side === "auto") patch(t.id, { auto: leverage, perpetual: undefined, mode });
-              else if (side === "BUY" || side === "SHORT") patch(t.id, { auto: undefined, perpetual: { side, ...leverage }, protection: undefined, mode });
-              else patch(t.id, { auto: undefined, perpetual: undefined });
+              if (side === "candle-BUY" || side === "candle-SHORT") {
+                patch(t.id, { auto: undefined, perpetual: undefined, candle: { ...t.candle, side: side === "candle-BUY" ? "BUY" : "SHORT" } });
+              } else if (side === "auto") patch(t.id, { auto: leverage, perpetual: undefined, candle: undefined, mode });
+              else if (side === "BUY" || side === "SHORT") patch(t.id, { auto: undefined, perpetual: { side, ...leverage }, candle: undefined, protection: undefined, mode });
+              else patch(t.id, { auto: undefined, perpetual: undefined, candle: undefined });
             }}>
               <option value="auto">Auto (chart and gesture)</option>
               <option value="stock">Stock long</option><option value="BUY">Perpetual long</option><option value="SHORT">Perpetual short</option>
+              <option value="candle-BUY">Stock candle long</option><option value="candle-SHORT">Stock candle short</option>
             </select>
           </label>
+          {t.candle && (["entryTicks", "protectionTicks"] as const).map(key => {
+            const rawKey = `${t.id}:${key}`;
+            return <label key={key} style={fieldGroup}>
+              {key === "entryTicks" ? "Entry wick offset (ticks)" : "Protective wick offset (ticks)"}
+              <input className="field" type="number" min={1} step={1}
+                value={rawEdits[rawKey] ?? candleOffsetTicks(t.candle?.[key])}
+                onBlur={() => clearRawEdit(rawKey)}
+                onChange={e => {
+                  setRawEdit(rawKey, e.target.value);
+                  const ticks = Number(e.target.value);
+                  if (t.candle && Number.isSafeInteger(ticks) && ticks > 0) patch(t.id, { candle: { ...t.candle, [key]: ticks } });
+                }} />
+            </label>;
+          })}
           {perpetualLeverage && <>
             <label style={fieldGroup}>Perpetual leverage
               <select className="field" value={autoLeverage ? "auto" : "fixed"} onChange={e =>

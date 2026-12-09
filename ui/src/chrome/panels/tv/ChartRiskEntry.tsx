@@ -4,15 +4,16 @@ import type { AckMsg, StopLimitRoutePreview, SubmitRiskEntryArgs } from "../../.
 import type { PerpetualOpeningPreview } from "../../../gen/wsmsg";
 import { isWorking } from "../../../wire/orderStatus";
 import type { Stores } from "../../../data/registry";
-import type { ChartApiFacade } from "../../../render/chart/ChartApiFacade";
+import type { ChartApiFacade, MainKind } from "../../../render/chart/ChartApiFacade";
 import { nearestPriceLines, orderMarkerChipYs, snapOrderMarkerPrice } from "../../../render/chart/orderMarkers";
 import { TV_FONT, type TvChrome } from "../../../render/chart/tvTheme";
 import type { Tool } from "../../../render/chart/drawings/interaction";
 import { CHART_RISK_ENTRY_EVENT, defaultLeverageCap, type OrderConfig, type RiskEntryTemplate } from "../../exec/actionTemplate";
-import { riskEntrySize, riskEntryProtection, riskEntryAddTemplate } from "../../exec/riskEntry";
+import { candleRiskPrices, riskEntrySize, riskEntryProtection, riskEntryAddTemplate } from "../../exec/riskEntry";
 import { perpetualRiskSize, perpetualTick } from "../../exec/perpetual";
 import {trailError} from "../../exec/trailing";
 import type { LinkGroup, LinkGroups } from "../../linkGroups";
+import { normalizeSymbol } from "../../symbol";
 import { modalTracker } from "../../modalTracker";
 import { useToasts } from "../../Toast";
 import { attachOrderPillLayer } from "./orderPillLayer";
@@ -23,6 +24,7 @@ interface Props {
     group: LinkGroup;
     symbol: string;
     contextKey: string;
+    chartType?: MainKind;
     hostRef: MutableRefObject<HTMLDivElement | null>;
     facadeRef: MutableRefObject<ChartApiFacade | null>;
     stores: Stores;
@@ -76,6 +78,8 @@ export function ChartRiskEntry(props: Props): JSX.Element {
         if (!host)
             return;
         let draft: Draft | null = null;
+        let candlePreview: { time: number; loss: number } | undefined;
+        let candlePress: { id: number; time: number; x: number; y: number } | undefined;
         let pointer: {
             id: number;
             x: number;
@@ -104,6 +108,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
         const stockBroker = () => latest.current.stores.exec.status()?.venues.find(v => v.venue === venue)?.broker;
         const canDrawStockShort = () => draft?.template.auto && !draft.template.perpetual && ["sim", "alpaca"].includes(stockBroker() ?? "");
         const short = () => {
+            if (draft?.template.candle) return draft.template.candle.side === "SHORT";
             if (draft?.template.perpetual) return perpetualSide() === "SHORT";
             if (draft?.complete) return draft.stockShort === true;
             return !!canDrawStockShort() && draft?.buy !== undefined && draft.sell !== undefined && draft.sell > draft.buy;
@@ -117,9 +122,10 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             else latest.current.facadeRef.current?.setOrderCrosshair?.(color);
             if (!endpoint) { host.title = ""; host.style.cursor = ""; }
         };
-        const message = (text: string) => { const el = rootRef.current?.querySelector<HTMLElement>("[data-risk-detail]"); if (el)
+        const message = (text: string) => { const el = rootRef.current?.querySelector<HTMLElement>("[data-risk-detail]"); if (el && el.textContent !== text)
             el.textContent = text; };
         const clear = () => { if (draft && latest.current.activeTool === "select") latest.current.facadeRef.current?.setPanZoomEnabled?.(true); draft = null; pointer = null; hover = null;
+            candlePreview = undefined; candlePress = undefined;
             delete host.dataset.riskEntryActive; cursor(null); latest.current.chooserOpenRef.current = false;
             const chooser = rootRef.current?.querySelector<HTMLElement>("[data-risk-chooser]"); if (chooser) chooser.style.display = "none";
             if (rootRef.current)
@@ -195,7 +201,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 entryStopDistancePct: draft?.template.entryStopDistancePct,
                 protectionStopDistancePct: context.owner ? undefined : draft?.template.protectionStopDistancePct };
         };
-        const sizingError = () => {
+        const sizingError = (previewSize?: ReturnType<typeof size>) => {
             const a = latest.current.stores.exec.accounts().find(a => a.venue === venue);
             if (!a || a.tsMs <= 0 || Date.now() - a.tsMs > 30000 || a.tsMs > Date.now() + 1000)
                 return "Fresh account data required.";
@@ -224,7 +230,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                     if (terms.maxContracts < (contract()?.minimum ?? 1))
                         return "Isolated opening capacity is below the minimum size.";
                 }
-                const estimate = size();
+                const estimate = previewSize === undefined ? size() : previewSize;
                 if (!bingx() && estimate?.kind === "perpetual" && estimate.autoLeverage && !contract()?.riskTiers?.length)
                     return "Isolated risk tiers unavailable for Auto leverage.";
                 if (!estimate?.qty || (draft.complete && !draft.maxQty))
@@ -232,10 +238,13 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             }
             return "";
         };
-        const invalid = () => {
+        const invalid = (previewSize?: ReturnType<typeof size>) => {
             const context = protection();
             if(!context.stop && draft?.template.protection){const error=trailError(draft.template.protection);if(error)return error;}
             const p = latest.current, status = p.stores.exec.status(), v = status?.venues.find(v => v.venue === venue);
+            if (draft?.template.candle && (p.contextKey !== props.contextKey || p.chartType !== props.chartType ||
+                !p.linkGroups.matchesOrderContext(p.group, props.symbol, venue, status)))
+                return "The chart's order context changed. Start a new setup.";
             if (!p.active || !document.hasFocus() || modalTracker.isOpen() || editable())
                 return "Focus the chart to continue.";
             if (!status?.masterArmed)
@@ -248,7 +257,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                     : "Review / enable live accounts in Settings → Orders & hotkeys.";
             if (draft?.template.perpetual && v.env === "live" && status.global.maxDayLoss > 0)
                 return "The global USD Max Day Loss limit blocks live perpetual openings.";
-            const sizing = sizingError();
+            const sizing = sizingError(previewSize);
             if (sizing) return sizing;
             if (context.error) return context.error;
             if (draft?.template.perpetual) {
@@ -270,7 +279,59 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 return draft?.error ?? "Checking engine trigger source…";
             if (draft.route.reason)
                 return draft.route.reason;
+            if (draft.template.candle && draft.route.stockEligibility?.tradable === false)
+                return "The selected venue does not permit trading this stock.";
+            if (draft.template.candle && short() && stockBroker() === "alpaca" && draft.route.stockEligibility?.shortable === false)
+                return "Alpaca does not classify this stock as shortable.";
             return "";
+        };
+        const paintStatus = (current: Draft, error: string, extra = "") => {
+            const status = rootRef.current?.querySelector<HTMLElement>("[data-risk-status]");
+            if (!status) return;
+            const route = current.route, age = route?.lastEligibleTsMs ? Date.now() - route.lastEligibleTsMs : Infinity;
+            const isShort = short();
+            const willTrigger = route?.hasTrustedEligiblePrint && age >= 0 && age <= 2000 && current.buy !== undefined && route.lastEligiblePrice !== undefined && (isShort ? route.lastEligiblePrice <= current.buy : route.lastEligiblePrice >= current.buy);
+            const text = current.unknown ? "Submit outcome unknown. Verify Orders; this setup cannot be resent." : current.busy ? "Submitting linked pair…" :
+                [error, current.error !== error ? current.error : "", willTrigger ? `${isShort ? "SHORT" : "BUY"} WILL TRIGGER NOW` : "", extra].filter(Boolean).join(" · ");
+            if (status.textContent !== text) status.textContent = text;
+            status.style.display = text ? "block" : "none";
+            status.style.color = current.busy ? latest.current.chrome.text : latest.current.chrome.down;
+        };
+        const candleAt = (e: PointerEvent | null) => {
+            if (!(e?.target instanceof Element) || !host.contains(e.target) ||
+                e.target.closest("[data-drawing-ui],[data-order-markers],input,button,select,textarea")) return null;
+            const rect = host.getBoundingClientRect(), facade = latest.current.facadeRef.current;
+            const x = e.clientX - rect.left, y = e.clientY - rect.top;
+            if (!facade || x < 0 || y < 0 || x >= rect.width - facade.priceScaleWidth() || y >= (facade.paneHeights()[0] ?? 0)) return null;
+            return facade.candleAt?.(x) ?? null;
+        };
+        const paintCandle = (current: Draft, preset: NonNullable<RiskEntryTemplate["candle"]>) => {
+            const direction = short() ? "Short" : "Long";
+            let estimate: ReturnType<typeof size> | undefined;
+            if (!current.complete) {
+                const candle = candleAt(hover);
+                const prices = candle && candleRiskPrices(candle, preset);
+                if (candle && prices) {
+                    current.buy = prices.buy;
+                    current.sell = prices.sell;
+                    estimate = size(false);
+                    candlePreview = { time: candle.time, loss: estimate?.risk ?? 0 };
+                } else {
+                    delete current.buy;
+                    delete current.sell;
+                    candlePreview = undefined;
+                }
+                current.maxQty = estimate?.qty ?? 0;
+            }
+            if (current.buy === undefined || current.sell === undefined) {
+                message(`${direction} · Hover over a candle · Esc cancel`);
+            } else {
+                const qty = current.maxQty;
+                const risk = candlePreview?.loss ?? 0;
+                const amount = qty > 0 ? risk.toLocaleString("en-US", {style: "currency", currency: "USD"}) : "—";
+                message(`${direction} · ${formatExecutionQuantity(qty)} shares · Est. loss ${amount} · Entry ${pxText(current.buy)} · Stop ${pxText(current.sell)}`);
+            }
+            paintStatus(current, invalid(estimate));
         };
         const paint = () => {
             if (!draft || !rootRef.current)
@@ -282,6 +343,10 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 // Volume shares the main pane; indicator panes and the time axis sit below it.
                 bar.style.top = `${Math.max(0, (facade?.paneHeights()[0] ?? host.clientHeight) - 6)}px`;
                 bar.style.right = `${(facade?.priceScaleWidth() ?? 60) + 8}px`;
+            }
+            if (draft.template.candle) {
+                paintCandle(draft, draft.template.candle);
+                return;
             }
             const s = size(), error = invalid();
             const isLivePerpetual = livePerpetual();
@@ -428,17 +493,8 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                     host.title = endpoint === "buy" ? `${leg(endpoint)} entry · Last trade ${candidate} · Limit uses ${short() ? "bid minus" : "ask plus"} cushion` :
                         `${leg(endpoint)} protective stop · Fair price ${candidate}`;
             }
-            const status = rootRef.current.querySelector<HTMLElement>("[data-risk-status]");
-            if (status) {
-                const route = draft.route, age = route?.lastEligibleTsMs ? Date.now() - route.lastEligibleTsMs : Infinity;
-                const willTrigger = route?.hasTrustedEligiblePrint && age >= 0 && age <= 2000 && draft.buy !== undefined && route.lastEligiblePrice !== undefined && (isShort ? route.lastEligiblePrice <= draft.buy : route.lastEligiblePrice >= draft.buy);
-                status.textContent = draft.unknown ? "Submit outcome unknown. Verify Orders; this setup cannot be resent." : draft.busy ? "Submitting linked pair…" :
-                    [error, draft.error !== error ? draft.error : "", willTrigger ? `${isShort ? "SHORT" : "BUY"} WILL TRIGGER NOW` : "",
-                        bingx() ? `${venue} ${isLivePerpetual ? "LIVE" : "VST"} · eTape-held whole-position stop` :
-                            isLivePerpetual ? `${venue} LIVE · eTape-held fair-price stop` : ""].filter(Boolean).join(" · ");
-                status.style.display = status.textContent ? "block" : "none";
-                status.style.color = draft.busy ? latest.current.chrome.text : latest.current.chrome.down;
-            }
+            paintStatus(draft, error, bingx() ? `${venue} ${isLivePerpetual ? "LIVE" : "VST"} · eTape-held whole-position stop` :
+                isLivePerpetual ? `${venue} LIVE · eTape-held fair-price stop` : "");
             pillLayer.current?.sync();
             pillLayer.current?.drag(pointer?.editing ? rootRef.current.querySelector<HTMLElement>(`[data-risk-chip='${pointer.endpoint}']`) : null);
         };
@@ -550,18 +606,49 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 }
             }
         };
+        let previewing: Draft | undefined;
+        const refreshRoutePreview = async (current: Draft) => {
+            if (previewing === current || current.busy || current.template.perpetual) return;
+            previewing = current;
+            const p = latest.current;
+            try {
+                const route = await p.sendQuery("QueryStopLimitRoute", { tif: "DAY", session: "EXTENDED", symbol: p.symbol, venue,
+                    riskEntry: true, ...(current.template.candle ? { riskShort: short() } : {}), sharedStopSession: protection().stop?.session }) as StopLimitRoutePreview;
+                if (draft !== current || current.busy || (current.template.candle && current.complete)) return;
+                current.route = route;
+                delete current.error;
+            } catch {
+                if (draft !== current || current.busy || (current.template.candle && current.complete)) return;
+                delete current.route;
+                current.error = "Engine preview unavailable.";
+            } finally {
+                if (previewing === current) previewing = undefined;
+            }
+            paint();
+        };
         const initiate = (event: Event) => {
             const p = latest.current, detail = (event as CustomEvent<{
                 template: RiskEntryTemplate;
                 handled: boolean;
             }>).detail;
-            if (!p.active || !p.configLoaded || p.group === null || !venue || !p.symbol || !document.hasFocus() || modalTracker.isOpen() || editable() || p.activeTool !== "select" || p.chooserOpenRef.current)
+            if (detail.handled || !p.active || !p.configLoaded || !p.symbol || !document.hasFocus() || modalTracker.isOpen() || editable() || p.activeTool !== "select" || p.chooserOpenRef.current)
                 return;
+            if (p.group === null || !venue) {
+                if (detail.template.candle) {
+                    detail.handled = true;
+                    push({ level: "warn", text: "Choose a Link Group and stock Execution Venue for this chart." });
+                }
+                return;
+            }
             detail.handled = true;
             if (draft?.busy || draft?.unknown)
                 return;
             let template = detail.template;
             const isPerpetual = p.symbol.startsWith("PERP.");
+            if (template.candle && !normalizeSymbol(p.symbol).startsWith("US.")) {
+                push({ level: "warn", text: "Candle presets require a U.S. stock chart." });
+                return;
+            }
             if (!template.auto && isPerpetual !== !!template.perpetual) {
                 push({ level: "warn", text: "Choose a Chart Risk Entry preset for the chart's instrument type." });
                 return;
@@ -575,23 +662,26 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                     ? { ...template, perpetual: { side: "BUY", ...template.auto }, protection: undefined }
                     : { ...template, perpetual: undefined };
             }
+            if (template.candle) {
+                if (p.chartType === "line" || p.chartType === "area") {
+                    push({ level: "warn", text: "Switch to Candlestick or OHLC Bar to select a candle." });
+                    return;
+                }
+                if (template.candle.side === "SHORT" && !["sim", "alpaca"].includes(stockBroker() ?? "")) {
+                    push({ level: "warn", text: "Select Simulator or Alpaca for a stock short." });
+                    return;
+                }
+            }
             clear();
             hover = lastPoint;
             draft = { template, sharedEntryId: protection().owner?.id ?? "", complete: false, busy: false, unknown: false, maxQty: 0 };
             host.dataset.riskEntryActive = "true";
             p.facadeRef.current?.setPanZoomEnabled?.(false);
+            if (template.candle) rootRef.current?.querySelectorAll<HTMLElement | SVGElement>(
+                "[data-order-line],[data-risk-preview-price],[data-risk-arrow],[data-risk-readout],[data-risk-chip]",
+            ).forEach(el => { el.style.display = "none"; });
             paint();
-            const current = draft;
-            if (current.template.perpetual) return;
-            void p.sendQuery("QueryStopLimitRoute", { tif: "DAY", session: "EXTENDED", symbol: p.symbol, venue, riskEntry: true, sharedStopSession: protection().stop?.session }).then(raw => {
-                if (draft !== current)
-                    return;
-                current.route = raw as StopLimitRoutePreview;
-                paint();
-            }).catch(() => { if (draft === current) {
-                current.error = "Engine preview unavailable.";
-                paint();
-            } });
+            void refreshRoutePreview(draft);
         };
         const priceAt = (e: PointerEvent) => {
             if (draft?.template.auto && draft.template.perpetual && !contract()) return null;
@@ -625,6 +715,14 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 return;
             if (modalTracker.isOpen() || !document.hasFocus()) {
                 clear();
+                return;
+            }
+            if (draft.template.candle) {
+                const candle = candleAt(e);
+                if (!draft.complete && candle && candle.time === candlePreview?.time) {
+                    consume(e);
+                    candlePress = { id: e.pointerId, time: candle.time, x: e.clientX, y: e.clientY };
+                }
                 return;
             }
             const endpointAtChip = (chip?.dataset.riskPrice ?? chip?.dataset.riskChoice) as "buy" | "sell" | undefined;
@@ -677,13 +775,21 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             lastPoint = e;
             if (!draft || draft.busy || draft.unknown)
                 return;
-            if (pointer && e.pointerId !== pointer.id)
-                return;
-            // A second mouse button pressed during a drag dispatches pointermove.
-            if (pointer && e.button === 2 && (e.buttons & 2)) {
+            // A second mouse button pressed during a press or drag dispatches pointermove.
+            const pressedPointer = pointer ?? candlePress;
+            if (pressedPointer && e.pointerId === pressedPointer.id && e.button === 2 && (e.buttons & 2)) {
                 cancelOnRightPress(e);
                 return;
             }
+            if (draft.template.candle) {
+                if (candlePress && candlePress.id === e.pointerId && Math.hypot(e.clientX - candlePress.x, e.clientY - candlePress.y) >= 3)
+                    candlePress = undefined;
+                hover = e;
+                schedule();
+                return;
+            }
+            if (pointer && e.pointerId !== pointer.id)
+                return;
             hover = e;
             if (!pointer && (e.target as Element)?.closest?.("[data-drawing-ui],button,input,select,textarea")) { hover = null; cursor(null); schedule(); return; }
             const facade = latest.current.facadeRef.current;
@@ -718,6 +824,18 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             schedule();
         };
         const up = (e: PointerEvent) => {
+            if (draft?.template.candle) {
+                const press = candlePress;
+                if (!press || press.id !== e.pointerId) return;
+                candlePress = undefined;
+                consume(e);
+                if (e.button === 0 && !draft.complete && press.time === candlePreview?.time && candleAt(e)?.time === press.time &&
+                    Math.hypot(e.clientX - press.x, e.clientY - press.y) < 3 && draft.maxQty > 0 && !invalid()) {
+                    draft.complete = true;
+                    void submit();
+                }
+                return;
+            }
             if (!draft || !pointer || pointer.id !== e.pointerId)
                 return;
             consume(e);
@@ -768,13 +886,13 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 consume(e);
                 clear();
             }
-            else if (e.key === "Enter" && !e.repeat) {
+            else if (e.key === "Enter" && !e.repeat && !draft.template.candle) {
                 consume(e);
                 void submit();
             }
         };
         const click = (e: MouseEvent) => { if ((e.target as Element)?.closest?.("[data-risk-cancel]")) clear(); };
-        const leave = () => { hover = null; cursor(null); schedule(); };
+        const leave = () => { hover = null; candlePress = undefined; cursor(null); schedule(); };
         window.addEventListener(CHART_RISK_ENTRY_EVENT, initiate);
         host.addEventListener("pointerdown", down, true);
         host.addEventListener("contextmenu", contextMenu, true);
@@ -800,8 +918,11 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             schedule();
         });
         const unsubscribeTrails = latest.current.stores.exec.subscribeTrails(schedule);
-        const timer = setInterval(() => { if (draft)
-            paint(); }, 1000);
+        const timer = setInterval(() => {
+            if (!draft) return;
+            paint();
+            if (draft.template.candle && !draft.complete && candlePreview) void refreshRoutePreview(draft);
+        }, 1000);
         queueMicrotask(() => { void warmOpening(); });
         const openingTimer = setInterval(() => { void warmOpening(); }, 3000);
         return () => {
@@ -826,7 +947,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             window.removeEventListener("pointercancel", clear);
             rootRef.current?.removeEventListener("click", click);
         };
-    }, [props.active, props.group, props.symbol, props.contextKey, props.activeTool, props.config.templates, props.configLoaded, props.layoutRef, venue, hasRisk, push]);
+    }, [props.active, props.group, props.symbol, props.contextKey, props.chartType, props.activeTool, props.config.templates, props.configLoaded, props.layoutRef, venue, hasRisk, push]);
     return <div ref={rootRef} data-testid="chart-risk-entry" style={{ display: "none", position: "absolute", inset: 0, zIndex: 10, pointerEvents: "none" }}>
     <div data-order-line data-risk-buy style={{ position: "absolute", left: 0, borderTop: `2px dashed ${props.chrome.up}` }}/>
     <div data-order-line data-risk-sell style={{ position: "absolute", left: 0, borderTop: `2px dashed ${props.chrome.down}` }}/>

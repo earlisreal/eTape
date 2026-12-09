@@ -129,6 +129,13 @@ function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement): {
     priceToCoordinate: (price) => main?.priceToCoordinate(price) ?? null,
     logicalToCoordinate: (logical) => chart.timeScale().logicalToCoordinate(logical as Logical),
     coordinateToLogical: (x) => chart.timeScale().coordinateToLogical(x as Coordinate),
+    candleAt: (x) => {
+      const index = chart.timeScale().coordinateToLogical(x as Coordinate);
+      const point = index == null ? null : main?.dataByIndex(Math.round(index));
+      return point && typeof point.time === "number" && "high" in point && "low" in point
+        ? { time: point.time, high: point.high as number, low: point.low as number }
+        : null;
+    },
     coordinateToPrice: (y) => main?.coordinateToPrice(y as Coordinate) ?? null,
     setPanZoomEnabled: (on) => chart.applyOptions({ handleScroll: on, handleScale: on }),
     scrollToRealTime: () => chart.timeScale().scrollToPosition(RIGHT_OFFSET_BARS, false),
@@ -1386,7 +1393,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
           <ChartConditionalOrderEntry chrome={chrome} hostRef={hostRef} facadeRef={facadeRef} stores={stores} linkGroups={linkGroups} group={group}
             symbol={chartSymbol} config={orderConfig.config} configLoaded={orderConfig.loaded} activeTool={alertArmed?"measure":activeTool} chooserOpenRef={orderChooserOpenRef}
             sendCommand={commands.sendCommand} sendQuery={commands.sendQuery} />
-          <ChartRiskEntry chrome={chrome} panelId={config.id} active={!!active} contextKey={timeframe} hostRef={hostRef} facadeRef={facadeRef} stores={stores} linkGroups={linkGroups} group={group}
+          <ChartRiskEntry chrome={chrome} panelId={config.id} active={!!active} contextKey={timeframe} chartType={chartType} hostRef={hostRef} facadeRef={facadeRef} stores={stores} linkGroups={linkGroups} group={group}
             symbol={chartSymbol} config={orderConfig.config} configLoaded={orderConfig.loaded} activeTool={alertArmed?"measure":activeTool} chooserOpenRef={orderChooserOpenRef} layoutRef={riskEntryLayoutRef}
             sendCommand={commands.sendCommand} sendQuery={commands.sendQuery} />
           <ChartPriceAlerts key={`${chartSymbol}:${timeframe}`} store={stores.priceAlerts} commands={commands} symbol={chartSymbol} group={group} hostRef={hostRef} facadeRef={facadeRef} layoutRef={alertLayoutRef}

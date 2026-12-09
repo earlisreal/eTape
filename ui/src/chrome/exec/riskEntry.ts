@@ -1,8 +1,31 @@
-import type { RiskEntryTemplate } from "./actionTemplate";
+import { candleOffsetTicks, type CandleRiskEntry, type RiskEntryTemplate } from "./actionTemplate";
 import { resolveLimitCushionPrice } from "./priceSource";
 import type { Order } from "../../wire/contract";
 import { floorFractionalShares } from "./sizing";
 import { isWorking } from "../../wire/orderStatus";
+
+function priceBeyondWick(price: number, ticks: number, above: boolean): number {
+    const scale = price < 1 ? 10000 : 100;
+    const rounded = Math.round(price * scale);
+    const boundary = rounded / scale;
+    const difference = boundary - price;
+    const onTick = Math.abs(difference) <= price * Number.EPSILON * 4;
+    // Number valid prices on one grid: index 10,000 is $1.00, then one index per cent.
+    const index = scale === 10000 ? rounded : 10000 + (rounded - 100);
+    const steps = ticks - Number(!onTick && (above ? difference > 0 : difference < 0));
+    const next = index + (above ? steps : -steps);
+    if (!Number.isSafeInteger(next)) return NaN;
+    return next <= 10000 ? next / 10000 : (100 + (next - 10000)) / 100;
+}
+
+export function candleRiskPrices(candle: {high: number; low: number}, preset: CandleRiskEntry) {
+    const {high, low} = candle;
+    if (!Number.isFinite(high) || !Number.isFinite(low) || low <= 0 || high < low) return null;
+    const long = preset.side === "BUY";
+    const buy = priceBeyondWick(long ? high : low, candleOffsetTicks(preset.entryTicks), long);
+    const sell = priceBeyondWick(long ? low : high, candleOffsetTicks(preset.protectionTicks), !long);
+    return buy > 0 && sell > 0 ? { buy, sell } : null;
+}
 
 export function riskEntryProtection(orders: readonly Order[], qty: number, venue: string, symbol: string): { owner?: Order; stop?: Order; error?: string } {
     const working = orders.filter(o => o.venue === venue && o.symbol === symbol && isWorking(o.status));

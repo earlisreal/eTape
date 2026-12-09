@@ -37,6 +37,19 @@ describe("normalizeOrderConfig", () => {
 	   expect(normalizeOrderConfig(raw).templates[0]).toMatchObject(raw.templates[0]);
 	   expect(normalizeOrderConfig({...raw,chartRiskAutoSend:true}).chartRiskAutoSend).toBe(true);
 	 });
+  it("preserves independent candle directions and offsets when reloading order settings", () => {
+    const base = {kind:"risk", id:"risk", label:"Risk", mode:"Dollar", value:100,
+      buyCushion:{value:0, unit:"$"}, sellCushion:{value:0, unit:"$"}} as const;
+    const saved = normalizeOrderConfig({activeVenue: "sim", templates: [
+      base,
+      {...base, id:"long", hotkey:"Ctrl+L", candle:{side:"BUY", entryTicks:2}},
+      {...base, id:"short", hotkey:"Ctrl+J", candle:{side:"SHORT", entryTicks:0, protectionTicks:3}},
+    ]});
+    expect(saved.templates[0]).toMatchObject({candle: undefined});
+    expect(saved.templates[1]).toMatchObject({hotkey:"Ctrl+L", candle:{side:"BUY", entryTicks:2, protectionTicks:1}});
+    expect(saved.templates[2]).toMatchObject({hotkey:"Ctrl+J", candle:{side:"SHORT", entryTicks:1, protectionTicks:3}});
+    expect(normalizeOrderConfig(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+  });
   it("migrates fraction all/half to pct 100/50 and defaults offset unit", () => {
     const raw: OrderConfig = {
       activeVenue: "",

@@ -14,7 +14,7 @@ import type { PerpetualOpeningPreview } from "../../../gen/wsmsg";
 const template: RiskEntryTemplate = { kind: "risk", id: "r", label: "Risk", mode: "Dollar", value: 100, buyCushion: { value: 0, unit: "$" }, sellCushion: { value: 0, unit: "$" } };
 const mexcSymbol = "PERP.MEXC.BTC_USDT";
 const autoPreset: RiskEntryTemplate = { ...template, auto: { leverage: 5 }, value: 1 };
-function mount(auto = false, preset = template, chartSymbol = preset.perpetual ? mexcSymbol : "AAPL", live = false) {
+function mount(auto = false, preset = template, chartSymbol = preset.perpetual ? mexcSymbol : "AAPL", live = false, group: "green" | null = "green") {
     const stores = makeStores();
     const venue = live ? (chartSymbol === mexcSymbol ? "mexc-live" : "alpaca-live") : "sim";
     const broker = chartSymbol === mexcSymbol ? live ? "mexc" : "mexc-sim" : live ? "alpaca" : "sim";
@@ -34,7 +34,7 @@ function mount(auto = false, preset = template, chartSymbol = preset.perpetual ?
         return { route: "ENGINE_HELD", effectiveSession: "EXTENDED", phase: "RTH", deadlineMs: Date.now() + 100000, hasTrustedEligiblePrint: true, lastEligiblePrice: 9, lastEligibleTsMs: Date.now() };
     });
     const layoutRef = { current: () => {} };
-    const element = (symbol = chartSymbol) => <ChartRiskEntry chrome={getTvChrome("light")} panelId="chart" active group="green" symbol={symbol} contextKey="1m" hostRef={{ current: host }} facadeRef={facadeRef} stores={stores} linkGroups={linkGroups} config={{ activeVenue: venue, templates: [preset], chartRiskAutoSend: auto }} configLoaded activeTool="select" chooserOpenRef={{ current: false }} layoutRef={layoutRef} sendCommand={sendCommand} sendQuery={sendQuery}/>;
+    const element = (symbol = chartSymbol) => <ChartRiskEntry chrome={getTvChrome("light")} panelId="chart" active group={group} symbol={symbol} contextKey="1m" hostRef={{ current: host }} facadeRef={facadeRef} stores={stores} linkGroups={linkGroups} config={{ activeVenue: venue, templates: [preset], chartRiskAutoSend: auto }} configLoaded activeTool="select" chooserOpenRef={{ current: false }} layoutRef={layoutRef} sendCommand={sendCommand} sendQuery={sendQuery}/>;
     const result = render(element(), { container: host, wrapper: ({ children }) => <ThemeProvider><ToastProvider>{children}</ToastProvider></ThemeProvider> });
     sendCommand.mockClear();
     return { ...result, host, sendCommand, sendQuery, facadeRef, layoutRef, stores, changeSymbol: (symbol: string) => {
@@ -206,15 +206,15 @@ function placeRiskPair(host: HTMLElement, gesture: "drag" | "click" = "drag") {
     }
 }
 
-function protectedPosition(stores: ReturnType<typeof makeStores>, price = 9.5) {
-    const entry: Order = { venue: "sim", id: "original", symbol: "AAPL", side: "BUY", type: "STOP_LIMIT", tif: "DAY", session: "EXTENDED",
+function protectedPosition(stores: ReturnType<typeof makeStores>, price = 9.5, side: "BUY" | "SHORT" = "BUY") {
+    const entry: Order = { venue: "sim", id: "original", symbol: "AAPL", side, type: "STOP_LIMIT", tif: "DAY", session: "EXTENDED",
         qty: 100, executedQty: 100, leavesQty: 0, avgFillPrice: 10, limitPrice: 10, stopPrice: 10, status: "FILLED", rejectReason: "", replacesId: "", createdMs: 1, updatedMs: 1,
         held: { phase: "WORKING", childClientId: "original", deadlineMs: Date.now() + 100000 },
         riskEntry: { stopId: "shared", budget: 50, mode: "Dollar", buyCushion: { value: 0, unit: "$" }, sellCushion: { value: .05, unit: "$" } } };
-    const stop: Order = { venue: "sim", id: "shared", symbol: "AAPL", side: "SELL", type: "STOP_LIMIT", tif: "DAY", session: "EXTENDED",
-        qty: 100, executedQty: 0, leavesQty: 100, avgFillPrice: 0, limitPrice: price - .05, stopPrice: price, status: "SUBMITTED", rejectReason: "", replacesId: "", createdMs: 2, updatedMs: 2,
+    const stop: Order = { venue: "sim", id: "shared", symbol: "AAPL", side: side === "BUY" ? "SELL" : "COVER", type: "STOP_LIMIT", tif: "DAY", session: "EXTENDED",
+        qty: 100, executedQty: 0, leavesQty: 100, avgFillPrice: 0, limitPrice: price + (side === "BUY" ? -.05 : .05), stopPrice: price, status: "SUBMITTED", rejectReason: "", replacesId: "", createdMs: 2, updatedMs: 2,
         held: { phase: "ARMED", deadlineMs: Date.now() + 100000 }, riskEntryId: entry.id };
-    stores.exec.apply({ kind: "snapshot", topic: "exec.positions", payload: [{ venue: "sim", symbol: "AAPL", qty: 100, avgPrice: 10 }] });
+    stores.exec.apply({ kind: "snapshot", topic: "exec.positions", payload: [{ venue: "sim", symbol: "AAPL", qty: side === "BUY" ? 100 : -100, avgPrice: 10 }] });
     stores.exec.apply({ kind: "snapshot", topic: "exec.orders", payload: [entry, stop] });
     return { entry, stop };
 }
@@ -289,6 +289,97 @@ beforeEach(() => {
     vi.stubGlobal("cancelAnimationFrame", (id: number) => frames.delete(id));
     vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
 });
+it("arms the last displayed forming-candle setup with one click", async () => {
+    const preset: RiskEntryTemplate = { ...template, value: 44, candle: { side: "BUY" } };
+    const { host, facadeRef, layoutRef, sendCommand } = mount(false, preset);
+    let high = 10.19;
+    facadeRef.current.candleAt = (x: number) => x === 100 ? { time: 1, high, low: 10 } : null;
+    initiateChartRiskEntry(preset);
+    const point = { pointerId: 1, button: 0, clientX: 100, clientY: 200 };
+    fireEvent.pointerMove(host, point);
+    flushFrames();
+    await waitFor(() => expect(host.querySelector("[data-risk-detail]")?.textContent).toContain("Entry 10.20"));
+    high = 10.20;
+    layoutRef.current();
+    expect(host.querySelector("[data-risk-detail]")?.textContent).toContain("200 shares");
+    expect(host.querySelector("[data-risk-detail]")?.textContent).toContain("Entry 10.21");
+    high = 10.25;
+    fireEvent.pointerDown(host, point);
+    fireEvent.pointerUp(host, point);
+    await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry", expect.objectContaining({
+        buyStop: 10.21, sellStop: 9.99, maxQty: 200,
+    })));
+});
+it("uses independent short offsets across one dollar and arms only the reviewed candle", async () => {
+    const preset: RiskEntryTemplate = { ...template, value: 20, candle: { side: "SHORT", entryTicks: 2, protectionTicks: 2 } };
+    const { host, facadeRef, sendCommand, sendQuery } = mount(false, preset);
+    sendQuery.mockResolvedValue({ ...await sendQuery(), lastEligiblePrice: 0.9998, lastEligibleTsMs: Date.now() } as StopLimitRoutePreview);
+    facadeRef.current.candleAt = x => x === 100 ? { time: 1, high: 1.002, low: 1 } : null;
+    initiateChartRiskEntry(preset);
+    const point = { pointerId: 1, button: 0, clientX: 100, clientY: 200 };
+    fireEvent.pointerMove(host, point);
+    flushFrames();
+    await waitFor(() => expect(host.querySelector("[data-risk-status]")?.textContent).toContain("SHORT WILL TRIGGER NOW"));
+    expect(host.querySelector("[data-risk-detail]")?.textContent).toBe("Short · 990 shares · Est. loss $20.00 · Entry 0.9998 · Stop 1.02");
+    const blank = { ...point, clientX: 110 };
+    fireEvent.pointerDown(host, blank);
+    fireEvent.pointerUp(host, blank);
+    expect(sendCommand).not.toHaveBeenCalledWith("SubmitRiskEntry", expect.anything());
+    fireEvent.pointerDown(host, point);
+    fireEvent.pointerUp(host, point);
+    await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry", expect.objectContaining({
+        side: "SHORT", buyStop: 0.9998, sellStop: 1.02, maxQty: 990,
+    })));
+});
+it("cancels a candle setup when right-clicking during a left press", async () => {
+    const preset: RiskEntryTemplate = { ...template, candle: { side: "BUY" } };
+    const { host, facadeRef, sendCommand } = mount(false, preset);
+    facadeRef.current.candleAt = () => ({ time: 1, high: 10.2, low: 10 });
+    initiateChartRiskEntry(preset);
+    const point = { pointerId: 1, button: 0, clientX: 100, clientY: 200 };
+    fireEvent.pointerMove(host, point);
+    flushFrames();
+    await waitFor(() => expect(host.querySelector("[data-risk-status]")?.textContent).toBe(""));
+    fireEvent.pointerDown(host, { ...point, buttons: 1 });
+    fireEvent.pointerMove(host, { ...point, button: 2, buttons: 3 });
+    fireEvent.pointerUp(host, point);
+    expect(screen.getByTestId("chart-risk-entry").style.display).toBe("none");
+    expect(sendCommand).not.toHaveBeenCalledWith("SubmitRiskEntry", expect.anything());
+});
+it("requires a U.S. stock chart for a candle preset", () => {
+    const preset: RiskEntryTemplate = { ...template, candle: { side: "BUY" } };
+    const { sendQuery } = mount(false, preset, "HK.00700");
+    act(() => { initiateChartRiskEntry(preset); });
+    expect(screen.getByRole("alert").textContent).toContain("Candle presets require a U.S. stock chart");
+    expect(sendQuery).not.toHaveBeenCalled();
+});
+it("asks for a Link Group on a pinned candle chart", () => {
+    const preset: RiskEntryTemplate = { ...template, candle: { side: "BUY" } };
+    const { sendQuery } = mount(false, preset, "AAPL", false, null);
+    act(() => { initiateChartRiskEntry(preset); });
+    expect(screen.getByRole("alert").textContent).toContain("Choose a Link Group and stock Execution Venue");
+    expect(sendQuery).not.toHaveBeenCalled();
+});
+it.each([["BUY", 9.5, 10.01, 9.99], ["SHORT", 10.5, 9.99, 10.01]] as const)(
+    "adds to a protected %s from a flat candle using the shared stop's cushion", async (side, previousStop, entry, stop) => {
+        const preset: RiskEntryTemplate = { ...template, candle: { side }, sellCushion: { value: 1, unit: "$" } };
+        const { host, stores, facadeRef, sendCommand } = mount(false, preset);
+        protectedPosition(stores, previousStop, side);
+        facadeRef.current.candleAt = () => ({ time: 1, high: 10, low: 10 });
+        initiateChartRiskEntry(preset);
+        const point = { pointerId: 1, button: 0, clientX: 100, clientY: 200 };
+        fireEvent.pointerMove(host, point);
+        flushFrames();
+        await waitFor(() => expect(host.querySelector("[data-risk-detail]")?.textContent).toContain(`Entry ${entry.toFixed(2)} · Stop ${stop.toFixed(2)}`));
+        await waitFor(() => expect(host.querySelector("[data-risk-status]")?.textContent).not.toContain("Checking engine trigger source"));
+        fireEvent.pointerDown(host, point);
+        fireEvent.pointerUp(host, point);
+        await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry", expect.objectContaining({
+            sharedEntryId: "original", buyStop: entry, sellStop: stop, maxQty: 1428,
+            sellCushion: { value: .05, unit: "$" }, ...(side === "SHORT" ? { side } : {}),
+        })));
+    },
+);
 it.each(["manual", "drag", "click"] as const)("toasts a closed-session failure once per %s attempt and keeps prices", async mode => {
     const { host, sendCommand, sendQuery, layoutRef } = mount(mode !== "manual");
     const reason = "risk entry is unavailable outside PRE/RTH/POST";

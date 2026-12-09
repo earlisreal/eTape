@@ -615,6 +615,51 @@ try {
   await productionPage.getByTestId("chart-risk-entry").waitFor({ state: "hidden" });
   assert.equal((await productionPage.evaluate(() => window.chartPanelProbe.lastRiskSubmitted)).sharedEntryId, "risk-original", "An add must bind to the reviewed shared protection");
 
+  async function findFixtureCandle(page, levels) {
+    const host = await page.getByTestId("chart-host").boundingBox();
+    const detail = page.locator("[data-risk-detail]");
+    await page.getByTestId("chart-risk-entry").waitFor({ state: "visible" });
+    const y = host.y + host.height * .35;
+    const previews = new Set();
+    for (let x = host.x + host.width - 65; x > host.x + 300; x -= 4) {
+      await page.mouse.move(x, y);
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      const preview = await detail.textContent();
+      if (preview.includes(levels)) return { x, y };
+      previews.add(preview);
+    }
+    assert.fail(`Expected to find ${levels} while hovering. Saw: ${[...previews].slice(0, 5).join(" / ")}`);
+  }
+  const candlePage = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+  await candlePage.goto(`http://127.0.0.1:${port}/?candle-risk`);
+  await candlePage.waitForFunction(() => window.chartPanelProbe?.isReady());
+  await candlePage.keyboard.press("Alt+Shift+u");
+  const candlePoint = await findFixtureCandle(candlePage, "Entry 4.62 · Stop 4.40");
+  await candlePage.evaluate(() => window.chartPanelProbe.extendCandle(4.71));
+  await candlePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 4.72 · Stop 4.40"));
+  await candlePage.mouse.click(candlePoint.x, candlePoint.y);
+  await candlePage.waitForFunction(() => window.chartPanelProbe.lastRiskSubmitted?.buyStop === 4.72);
+  assert.equal(await candlePage.evaluate(() => window.chartPanelProbe.lastRiskSubmitted.sellStop), 4.40);
+  await candlePage.keyboard.press("Alt+Shift+y");
+  await candlePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 4.40 · Stop 4.74"));
+  await candlePage.waitForFunction(() => document.querySelector("[data-risk-status]").textContent.includes("SHORT WILL TRIGGER NOW"));
+  await candlePage.mouse.click(candlePoint.x, candlePoint.y);
+  await candlePage.waitForFunction(() => window.chartPanelProbe.lastRiskSubmitted?.side === "SHORT");
+  assert.equal(await candlePage.evaluate(() => window.chartPanelProbe.lastRiskSubmitted.sellStop), 4.74);
+  assert.deepEqual(await candlePage.evaluate(() => window.chartPanelProbe.errors), []);
+  await candlePage.close();
+
+  const dailyPage = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+  await dailyPage.goto(`http://127.0.0.1:${port}/?candle-risk-daily`);
+  await dailyPage.waitForFunction(() => window.chartPanelProbe?.isReady());
+  await dailyPage.keyboard.press("Alt+Shift+u");
+  const flatCandle = await findFixtureCandle(dailyPage, "Entry 4.53 · Stop 4.51");
+  await dailyPage.mouse.click(flatCandle.x, flatCandle.y);
+  await dailyPage.waitForFunction(() => window.chartPanelProbe.lastRiskSubmitted?.buyStop === 4.53);
+  assert.equal(await dailyPage.evaluate(() => window.chartPanelProbe.lastRiskSubmitted.sellStop), 4.51);
+  assert.deepEqual(await dailyPage.evaluate(() => window.chartPanelProbe.errors), []);
+  await dailyPage.close();
+
   for (const scenario of ["auto-leverage", "auto-leverage-short", "mexc-live", "mexc-live-short"]) {
     const isLive = scenario.startsWith("mexc-live"), isShort = scenario.endsWith("-short");
     const perpetualPage = await browser.newPage({ viewport: { width: 1000, height: 800 } });

@@ -220,15 +220,29 @@ trigger. BingX Auto uses the configured isolated leverage and can use the
 exchange ceiling as its cap. The chart warms signed opening terms before the
 gesture. With **Auto-send Chart Risk Entry** enabled, completing the drawing
 arms the entry immediately when its opening data is ready.
+
+For one-click U.S. stock setups, choose **Stock candle long** or **Stock candle
+short** in the preset's **Instrument and direction** selector. Bind each preset
+to its own hotkey and set the risk budget, Limit Cushions, Protection Mode, and
+the entry and protective wick offsets. Each offset defaults to one price
+increment outside its candle edge.
+
+In a linked Candlestick or OHLC Bar chart, press the preset's hotkey and hover
+over a candle. The bottom of the chart shows direction, shares, estimated
+loss, entry, and stop. The readout follows a forming candle as its range changes.
+Click the candle to arm the displayed setup. An already-crossed trigger can
+activate immediately through the preset's execution rules. Press Escape to
+discard the selection. [Bar-based Chart Risk Entry specification](../docs/specs/2026-12-09-bar-based-chart-risk-entry.md)
+
 Stock Chart Risk Entry offers **% of stop distance** independently for entry
 and protection. For example, 5% of the distance between a $100 entry and a
-$99 stop gives a $0.05 cushion. The chart shows the rounded limits, estimated
-risk at those limits, and loss if filled at the drawn prices. Editing an armed
+$99 stop gives a $0.05 cushion. The drawn setup shows the rounded limits,
+estimated risk at those limits, and loss if filled at the drawn prices. Editing an armed
 trigger recalculates the setup before dispatch. A dispatched entry leaves
 protection with the last reviewed dollar cushion.
 
-The selected Protection Mode applies to stocks. Only brief setup instructions and actionable
-warnings float over the bottom Volume area. The two axis chips expose planned
+The selected Protection Mode applies to stocks. For a drawn setup, instructions
+and warnings appear over the bottom Volume area. The two axis chips expose planned
 shares, execution limits, custody, expiry and Enter/Escape shortcuts on hover.
 On MEXC or BingX, drag either pending line or use Up/Down on its price pill to resize the
 entry. BUY pairs with a lower SELL stop and SHORT pairs with a higher COVER stop.

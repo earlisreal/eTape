@@ -9,6 +9,7 @@ import { OrderConfigProvider, useOrderConfig } from "../../src/chrome/exec/useOr
 import { ThemeProvider, useTheme } from "../../src/chrome/ThemeProvider";
 import { ChartPreferencesProvider } from "../../src/chrome/ChartPreferencesProvider";
 import { initiateChartRiskEntry } from "../../src/chrome/exec/actionTemplate";
+import { useHotkeys } from "../../src/chrome/exec/useHotkeys";
 import { getTvChrome } from "../../src/render/chart/tvTheme";
 import { ToastProvider } from "../../src/chrome/Toast";
 import { PanelFrame } from "../../src/chrome/PanelFrame";
@@ -50,9 +51,16 @@ if (autoLeverage) stores.quote.apply({ kind: "snapshot", topic: "md.quote", payl
 } });
 const riskTemplate = { kind: "risk", id: "risk", label: "Chart Risk Entry", mode: "Dollar", value: 100, auto: { leverageCap: 10 },
   buyCushion: { value: 0, unit: "$" }, sellCushion: { value: 0, unit: "$" } };
+const dailyCandleRisk = location.search === "?candle-risk-daily";
+const candleRisk = dailyCandleRisk || location.search === "?candle-risk";
+const stockRisk = { ...riskTemplate, auto: undefined };
+const candlePresets = candleRisk ? [
+  { ...stockRisk, id: "candle-long", hotkey: "Alt+Shift+U", candle: { side: "BUY" } },
+  { ...stockRisk, id: "candle-short", hotkey: "Alt+Shift+Y", candle: { side: "SHORT", protectionTicks: 3 } },
+] : [];
 const config = { activeVenue: executionVenue, templates: [{ kind: "place", id: "stop", label: "Stop", side: "BUY", type: "STOP_LIMIT",
   tif: "DAY", session: "EXTENDED", priceSource: "Last", priceOffset: 0, limitCushion: 0.05, limitCushionUnit: "$",
-  chartBinding: "Shift", sizing: { mode: "Shares", shares: 1 } }, riskTemplate] };
+  chartBinding: "Shift", sizing: { mode: "Shares", shares: 1 } }, riskTemplate, ...candlePresets] };
 let serial = 0;
 let nextCancelBehavior = "accepted";
 let pendingCancelResolve = null;
@@ -121,7 +129,8 @@ const sendCommand = async (name, args) => {
   throw new Error(`Unsupported simulated command: ${name}`);
 };
 const axisFlicker = location.search === "?axis-flicker";
-const chartTimeframe = axisFlicker ? "5m" : "1m";
+const chartTimeframe = axisFlicker ? "5m" : dailyCandleRisk ? "1d" : "1m";
+const barStepMs = axisFlicker ? 300_000 : dailyCandleRisk ? 86_400_000 : 60_000;
 // The edge low straddles zero after autoscale margins, making a minus sign resize the axis.
 const chartBars = axisFlicker ? Array.from({ length: 90 }, (_, i) => {
   const c = i < 45 ? 0.2021 + i * 0.0003 : i < 67 ? 0.22 + (i - 45) * 0.024 : 0.72 - (i - 67) * 0.01;
@@ -129,10 +138,13 @@ const chartBars = axisFlicker ? Array.from({ length: 90 }, (_, i) => {
     bucketStart: new Date(Date.parse("2026-10-23T03:15:00Z") + i * 300_000).toISOString(),
     o: c, h: i === 67 ? 0.7459 : c + 0.001, l: i <= 11 ? 0.2 : c - 0.001, c, v: 100 + i, inProgress: i === 89 };
 }) : Array.from({ length: 80 }, (_, i) => {
-  const bucketStart = new Date(Date.parse("2026-10-01T13:30:00.000Z") + i * 60_000).toISOString();
+  const start = Date.parse(dailyCandleRisk ? "2026-08-01T00:00:00.000Z" : "2026-10-01T13:30:00.000Z");
+  const bucketStart = new Date(start + i * barStepMs).toISOString();
   const close = 5.3 - i * 0.01;
-  return { symbol: chartSymbol, timeframe: "1m", bucketStart, o: close + 0.03, h: close + 0.1,
-    l: close - 0.1, c: close, v: 100 + i, inProgress: false };
+  const flat = dailyCandleRisk && i === 78;
+  return { symbol: chartSymbol, timeframe: chartTimeframe, bucketStart, o: flat ? close : close + 0.03,
+    h: flat ? close : close + 0.1, l: flat ? close : close - 0.1, c: close, v: 100 + i,
+    inProgress: candleRisk && !dailyCandleRisk && i === 79 };
 });
 const sendQuery = async (name, args) => {
   if (name === "QueryPerpetualOpening" && bingxVenue) {
@@ -148,7 +160,7 @@ const sendQuery = async (name, args) => {
     long: { leverage: 5, maxContracts: 100000 }, short: { leverage: 4, maxContracts: 100000 },
   };
   if (name === "QueryChartWindow") return { ...(args ?? {}), symbol: chartSymbol, timeframe: chartTimeframe,
-    fromMs: Date.parse(chartBars[0].bucketStart), toMs: Date.parse(chartBars.at(-1).bucketStart) + (axisFlicker ? 300_000 : 60_000),
+    fromMs: Date.parse(chartBars[0].bucketStart), toMs: Date.parse(chartBars.at(-1).bucketStart) + barStepMs,
     bars: chartBars, indicators: [], historyRevision: 1 };
   if (name === "QueryFills") return [];
   return { route: "ENGINE_HELD", effectiveSession: "EXTENDED", deadlineMs: Date.now() + 3600000,
@@ -238,6 +250,7 @@ function App() {
 function ConfigReadyProbe() {
   const { loaded } = useOrderConfig();
   const { setMode } = useTheme();
+  useHotkeys({ stores, commands: { sendCommand }, target: null });
   useEffect(() => {
     window.chartPanelProbe = { isReady: () => loaded && stores.bars.series(chartSymbol, chartTimeframe).length === chartBars.length
       && !!document.querySelector("[data-testid='chart-host'] .tv-lightweight-charts"),
@@ -245,6 +258,9 @@ function ConfigReadyProbe() {
         const bar = chartBars.at(-1);
         stores.bars.apply({ kind: "delta", topic: "md.bars", key: `${chartSymbol}:${chartTimeframe}`,
           payload: { ...bar, c: bar.c + (frame % 2) * 0.0001, v: bar.v + frame } });
+      }, extendCandle(high) {
+        stores.bars.apply({ kind: "delta", topic: "md.bars", key: `${chartSymbol}:${chartTimeframe}`,
+          payload: { ...chartBars.at(-1), h: high } });
       }, startRisk() {
         stores.exec.apply({ kind: "snapshot", topic: "exec.account", payload: { ...stores.exec.accounts()[0], tsMs: Date.now() } });
         return initiateChartRiskEntry(riskTemplate);
@@ -304,4 +320,4 @@ function ProductionChartPanel() {
   </div>;
 }
 
-createRoot(document.getElementById("root")).render(axisFlicker || autoLeverage || location.search === "?production" ? <ProductionChartPanel /> : <App />);
+createRoot(document.getElementById("root")).render(axisFlicker || autoLeverage || candleRisk || location.search === "?production" ? <ProductionChartPanel /> : <App />);
