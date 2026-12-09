@@ -255,8 +255,11 @@ _Avoid_: Previous extended-session close
 ## Order Entry
 
 **Chart Risk Entry**:
-An entry sized to a loss budget from two chart-selected prices, with a linked protective stop. Stocks support long entries with the selected Protection Mode. Simulator and Alpaca Paper and Live also support short entries. Alpaca short entries require easy-to-borrow stocks. MEXC and BingX perpetuals support long and short entries with a fixed mark-price stop. On BingX Virtual and Live, eTape holds one shared stop for the entire position identified by BingX. Same-side entries and partial exits change the size covered by that stop. An Auto preset takes the instrument from the chart and resolves the direction from the entry and stop prices within those supported sides.
+An entry sized to a loss budget using an entry trigger and a linked protective stop. Stocks support long entries with the selected Protection Mode. Simulator and Alpaca Paper and Live also support short entries. Alpaca short entries require easy-to-borrow stocks. MEXC and BingX perpetuals support long and short entries with a fixed mark-price stop. On BingX Virtual and Live, eTape holds one shared stop for the entire position identified by BingX. Same-side entries and partial exits change the size covered by that stop. An Auto preset takes the instrument from the chart and resolves the direction from the entry and stop prices within those supported sides.
 _Avoid_: Risk confirmation, bracket (when referring to this entry tool)
+
+**Reference Candle**:
+The chart candle whose high and low supply the price references for a bar-based Chart Risk Entry. It can be completed or still forming.
 
 **Auto Leverage**:
 The perpetual Chart Risk Entry preset option that sizes within a leverage ceiling and a required clearance between the stop and estimated liquidation. The MEXC simulator selects the leverage. MEXC Live and BingX use the contract's configured isolated leverage.

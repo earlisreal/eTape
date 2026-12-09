@@ -20,3 +20,7 @@ Current durable domain decisions:
 - Time & Sales Significant Prints are Go UI-hub annotations: separate RTH/Extended 2,000-print learning pools reset on the 20:00 ET cycle, emit low-rate `md.tape.status`, and carry `none`/`large`/`exceptional` on generated tick contracts. Minimum Trade Size is display-only.
 
 Create focused approved specifications here as `YYYY-MM-DD-short-feature.md`. After implementation, keep durable decisions current and remove obsolete proposal detail.
+
+## Approved designs
+
+- [Bar-based Chart Risk Entry](2026-12-09-bar-based-chart-risk-entry.md)
