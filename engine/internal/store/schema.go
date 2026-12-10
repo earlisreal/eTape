@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS scanner_history (
  float_shares REAL,
  session_volume INTEGER,
  trades_per_min INTEGER,
+ trade_rate_seconds INTEGER,
+ trade_rate_sample_ms INTEGER,
  UNIQUE(workspace_id,panel_id,cycle_start_ms,symbol)
 );
 CREATE INDEX IF NOT EXISTS scanner_history_page ON scanner_history(workspace_id,panel_id,hit_date,hit_ms DESC,id DESC);

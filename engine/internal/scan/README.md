@@ -21,11 +21,18 @@ Session Volume is published as a nullable sortable row field and remains indepen
 **TPM** (trades per minute) counts distinct timely execution reports during the
 last 60 completed seconds, sampled each second from existing US ticker
 subscriptions. Trades stamped up to 10 seconds ahead of the engine's current
-second are held until their exchange second completes. The Scanner shows a dash
-while coverage is missing or warming up and zero for a fully observed quiet
-minute. The column is sortable beside Session Volume by default.
-The sort applies to the table. Scanner Following continues with its ordinary
-sort. Scanner History freezes the latest valid reading available at admission.
+second are held until their exchange second completes. After 10 completed
+seconds of verified coverage, Scanner and Scanner History show an estimate
+scaled to one minute, rounded to the nearest whole trade and prefixed with
+`~`. The tooltip gives the observed duration. At 60 seconds the Scanner
+shows the rolling count. A dash means unavailable or warming, and zero means
+the observed window was quiet. Watchlist shows the count after 60 seconds.
+The Scanner column is sortable beside Session Volume by default. The sort
+applies to the table. Scanner Following continues with its ordinary sort.
+Scanner History saves the latest valid reading at admission. If coverage is
+insufficient, it saves the hit immediately and fills its TPM once from the
+first available reading sampled within 60 seconds after the hit. The tooltip
+shows the time of a later sample in ET.
 
 Scanner History captures new Scanner Board admissions in the engine, with
 the admission timestamp, session, Last, Float, and Session Volume. Creating,

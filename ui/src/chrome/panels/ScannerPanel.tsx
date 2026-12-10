@@ -108,7 +108,7 @@ export function ScannerPanel(
   }, [onConfigChange, sortByRate]);
   const rates = useSyncExternalStore(
     (cb) => sortByRate ? rateStore.subscribe(cb) : () => {},
-    () => sortByRate ? rateStore.getSnapshot() : EMPTY_SCANNER_RATES,
+    () => sortByRate ? rateStore.getScannerSnapshot() : EMPTY_SCANNER_RATES,
   );
   const [columnSettings, setColumnSettings] = useState<ColumnSettings>(() => readColumnSettings(config.settings));
   const sortedMode = useRef<ScannerFilters["mode"] | null>(null);
@@ -365,7 +365,7 @@ export function ScannerPanel(
                     case "relVol": return <td key={column.col} className="mono" title="Latest daily volume divided by the mean of up to 50 preceding daily bars.">{formatRelativeVolume(r.relativeVolume)}</td>;
                     case "vol": return <td key={column.col} className="mono" title="Latest reported base daily volume.">{formatCompactShares(r.volume)}</td>;
                     case "sessionVol": return <td key={column.col} className="mono" title="Provider-reported volume for the current Scanner session.">{formatCompactShares(r.sessionVolume)}</td>;
-                    case "tradeRate": return <TradeRateCell key={column.col} store={rateStore} symbol={r.symbol} />;
+                    case "tradeRate": return <TradeRateCell key={column.col} store={rateStore} symbol={r.symbol} showEstimate />;
                     case "turnover": return <td key={column.col} className="mono" title="Latest reported base daily dollar turnover.">{formatDollarTurnover(r.turnover)}</td>;
                     case "shortInterest": return <td key={column.col} className="mono" title={r.shortInterestAsOf ? `as of ${r.shortInterestAsOf}` : undefined}>{formatShortInterest(r.shortInterest)}</td>;
                   }

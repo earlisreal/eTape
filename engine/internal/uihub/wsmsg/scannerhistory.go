@@ -1,18 +1,26 @@
 package wsmsg
 
 type ScannerHistoryRow struct {
-	ID            int64    `json:"id"`
-	HitMs         int64    `json:"hitMs"`
-	Session       string   `json:"session"`
-	Symbol        string   `json:"symbol"`
-	Price         *float64 `json:"price" tstype:"number | null,required"`
-	FloatShares   *float64 `json:"floatShares" tstype:"number | null,required"`
-	SessionVolume *int64   `json:"sessionVolume" tstype:"number | null,required"`
-	TradesPerMin  *int     `json:"tradesPerMin,omitempty"`
+	ID                int64    `json:"id"`
+	HitMs             int64    `json:"hitMs"`
+	Session           string   `json:"session"`
+	Symbol            string   `json:"symbol"`
+	Price             *float64 `json:"price" tstype:"number | null,required"`
+	FloatShares       *float64 `json:"floatShares" tstype:"number | null,required"`
+	SessionVolume     *int64   `json:"sessionVolume" tstype:"number | null,required"`
+	TradesPerMin      *int     `json:"tradesPerMin,omitempty"`
+	TradeRateSeconds  int      `json:"tradeRateSeconds,omitempty"`
+	TradeRateSampleMs int64    `json:"tradeRateSampleMs,omitempty"`
 }
 
 type ScannerTradeRates struct {
-	Rates map[string]int `json:"rates"`
+	Rates     map[string]int               `json:"rates"`
+	Estimates map[string]TradeRateEstimate `json:"estimates,omitempty"`
+}
+
+type TradeRateEstimate struct {
+	Rate    int `json:"rate"`
+	Seconds int `json:"seconds"`
 }
 
 type ScannerHistoryCursor struct {

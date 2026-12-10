@@ -1342,9 +1342,16 @@ export interface ScannerHistoryRow {
   floatShares: number | null;
   sessionVolume: number | null;
   tradesPerMin?: number /* int */;
+  tradeRateSeconds?: number /* int */;
+  tradeRateSampleMs?: number /* int64 */;
 }
 export interface ScannerTradeRates {
   rates: { [key: string]: number /* int */};
+  estimates?: { [key: string]: TradeRateEstimate};
+}
+export interface TradeRateEstimate {
+  rate: number /* int */;
+  seconds: number /* int */;
 }
 export interface ScannerHistoryCursor {
   hitMs: number /* int64 */;

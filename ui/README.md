@@ -95,7 +95,7 @@ to confirm that the figures belong to the active session. Use **Columns** in
 a Watchlist header to show or hide metrics for that panel. **Reset columns**
 restores the defaults. Hiding the sorted column returns to saved row order.
 
-**TPM** shows the same rolling 60-second trades-per-minute count as Scanner.
+**TPM** shows a rolling 60-second trades-per-minute count in Watchlist.
 Watchlist shows TPM only for symbols already streaming live trades. A dash marks
 missing coverage or warm-up, and zero marks a fully observed minute with no
 trades. TPM appears beside **Session Vol** by default and can be sorted or hidden

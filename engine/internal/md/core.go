@@ -15,6 +15,7 @@ import (
 	"github.com/earlisreal/eTape/engine/internal/clock"
 	"github.com/earlisreal/eTape/engine/internal/feed"
 	"github.com/earlisreal/eTape/engine/internal/session"
+	"github.com/earlisreal/eTape/engine/internal/uihub/wsmsg"
 )
 
 // Config sizes the core. Zero values get defaults.
@@ -27,7 +28,7 @@ type Config struct {
 	TradeRateCoverage func() map[string]uint64
 	TradeRateValid    func(string, uint64) bool
 	TradeRateLoss     func() uint64
-	PublishTradeRates func(map[string]int)
+	PublishTradeRates func(wsmsg.ScannerTradeRates)
 	ExecutionData     bool // ordered lossless execution evidence, independent of UI consumers
 }
 
@@ -102,7 +103,7 @@ func (historyBarrierMsg) isInMsg()   {}
 type Core struct {
 	tradeRates         map[string]*tradeRateWindow
 	tradeRateLatest    atomic.Pointer[tradeRateSample]
-	tradeRatePublished map[string]int
+	tradeRatePublished wsmsg.ScannerTradeRates
 	tradeRateClock     time.Time
 	tradeRateFeedLoss  uint64
 	tradeRateInboxLoss uint64

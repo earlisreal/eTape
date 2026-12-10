@@ -43,8 +43,16 @@ func appendHistoryRows(out []store.ScannerHistoryHit, rows []wsmsg.ScannerRow, a
 	return out
 }
 
+const historyTradeRateWait = time.Minute
+
+func setHistoryTradeRate(hit *store.ScannerHistoryHit, rate wsmsg.TradeRateEstimate, at time.Time) {
+	hit.TradesPerMin = &rate.Rate
+	hit.TradeRateSeconds = rate.Seconds
+	hit.TradeRateSampleMs = at.UnixMilli()
+}
+
 // SetTradeRateReader wires the immutable rate sample before the poller starts.
-func (p *Poller) SetTradeRateReader(read func(time.Time) func(string) (int, bool)) {
+func (p *Poller) SetTradeRateReader(read func(time.Time) func(string) (wsmsg.TradeRateEstimate, time.Time, bool)) {
 	p.tradeRatesAt = read
 }
 
@@ -77,13 +85,20 @@ func (p *Poller) RunWithHistory(ctx context.Context, db *store.Store) error {
 func (p *Poller) writeHistory(ctx context.Context, db *store.Store, batches <-chan []store.ScannerHistoryHit) {
 	ticker := p.clk.NewTicker(time.Minute)
 	defer ticker.Stop()
+	var rateTick <-chan time.Time
+	if p.tradeRatesAt != nil {
+		rateTicker := p.clk.NewTicker(time.Second)
+		defer rateTicker.Stop()
+		rateTick = rateTicker.C()
+	}
+	var pending []store.ScannerHistoryHit
 	prunedDate := ""
-	write := func(parent context.Context, hits []store.ScannerHistoryHit) {
+	write := func(parent context.Context, hits []store.ScannerHistoryHit) bool {
 		today, floor := store.ScannerHistoryDates(p.clk.Now())
 		if today == prunedDate {
 			floor = ""
 			if len(hits) == 0 {
-				return
+				return true
 			}
 		}
 		var err error
@@ -99,13 +114,14 @@ func (p *Poller) writeHistory(ctx context.Context, db *store.Store, batches <-ch
 						p.pub.Publish(wsmsg.TopicScannerHistoryChanged, key.WorkspaceID+"/"+key.PanelID+"/"+key.Date, key)
 					}
 				}
-				return
+				return true
 			}
 			if parent.Err() != nil {
 				break
 			}
 		}
 		slog.Warn("scanner history: persistence failed", "hits", len(hits), "error", err)
+		return false
 	}
 	write(context.Background(), nil)
 	for {
@@ -114,7 +130,42 @@ func (p *Poller) writeHistory(ctx context.Context, db *store.Store, batches <-ch
 			if !ok {
 				return
 			}
-			write(context.Background(), hits)
+			if write(context.Background(), hits) && rateTick != nil {
+				for _, hit := range hits {
+					if hit.TradesPerMin == nil {
+						pending = append(pending, hit)
+					}
+				}
+			}
+		case <-rateTick:
+			if len(pending) == 0 {
+				continue
+			}
+			now := p.clk.Now()
+			read := p.tradeRatesAt(now)
+			remaining := pending[:0]
+			var updates []store.ScannerHistoryHit
+			for _, hit := range pending {
+				until := hit.HitMs + historyTradeRateWait.Milliseconds()
+				if hit.TradesPerMin == nil {
+					if rate, at, ok := read(hit.Symbol); ok && at.UnixMilli() > hit.HitMs && at.UnixMilli() <= until {
+						setHistoryTradeRate(&hit, rate, at)
+					}
+				}
+				if hit.TradesPerMin != nil {
+					updates = append(updates, hit)
+				} else if now.UnixMilli() <= until {
+					remaining = append(remaining, hit)
+				}
+			}
+			pending = remaining
+			if len(updates) > 0 && !write(context.Background(), updates) {
+				for _, hit := range updates {
+					if now.UnixMilli() <= hit.HitMs+historyTradeRateWait.Milliseconds() {
+						pending = append(pending, hit)
+					}
+				}
+			}
 		case <-ticker.C():
 			write(context.Background(), nil)
 		case <-ctx.Done():

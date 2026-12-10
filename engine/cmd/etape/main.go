@@ -1554,7 +1554,7 @@ func scannerRELVolFetcher(client *histalpaca.Client, feedName string, demo bool)
 	return client.ScannerDailyBars
 }
 
-func startPollers(ctx context.Context, cfg config.Config, defaults wsmsg.ScannerFilters, r pollerRequester, demand demandFeeder, hub *uihub.Hub, clk clock.Clock, st *store.Store, wl *watchlist.List, hasTZ bool, mmProbe rttProber, accountHealth health.AccountHealthSource, assetReader stockInfoAssetReader, backfillOne func(context.Context, string), relativeVolumeFetch func(context.Context, string, time.Time, time.Time) ([]feed.Bar, error), tradeRatesAt func(time.Time) func(string) (int, bool), startQuota bool, scanWG *sync.WaitGroup) {
+func startPollers(ctx context.Context, cfg config.Config, defaults wsmsg.ScannerFilters, r pollerRequester, demand demandFeeder, hub *uihub.Hub, clk clock.Clock, st *store.Store, wl *watchlist.List, hasTZ bool, mmProbe rttProber, accountHealth health.AccountHealthSource, assetReader stockInfoAssetReader, backfillOne func(context.Context, string), relativeVolumeFetch func(context.Context, string, time.Time, time.Time) ([]feed.Bar, error), tradeRatesAt func(time.Time) func(string) (wsmsg.TradeRateEstimate, time.Time, bool), startQuota bool, scanWG *sync.WaitGroup) {
 	ssrResolver := ssr.New(st)
 	scanPoller := scan.New(cfg.Scan, r, hub, clk, demand, backfillOne, relativeVolumeFetch, ssrResolver)
 	_ = scanPoller.SetFilters(restoreScannerFilters(st, defaults))

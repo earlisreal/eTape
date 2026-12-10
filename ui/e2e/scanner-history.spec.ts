@@ -53,9 +53,15 @@ test("Scanner History updates live and can browse a removed Scanner", async ({ p
   await expect(first).toContainText("0.386");
   await expect(first).toContainText("—");
   await expect(first.getByRole("cell").last()).toHaveText("0");
-  rows = [{ ...hit, id: 2, symbol: "US.AMA", hitMs: hit.hitMs + 1_000, tradesPerMin: 240 }, hit];
+  const newHit = { ...hit, id: 2, symbol: "US.AMA", hitMs: hit.hitMs + 1_000, tradesPerMin: undefined };
+  rows = [newHit, hit];
   publish();
-  await expect(page.getByRole("row").filter({ hasText: "AMA" }).getByRole("cell").last()).toHaveText("240");
+  const newRate = page.getByRole("row").filter({ hasText: "AMA" }).getByRole("cell").last();
+  await expect(newRate).toHaveText("—");
+  rows = [{ ...newHit, tradesPerMin: 24, tradeRateSeconds: 10, tradeRateSampleMs: newHit.hitMs + 10_000 }, hit];
+  publish();
+  await expect(newRate).toHaveText("~24");
+  await expect(newRate).toHaveAttribute("title", /10 seconds.*09:42:29 ET after the hit/);
   await expect(first.getByRole("cell").last()).toHaveText("0");
   await first.click();
   await expect(first).toHaveAttribute("aria-selected", "true");

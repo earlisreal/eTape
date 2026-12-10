@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/earlisreal/eTape/engine/internal/feed"
+	"github.com/earlisreal/eTape/engine/internal/uihub/wsmsg"
 )
 
 // Replay identical batches through normal market-data processing with and
@@ -90,15 +91,15 @@ func TestTradeRateIncludesAuctionAndExtendedExecutions(t *testing.T) {
 					Delivery: feed.DeliveryRealtime, Condition: tc.kind}}}, tc.at)
 			fullAt := tc.at.Add(time.Minute)
 			c.applyTime(fullAt)
-			if n, ok := c.TradeRatesAt(fullAt)(symbol); n != 1 || !ok {
-				t.Fatalf("rate = %d, %t; want 1, true", n, ok)
+			if reading, _, ok := c.TradeRatesAt(fullAt)(symbol); reading.Rate != 1 || reading.Seconds != 60 || !ok {
+				t.Fatalf("rate = %d, %t; want 1, true", reading.Rate, ok)
 			}
-			if _, ok := c.TradeRatesAt(fullAt.Add(3 * time.Second))(symbol); ok {
+			if _, _, ok := c.TradeRatesAt(fullAt.Add(3 * time.Second))(symbol); ok {
 				t.Fatal("stale sample was available at admission")
 			}
 			revision++
 			c.applyTime(fullAt.Add(time.Second))
-			if _, ok := c.TradeRatesAt(fullAt.Add(time.Second))(symbol); ok {
+			if _, _, ok := c.TradeRatesAt(fullAt.Add(time.Second))(symbol); ok {
 				t.Fatal("coverage revision reused an earlier window")
 			}
 		})
@@ -112,7 +113,7 @@ func TestTradeRateWaitsForCoverageAndExpires(t *testing.T) {
 		return map[string]uint64{symbol: 1}
 	}})
 	c.applyTime(start)
-	if _, ok := c.TradeRatesAt(start)(symbol); ok {
+	if _, _, ok := c.TradeRatesAt(start)(symbol); ok {
 		t.Fatal("initial coverage has no complete minute")
 	}
 	at := start.Add(3 * time.Second)
@@ -124,18 +125,33 @@ func TestTradeRateWaitsForCoverageAndExpires(t *testing.T) {
 			{Symbol: symbol, TsMs: at.UnixMilli(), Seq: 2, Price: 10, Volume: 20, Delivery: feed.DeliveryRealtime, Condition: feed.TradeConditionDelayed},
 		},
 	}, at)
+	for _, elapsed := range []time.Duration{9, 10, 11} {
+		at = start.Add(elapsed * time.Second)
+		c.applyTime(at)
+		reading, sampledAt, ok := c.TradeRatesAt(at)(symbol)
+		if elapsed == 9 {
+			if ok {
+				t.Fatal("rate became available before 10 seconds")
+			}
+			continue
+		}
+		want := wsmsg.TradeRateEstimate{Rate: map[time.Duration]int{10: 6, 11: 5}[elapsed], Seconds: int(elapsed)}
+		if !ok || reading != want || !sampledAt.Equal(at) {
+			t.Fatalf("estimate at %v = %+v, %v, %t; want %+v", elapsed, reading, sampledAt, ok, want)
+		}
+	}
 	at = start.Add(time.Minute)
 	c.applyTime(at)
-	if n, ok := c.TradeRatesAt(at)(symbol); !ok || n != 1 {
-		t.Fatalf("first full minute = %d, %t; want 1, true", n, ok)
+	if reading, _, ok := c.TradeRatesAt(at)(symbol); !ok || reading.Rate != 1 || reading.Seconds != 60 {
+		t.Fatalf("first full minute = %d, %t; want 1, true", reading.Rate, ok)
 	}
 	at = at.Add(4 * time.Second)
 	c.applyTime(at)
-	if n, ok := c.TradeRatesAt(at)(symbol); !ok || n != 0 {
-		t.Fatalf("quiet minute = %d, %t; want 0, true", n, ok)
+	if reading, _, ok := c.TradeRatesAt(at)(symbol); !ok || reading.Rate != 0 {
+		t.Fatalf("quiet minute = %d, %t; want 0, true", reading.Rate, ok)
 	}
 	c.applyEventAt(feed.SymbolGapEvent{Symbol: symbol}, at)
-	if _, ok := c.TradeRatesAt(at)(symbol); ok {
+	if _, _, ok := c.TradeRatesAt(at)(symbol); ok {
 		t.Fatal("rate remained available after a known gap")
 	}
 }
@@ -147,7 +163,7 @@ func TestTradeRateBuffersTradesAheadOfEngineClock(t *testing.T) {
 	c := New(Config{
 		TapeRing:          8,
 		TradeRateCoverage: func() map[string]uint64 { return map[string]uint64{symbol: 1} },
-		PublishTradeRates: func(rates map[string]int) { published = rates },
+		PublishTradeRates: func(rates wsmsg.ScannerTradeRates) { published = rates.Rates },
 	})
 	c.applyTime(start)
 
@@ -179,8 +195,8 @@ func TestTradeRateBuffersTradesAheadOfEngineClock(t *testing.T) {
 		if count, ok := published[symbol]; !ok || count != sample.want {
 			t.Errorf("published TPM at %v = %d, available %t; want %d", sample.after, count, ok, sample.want)
 		}
-		if count, ok := c.TradeRatesAt(at)(symbol); !ok || count != sample.want {
-			t.Errorf("admission TPM at %v = %d, available %t; want %d", sample.after, count, ok, sample.want)
+		if reading, _, ok := c.TradeRatesAt(at)(symbol); !ok || reading.Rate != sample.want {
+			t.Errorf("admission TPM at %v = %d, available %t; want %d", sample.after, reading.Rate, ok, sample.want)
 		}
 	}
 }

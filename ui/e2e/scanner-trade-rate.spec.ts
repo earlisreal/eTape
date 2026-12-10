@@ -12,7 +12,8 @@ async function openScanner(page: Page, name: string) {
     const server = socket.connectToServer();
     send = (message) => socket.send(JSON.stringify(message));
     server.onMessage((raw) => {
-      if (JSON.parse(raw.toString()).topic !== "scanner.rank") socket.send(raw);
+      const { topic } = JSON.parse(raw.toString());
+      if (topic !== "scanner.rank" && topic !== "scanner.trade_rate") socket.send(raw);
     });
     socket.onMessage((raw) => {
       const message = JSON.parse(raw.toString()) as ClientMessage;
@@ -40,7 +41,7 @@ async function openScanner(page: Page, name: string) {
   return {
     workspace: () => workspace,
     rows: page.locator(".scanner-results tbody tr"),
-    publish: (rates: object) => send({ kind: "delta", topic: "scanner.trade_rate", payload: { rates } }),
+    publish: (rates: object, estimates?: object) => send({ kind: "delta", topic: "scanner.trade_rate", payload: { rates, estimates } }),
   };
 }
 
@@ -58,8 +59,13 @@ test("trade rate updates sort a long board in one window and preserve the other 
   await expect(second.rows.first()).toContainText("RATE000");
   await expect(second.rows.first().getByRole("cell").nth(7)).toHaveText("0");
 
-  first.publish({ "US.RATE012": 12 });
+  first.publish({ "US.RATE013": 5 }, { "US.RATE012": { rate: 12, seconds: 10 } });
   await expect(first.rows.first()).toContainText("RATE012");
+  const estimated = first.rows.first().getByRole("cell").nth(7);
+  await expect(estimated).toHaveText("~12");
+  await expect(estimated).toHaveAttribute("title", /10 seconds/);
+  first.publish({ "US.RATE012": 12 });
+  await expect(estimated).toHaveText("12");
   await first.rows.first().click();
   await expect(first.rows.first()).toHaveCSS("box-shadow", /inset/);
   await expect.poll(() => first.workspace().panels[0]?.settings).toMatchObject({

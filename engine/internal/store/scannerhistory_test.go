@@ -17,7 +17,7 @@ func TestScannerHistoryKeepsFirstHitAndReopens(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := legacy.Exec(strings.Replace(schemaSQL, " trades_per_min INTEGER,\n", "", 1)); err != nil {
+	if _, err := legacy.Exec(strings.Replace(schemaSQL, " trades_per_min INTEGER,\n trade_rate_seconds INTEGER,\n trade_rate_sample_ms INTEGER,\n", "", 1)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := legacy.Exec("INSERT INTO scanner_history(workspace_id,panel_id,cycle_start_ms,hit_ms,hit_date,session,symbol) VALUES ('main','scanner-a',10,19,'2026-12-04','rth','US.OLD')"); err != nil {
@@ -45,6 +45,23 @@ func TestScannerHistoryKeepsFirstHitAndReopens(t *testing.T) {
 	if changed, err := db.WriteScannerHistory(ctx, []ScannerHistoryHit{hit}, ""); err != nil || len(changed) != 0 {
 		t.Fatalf("repeat write: %v, %v", changed, err)
 	}
+	late := hit
+	late.Symbol = "US.LATE"
+	late.HitMs = 18
+	lateRate := 24
+	if _, err := db.WriteScannerHistory(ctx, []ScannerHistoryHit{late}, ""); err != nil {
+		t.Fatal(err)
+	}
+	late.TradesPerMin = &lateRate
+	late.TradeRateSeconds = 10
+	late.TradeRateSampleMs = 10_018
+	if changed, err := db.WriteScannerHistory(ctx, []ScannerHistoryHit{late}, ""); err != nil || len(changed) != 1 {
+		t.Fatalf("late sample: %v, %v", changed, err)
+	}
+	late.TradeRateSeconds = 11
+	if changed, err := db.WriteScannerHistory(ctx, []ScannerHistoryHit{late}, ""); err != nil || len(changed) != 0 {
+		t.Fatalf("repeat late sample: %v, %v", changed, err)
+	}
 	if err := db.Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -53,10 +70,13 @@ func TestScannerHistoryKeepsFirstHitAndReopens(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	args := wsmsg.ScannerHistoryArgs{WorkspaceID: hit.WorkspaceID, PanelID: hit.PanelID, Date: hit.Date, Limit: 2}
+	args := wsmsg.ScannerHistoryArgs{WorkspaceID: hit.WorkspaceID, PanelID: hit.PanelID, Date: hit.Date, Limit: 3}
 	rows, err := db.ScannerHistoryPage(ctx, args)
-	if err != nil || len(rows) != 2 || rows[0].TradesPerMin == nil || *rows[0].TradesPerMin != 0 || rows[1].TradesPerMin != nil || rows[0].FloatShares != nil || rows[0].SessionVolume == nil || *rows[0].SessionVolume != 0 {
+	if err != nil || len(rows) != 3 || rows[0].TradesPerMin == nil || *rows[0].TradesPerMin != 0 || rows[1].TradesPerMin != nil || rows[0].FloatShares != nil || rows[0].SessionVolume == nil || *rows[0].SessionVolume != 0 {
 		t.Fatalf("reopened rows: %+v, %v", rows, err)
+	}
+	if rate := rows[2]; rate.TradesPerMin == nil || *rate.TradesPerMin != 24 || rate.TradeRateSeconds != 10 || rate.TradeRateSampleMs != 10_018 {
+		t.Fatalf("reopened late rate: %+v", rate)
 	}
 	if _, err := db.WriteScannerHistory(ctx, nil, "2026-12-05"); err != nil {
 		t.Fatal(err)

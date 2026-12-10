@@ -38,9 +38,9 @@ func (f *scannerTradeRateFeed) loss() uint64 {
 	return 0
 }
 
-type scannerTradeRateUpdates chan map[string]int
+type scannerTradeRateUpdates chan wsmsg.ScannerTradeRates
 
-func (updates scannerTradeRateUpdates) publish(rates map[string]int) {
+func (updates scannerTradeRateUpdates) publish(rates wsmsg.ScannerTradeRates) {
 	// The core is the sole writer. Replace an unread sample if the hub is busy.
 	select {
 	case <-updates:
@@ -55,7 +55,7 @@ func (updates scannerTradeRateUpdates) forward(ctx context.Context, hub *uihub.H
 		case <-ctx.Done():
 			return
 		case rates := <-updates:
-			hub.Publish(wsmsg.TopicScannerTradeRate, "", wsmsg.ScannerTradeRates{Rates: rates})
+			hub.Publish(wsmsg.TopicScannerTradeRate, "", rates)
 		}
 	}
 }

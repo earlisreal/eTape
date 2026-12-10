@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from "react";
-import type { ScannerHistoryCursor, ScannerHistoryPage, ScannerHistorySources } from "../../wire/contract";
+import type { ScannerHistoryCursor, ScannerHistoryPage, ScannerHistoryRow, ScannerHistorySources } from "../../wire/contract";
 import { formatClock, formatPrice, quoteDecimals } from "../../render/format";
 import { bareSymbol } from "../exec/orderStatus";
 import { formatCompactShares, msUntilEtMidnight } from "../format";
@@ -9,6 +9,17 @@ import "./scanner.css";
 
 const FIRST_PAGE: ScannerHistoryCursor[] = [];
 const COLUMNS = ["Time (ET)", "Symbol", "Price", "Float", "Session Vol", "TPM"];
+
+function HistoryTradeRateCell({ row }: { row: ScannerHistoryRow }) {
+  const seconds = row.tradeRateSeconds ?? 60;
+  const estimated = seconds < 60;
+  const sampleMs = row.tradeRateSampleMs ?? row.hitMs;
+  const description = estimated ? `Estimated from ${seconds} seconds of live ticker coverage.` : "Reported trades over 60 seconds.";
+  const title = sampleMs > row.hitMs ? `${description} Sampled at ${formatClock(sampleMs)} ET after the hit.` : description;
+  return <td className="mono" title={row.tradesPerMin == null ? undefined : title}>
+    {row.tradesPerMin == null ? "—" : `${estimated ? "~" : ""}${row.tradesPerMin.toLocaleString()}`}
+  </td>;
+}
 
 export function ScannerHistoryPanel({ config, workspaceId, commands, stores, linkGroups, group, onConfigChange }: PanelProps) {
   const live = useContext(ScannerHistorySourcesContext);
@@ -125,7 +136,7 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
           <thead>
             <tr>
               {COLUMNS.map((label) => (
-                <th key={label} scope="col" title={label === "TPM" ? "Trades per minute at hit" : undefined}
+                <th key={label} scope="col" title={label === "TPM" ? "Trades per minute near the hit" : undefined}
                   className={label === "Symbol" ? "col-head scanner-symbol" : "col-head"}>{label}</th>
               ))}
             </tr>
@@ -141,7 +152,7 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
                 <td className="mono">{row.price === null ? "—" : formatPrice(row.price, quoteDecimals(row.price, 2))}</td>
                 <td className="mono">{formatCompactShares(row.floatShares)}</td>
                 <td className="mono">{formatCompactShares(row.sessionVolume)}</td>
-                <td className="mono">{row.tradesPerMin?.toLocaleString() ?? "—"}</td>
+                <HistoryTradeRateCell row={row} />
               </tr>)}
           </tbody>
         </table>

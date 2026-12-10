@@ -587,7 +587,7 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		return
 	}
 	admittedAt := p.clk.Now()
-	var tradeRate func(string) (int, bool)
+	var tradeRate func(string) (wsmsg.TradeRateEstimate, time.Time, bool)
 	if p.recordHistory != nil && p.tradeRatesAt != nil {
 		tradeRate = p.tradeRatesAt(admittedAt)
 	}
@@ -655,8 +655,8 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 			recorded = appendHistoryRows(recorded, rows, eligibleHits, panel.id, sess, admittedAt, cycle)
 			if tradeRate != nil {
 				for i := first; i < len(recorded); i++ {
-					if rate, ok := tradeRate(recorded[i].Symbol); ok {
-						recorded[i].TradesPerMin = &rate
+					if rate, at, ok := tradeRate(recorded[i].Symbol); ok {
+						setHistoryTradeRate(&recorded[i], rate, at)
 					}
 				}
 			}
