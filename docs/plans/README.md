@@ -4,6 +4,7 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 **Approved**
 
+- [Lock Trading button visibility](2026-12-10-lock-trading-button-visibility.md)
 - [U.S. stock overnight trading](2026-12-05-us-stock-overnight-trading.md)
 
 Implemented:
