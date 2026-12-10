@@ -1199,6 +1199,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
             targetCue={targetCueFor(hotkeyTarget)}
             targetVenue={execStatus?.venues.find((v) => v.venue === hotkeyTarget?.venue)}
             chartRisk={<GlobalChartRiskControl exec={stores.exec} sendCommand={commands.sendCommand}
+              onManagePresets={() => setSettings({ open: true, section: "orders" })}
               venue={hotkeyTarget?.group && hotkeyTarget.symbol && normalizeSymbol(hotkeyTarget.symbol).startsWith("US.")
                 ? hotkeyTarget.venue : undefined} />}
           />

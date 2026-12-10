@@ -53,7 +53,16 @@ test("Global Risk remembers each mode and updates every workspace", async ({ con
   await expect(risk).toContainText("0.1% BP");
 
   await page.setViewportSize({ width: 1280, height: 800 });
-  await openOrders();
+  const manageRiskPresets = async () => {
+    await risk.click();
+    await editor.getByRole("button", { name: "Manage stock presets" }).click();
+    await expect(editor).toBeHidden();
+    await expect(page.getByRole("region", { name: "Orders & hotkeys" })).toBeVisible();
+  };
+  await risk.click();
+  await expect(editor).toContainText("0 of 1 stock preset linked");
+  await page.keyboard.press("Escape");
+  await manageRiskPresets();
   await expect(page.getByLabel(/^Stock risk source/)).toHaveValue("preset");
   await addPreset();
   const sources = page.getByLabel(/^Stock risk source/);
@@ -61,7 +70,9 @@ test("Global Risk remembers each mode and updates every workspace", async ({ con
   await sources.first().selectOption("global");
   await page.getByTestId("save").click();
   await expect(page.getByRole("dialog", { name: "Settings", exact: true })).toBeHidden();
-  await openOrders();
+  await otherRisk.click();
+  await expect(second.getByRole("dialog", { name: "Global chart risk" })).toContainText("2 of 2 stock presets linked");
+  await manageRiskPresets();
   await expect(page.getByLabel(/^Stock risk source/).first()).toHaveValue("global");
 });
 
@@ -71,7 +82,7 @@ test("percentage estimates use the focused chart's execution account", async ({ 
     const engine = socket.connectToServer();
     engine.onMessage((raw) => {
       const message = JSON.parse(raw.toString()) as ServerMessage;
-      if (message.kind === "snapshot" && message.topic === "exec.account") return;
+      if ((message.kind === "snapshot" || message.kind === "delta") && message.topic === "exec.account") return;
       socket.send(raw);
     });
     socket.onMessage((raw) => {

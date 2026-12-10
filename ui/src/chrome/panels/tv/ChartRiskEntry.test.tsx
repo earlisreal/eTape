@@ -50,27 +50,30 @@ function mount(auto = false, preset = template, chartSymbol = preset.perpetual ?
 it("keeps the captured Global Risk for an open chart entry and uses the new mode on the next entry", async () => {
     const preset: RiskEntryTemplate = { ...template, useGlobalStockRisk: true };
     const { host, sendCommand, setGlobalRisk } = mount(false, preset);
-    const point = { pointerId: 1, button: 0, clientX: 100, clientY: 200 };
-    const release = { ...point, clientX: 150, clientY: 220 };
-    setGlobalRisk({ mode: "Dollar", values: { Dollar: 40 } });
+    const point = { pointerId: 1, button: 0, clientX: 100, clientY: 100 };
+    const release = { ...point, clientX: 150, clientY: 300 };
+    setGlobalRisk({ mode: "Dollar", values: { Dollar: 3 } });
     initiateChartRiskEntry(preset);
     fireEvent.pointerDown(host, point);
     fireEvent.pointerMove(window, release);
     fireEvent.pointerUp(window, release);
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("1 share · Est. risk $2.00 · Global budget $3.00");
 
-    setGlobalRisk({ mode: "BuyingPowerPct", values: { Dollar: 40, BuyingPowerPct: 0.06 } });
+    setGlobalRisk({ mode: "BuyingPowerPct", values: { Dollar: 3, BuyingPowerPct: 0.06 } });
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toContain("Global budget $3.00");
     fireEvent.keyDown(window, { key: "Enter" });
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry",
-        expect.objectContaining({ mode: "Dollar", value: 40, maxQty: 200 })));
+        expect.objectContaining({ mode: "Dollar", value: 3, maxQty: 1 })));
     await waitFor(() => expect(host.dataset.riskEntryActive).toBeUndefined());
 
     initiateChartRiskEntry(preset);
     fireEvent.pointerDown(host, point);
     fireEvent.pointerMove(window, release);
     fireEvent.pointerUp(window, release);
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toContain("Global budget $60.00");
     fireEvent.keyDown(window, { key: "Enter" });
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry",
-        expect.objectContaining({ mode: "BuyingPowerPct", value: 0.06, maxQty: 300 })));
+        expect.objectContaining({ mode: "BuyingPowerPct", value: 0.06, maxQty: 30 })));
 });
 function seedMexcContract(stores: ReturnType<typeof makeStores>) {
     stores.quote.apply({ kind: "snapshot", topic: "md.quote", payload: { symbol: mexcSymbol, mark: 10, bid: 9.9, ask: 10.1, contract: {

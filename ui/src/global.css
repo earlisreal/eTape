@@ -55,6 +55,7 @@ body {
 .global-chart-risk-fields label { display: grid; gap: 4px; min-width: 0; }
 .global-chart-risk-fields .field { width: 100%; min-width: 0; box-sizing: border-box; }
 .global-chart-risk-note { color: var(--text-muted); }
+.global-chart-risk-presets { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .global-chart-risk-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
 .global-chart-risk-footer .global-chart-risk-note { margin-right: auto; }
 .col-head {

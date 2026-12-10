@@ -9,12 +9,13 @@ import { useOrderConfig } from "./useOrderConfig";
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 });
 const amount = new Intl.NumberFormat("en-US", { maximumSignificantDigits: 15 });
 
-export function GlobalChartRiskControl({ exec, venue, sendCommand }: {
+export function GlobalChartRiskControl({ exec, venue, sendCommand, onManagePresets }: {
   exec: ExecStore;
   venue: string | undefined;
   sendCommand: (name: string, args: unknown) => Promise<AckMsg>;
+  onManagePresets: () => void;
 }): JSX.Element {
-  const { globalRisk, saveGlobalRisk } = useOrderConfig();
+  const { config, loaded, globalRisk, saveGlobalRisk } = useOrderConfig();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<ChartRiskMode>("Dollar");
   const [rawValue, setRawValue] = useState("");
@@ -78,6 +79,8 @@ export function GlobalChartRiskControl({ exec, venue, sendCommand }: {
   const summary = !globalRisk || activeValue === undefined ? "" : globalRisk.mode === "Dollar"
     ? "$" + amount.format(activeValue)
     : amount.format(activeValue) + "% " + CHART_RISK_MODES[globalRisk.mode].suffix;
+  const stockPresets = config.templates.filter(t => t.kind === "risk" && !t.perpetual);
+  const linkedCount = stockPresets.filter(t => t.kind === "risk" && t.useGlobalStockRisk).length;
 
   return <>
     <Button ref={setAnchor} className={globalRisk ? "global-chart-risk-active" : undefined}
@@ -95,7 +98,18 @@ export function GlobalChartRiskControl({ exec, venue, sendCommand }: {
       }}
       onSubmit={(event) => { event.preventDefault(); void apply(); }}>
       <strong>Global chart risk</strong>
-      <div className="global-chart-risk-note">For new entries from linked U.S. stock presets</div>
+      <div className="global-chart-risk-presets">
+        <span className="global-chart-risk-note">{!loaded ? "Loading stock presets…" : stockPresets.length
+          ? `${linkedCount} of ${stockPresets.length} stock ${stockPresets.length === 1 ? "preset" : "presets"} linked`
+          : "No U.S. stock risk presets"}</span>
+        <Button variant="quiet" disabled={pending} onClick={() => {
+          anchor?.focus();
+          setOpen(false);
+          onManagePresets();
+        }}>
+          Manage stock presets
+        </Button>
+      </div>
       <div className="global-chart-risk-fields">
         <label>Risk mode<select ref={picker} className="field" value={mode} disabled={pending}
           onChange={(event) => { if (isChartRiskMode(event.target.value)) setEditorMode(event.target.value); }}>

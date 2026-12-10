@@ -253,10 +253,12 @@ the linked stock chart's execution account when a fresh balance is available.
 **Apply** sets the budget for the next chart entry. An in-progress gesture
 keeps the risk mode and value it captured when it started.
 
-In **Settings → Orders & hotkeys**, set **Stock risk source** to **Global Risk**
-on the existing Chart Risk Entry, Candle Long, and Candle Short presets you
-want to link. Existing presets start with their saved sizing. New stock presets
-default to Global Risk once configured. A linked Auto preset uses its local
+The Top Bar editor shows how many stock presets use Global Risk. Select
+**Manage stock presets**, set **Stock risk source** to **Global Risk** on each
+existing Chart Risk Entry, Candle Long, or Candle Short preset you want to link,
+then **Save**. The preview shows the global dollar budget and the estimated
+loss for the sized quantity. Existing presets start with their saved sizing.
+New stock presets default to Global Risk once configured. A linked Auto preset uses its local
 perpetual budget on perpetual charts. Hotkey backups carry the preset's risk
 source. Imported Global Risk presets use the destination's global budget once
 it is configured.

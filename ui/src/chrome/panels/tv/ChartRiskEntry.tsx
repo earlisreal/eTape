@@ -81,7 +81,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
         if (!host)
             return;
         let draft: Draft | null = null;
-        let candlePreview: { time: number; loss: number } | undefined;
+        let candlePreview: { time: number; loss: number; budget: number | undefined } | undefined;
         let candlePress: { id: number; time: number; x: number; y: number } | undefined;
         let pointer: {
             id: number;
@@ -155,6 +155,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             return endpoint === "buy" ? short() ? "SHORT" : "BUY" : short() ? "COVER" : "SELL";
         };
         const pxText = (price: number) => draft?.template.perpetual ? String(price) : price.toFixed(price < 1 ? 4 : 2);
+        const usd = (value: number) => value.toLocaleString("en-US", { style: "currency", currency: "USD" });
         const positionQty = () => latest.current.stores.exec.positions()
             .find(pos => pos.venue === venue && pos.symbol === props.symbol)?.qty ?? 0;
         const protection = () => {
@@ -354,7 +355,8 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                     current.buy = prices.buy;
                     current.sell = prices.sell;
                     estimate = size(false);
-                    candlePreview = { time: candle.time, loss: estimate?.risk ?? 0 };
+                    candlePreview = { time: candle.time, loss: estimate?.risk ?? 0,
+                        budget: estimate?.kind === "stock" ? estimate.budget : undefined };
                 } else {
                     delete current.buy;
                     delete current.sell;
@@ -367,8 +369,11 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             } else {
                 const qty = current.maxQty;
                 const risk = candlePreview?.loss ?? 0;
-                const amount = qty > 0 ? risk.toLocaleString("en-US", {style: "currency", currency: "USD"}) : "—";
-                message(`${direction} · ${formatExecutionQuantity(qty)} shares · Est. loss ${amount} · Entry ${pxText(current.buy)} · Stop ${pxText(current.sell)}`);
+                const amount = qty > 0 ? usd(risk) : "—";
+                const budget = candlePreview?.budget;
+                const budgetText = current.template.useGlobalStockRisk && budget !== undefined && !sizingError(estimate)
+                    ? ` · Global budget ${usd(budget)}` : "";
+                message(`${direction} · ${formatExecutionQuantity(qty)} ${qty === 1 ? "share" : "shares"} · Est. loss ${amount}${budgetText} · Entry ${pxText(current.buy)} · Stop ${pxText(current.sell)}`);
             }
             paintStatus(current, invalid(estimate));
         };
@@ -429,11 +434,14 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 path?.setAttribute("d", `M ${x} ${buyY} V ${sellY} M ${x - 4} ${headY} L ${x} ${sellY} L ${x + 4} ${headY}`);
                 path?.setAttribute("stroke", isShort ? up : down);
                 const amount = s?.qty ? s.risk * qty / s.qty : 0;
-                const unit = draft.template.perpetual ? bingx() ? "lots" : "contracts" : "shares";
+                const unit = draft.template.perpetual ? bingx() ? "lots" : "contracts" : qty === 1 ? "share" : "shares";
                 const currency = bingx() && executionVenue()?.broker === "bingx-vst" ? "VST" : "USDT";
                 const blocked = sizingError();
                 readout.textContent = blocked || !s ? `— ${unit} · Est. risk —` :
-                    `${formatExecutionQuantity(qty)} ${unit} · Est. risk ${s.kind === "perpetual" ? `${amount.toFixed(2)} ${currency} · ${s.leverage}×${s.autoLeverage ? " Auto" : ""}` : amount.toLocaleString("en-US", { style: "currency", currency: "USD" })}`;
+                    `${formatExecutionQuantity(qty)} ${unit} · Est. risk ${s.kind === "perpetual" ? `${amount.toFixed(2)} ${currency} · ${s.leverage}×${s.autoLeverage ? " Auto" : ""}` : usd(amount)}`;
+                if (s?.kind === "stock" && !blocked && draft.template.useGlobalStockRisk) {
+                    readout.textContent += ` · Global budget ${usd(s.budget)}`;
+                }
                 if (s?.kind === "stock" && qty > 0 && (s.buyCushion.bookLevel || s.sellCushion.bookLevel) && !blocked) {
                     const entry = s.buyCushion.bookLevel ? "Book level " + s.buyCushion.bookLevel : "Limit " + pxText(s.buyLimit);
                     const protection = s.sellCushion.bookLevel ? "Book level " + s.sellCushion.bookLevel : "Limit " + pxText(s.sellLimit);
