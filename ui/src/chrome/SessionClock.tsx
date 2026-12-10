@@ -99,7 +99,7 @@ export function SessionClock(): JSX.Element {
         {ET_CLOCK.format(now)}
       </span>
       <span
-        className="serif"
+        className="serif top-bar-session-countdown"
         style={{ fontSize: 9, letterSpacing: ".06em", textTransform: "uppercase", color: palette.textMuted }}
       >
         ET · {nextLabel} in {countdown}

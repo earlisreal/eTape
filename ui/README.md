@@ -236,6 +236,22 @@ Click the candle to arm the displayed setup. An already-crossed trigger can
 activate immediately through the preset's execution rules. Press Escape to
 discard the selection. [Bar-based Chart Risk Entry specification](../docs/specs/2026-12-09-bar-based-chart-risk-entry.md)
 
+Open **Chart Risk** in the Top Bar to set one active Global Risk budget for
+linked U.S. stock presets in every workspace window. Choose **Fixed dollar**,
+**Available cash %**, or **Buying power %**. Each mode remembers its last
+applied value. The percentage modes show an estimated dollar budget using
+the linked stock chart's execution account when a fresh balance is available.
+**Apply** sets the budget for the next chart entry. An in-progress gesture
+keeps the risk mode and value it captured when it started.
+
+In **Settings → Orders & hotkeys**, set **Stock risk source** to **Global Risk**
+on the existing Chart Risk Entry, Candle Long, and Candle Short presets you
+want to link. Existing presets start with their saved sizing. New stock presets
+default to Global Risk once configured. A linked Auto preset uses its local
+perpetual budget on perpetual charts. Hotkey backups carry the preset's risk
+source. Imported Global Risk presets use the destination's global budget once
+it is configured.
+
 Stock Chart Risk Entry offers **% of stop distance** independently for entry
 and protection. For example, 5% of the distance between a $100 entry and a
 $99 stop gives a $0.05 cushion. The drawn setup shows the rounded limits,

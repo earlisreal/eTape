@@ -31,6 +31,8 @@ body {
 }
 
 /* Global Top Bar: keep the hotkey target readable when the shell narrows. */
+.top-bar { grid-template-columns: minmax(max-content, 1fr) minmax(0, auto) minmax(0, 1fr); position: relative; }
+.top-bar-actions { flex-wrap: wrap; }
 .top-bar-target, .top-bar-target-cue { min-width: 0; overflow: hidden; }
 .top-bar-target-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .top-bar-eligibility { flex-shrink: 0; }
@@ -40,6 +42,21 @@ body {
 @media (max-width: 900px) {
   .top-bar-eligibility { display: none !important; }
 }
+@media (max-width: 1120px) {
+  .top-bar { grid-template-columns: minmax(0, 1fr) minmax(0, auto); }
+  .top-bar-actions { grid-column: 1 / -1; }
+}
+@media (max-width: 460px) {
+  .top-bar .top-bar-session-countdown { display: none; }
+}
+.btn.global-chart-risk-active { color: var(--accent); border-color: var(--accent); }
+.global-chart-risk { top: 100%; right: 12px; width: 350px; z-index: 105; display: grid; gap: 8px; padding: 12px; }
+.global-chart-risk-fields { display: grid; grid-template-columns: 3fr 2fr; gap: 8px; }
+.global-chart-risk-fields label { display: grid; gap: 4px; min-width: 0; }
+.global-chart-risk-fields .field { width: 100%; min-width: 0; box-sizing: border-box; }
+.global-chart-risk-note { color: var(--text-muted); }
+.global-chart-risk-footer { display: flex; align-items: center; justify-content: flex-end; gap: 8px; }
+.global-chart-risk-footer .global-chart-risk-note { margin-right: auto; }
 .col-head {
   font-family: "IBM Plex Sans", system-ui, sans-serif; font-size: 9.5px;
   letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted);

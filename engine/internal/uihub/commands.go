@@ -522,9 +522,8 @@ func (cd *commands) handle(ctx context.Context, name string, args json.RawMessag
 			}
 		}
 		cd.cfg.SetConfig(a.Key, string(a.Value))
-		if a.Key == "workspace.monitoring" {
-			// The browser serializes source and layout edits by reading after
-			// the preceding write is acknowledged.
+		if a.Key == "workspace.monitoring" || a.Key == "globalChartRisk" {
+			// Other workspace windows may read the value as soon as this write is acknowledged.
 			if store, ok := cd.cfg.(interface{ Flush() }); ok {
 				store.Flush()
 			}

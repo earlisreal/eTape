@@ -38,6 +38,8 @@ and late subscribers.
 
 Config commands include typed `GetConfig`, `SetConfig`, and `DeleteConfig`; the workspace catalog remains a UI-owned versioned document in the existing config store. `SetWindowState` records each browser workspace's changed-only bounds in the per-database `window-state.v1` document. A connection's first registration returns existing saved bounds before accepting later geometry updates, so a cold-restored browser cannot overwrite its intended monitor placement with Chromium's startup position. Connection ownership removes a manually disconnected workspace only after its last connection closes; engine shutdown leaves the final open set available for the next cold launch.
 
+A `globalChartRisk` write waits for the config queue before acknowledgment. The browser verifies the saved value before it notifies other workspace windows to reload it.
+
 Venue instrument eligibility, locate, quote, list, and recovery reads are UIHub
 queries. Venue instrument eligibility is an optional exact-venue capability
 with a shared 60-second engine cache; unsupported venues fail closed rather

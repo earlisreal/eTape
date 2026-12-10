@@ -62,6 +62,7 @@ export interface RiskEntryTemplate {
 	protection?: TrailConfig | undefined;
   kind: "risk"; id: string; label: string; hotkey?: string; deck?: boolean; deckColor?: DeckColor;
   mode: "Dollar" | "CashPct" | "BuyingPowerPct"; value: number;
+  useGlobalStockRisk?: boolean | undefined;
   buyCushion: LimitCushion; sellCushion: LimitCushion;
   marketOnTriggerRth?: boolean | undefined;
   entryStopDistancePct?: number | undefined;
@@ -127,6 +128,7 @@ function normalizeTemplate(t: ActionTemplate): ActionTemplate {
       ? {side: t.candle.side, entryTicks: candleOffsetTicks(t.candle.entryTicks), protectionTicks: candleOffsetTicks(t.candle.protectionTicks)}
       : undefined;
     return {...t, candle, mode: t.auto && mode === "BuyingPowerPct" ? "CashPct" : mode,
+      useGlobalStockRisk: !t.perpetual && t.useGlobalStockRisk === true ? true : undefined,
       value: Number.isFinite(t.value) ? Math.max(0, t.mode === "Dollar" ? t.value : Math.min(100,t.value)) : 0,
       buyCushion: cushion(t.buyCushion), sellCushion,
       marketOnTriggerRth: !t.perpetual && t.marketOnTriggerRth === true ? true : undefined,

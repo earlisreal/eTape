@@ -10,6 +10,7 @@ import { TV_FONT, type TvChrome } from "../../../render/chart/tvTheme";
 import type { Tool } from "../../../render/chart/drawings/interaction";
 import { CHART_RISK_ENTRY_EVENT, defaultLeverageCap, type OrderConfig, type RiskEntryTemplate } from "../../exec/actionTemplate";
 import { candleRiskPrices, riskEntrySize, riskEntryProtection, riskEntryAddTemplate } from "../../exec/riskEntry";
+import type { GlobalChartRisk } from "../../exec/globalChartRisk";
 import { perpetualRiskSize, perpetualTick } from "../../exec/perpetual";
 import {trailError} from "../../exec/trailing";
 import type { LinkGroup, LinkGroups } from "../../linkGroups";
@@ -31,6 +32,7 @@ interface Props {
     linkGroups: LinkGroups;
     config: OrderConfig;
     configLoaded: boolean;
+    globalRisk?: GlobalChartRisk | undefined;
     activeTool: Tool;
     chooserOpenRef: MutableRefObject<boolean>;
     layoutRef: MutableRefObject<() => void>;
@@ -698,6 +700,16 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 template = isPerpetual
                     ? { ...template, perpetual: { side: "BUY", ...template.auto }, protection: undefined }
                     : { ...template, perpetual: undefined };
+            }
+            if (template.useGlobalStockRisk && normalizeSymbol(p.symbol).startsWith("US.")) {
+                const risk = p.globalRisk;
+                const value = risk?.values[risk.mode];
+                if (!risk || value === undefined) {
+                    push({ level: "warn", text: "Set Global Risk in the Top Bar before using this preset." });
+                    return;
+                }
+                // Resolve once at gesture start so later updates leave this draft intact.
+                template = { ...template, mode: risk.mode, value };
             }
             if (template.candle) {
                 if (p.chartType === "line" || p.chartType === "area") {

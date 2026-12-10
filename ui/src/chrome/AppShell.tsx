@@ -32,6 +32,8 @@ import { useTheme } from "./ThemeProvider";
 import { useToasts } from "./Toast";
 import { useOrderCommands } from "./exec/useOrderCommands";
 import { useOrderConfig } from "./exec/useOrderConfig";
+import { GlobalChartRiskControl } from "./exec/GlobalChartRiskControl";
+import { normalizeSymbol } from "./symbol";
 import { useHotkeys } from "./exec/useHotkeys";
 import { useAutoUnlockOnStartup } from "./exec/useAutoUnlockOnStartup";
 import { useSoundWiring } from "../sound/useSoundWiring";
@@ -1193,9 +1195,12 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
             commands={commands}
             targetCue={targetCueFor(hotkeyTarget)}
             targetVenue={execStatus?.venues.find((v) => v.venue === hotkeyTarget?.venue)}
+            chartRisk={<GlobalChartRiskControl exec={stores.exec} sendCommand={commands.sendCommand}
+              venue={hotkeyTarget?.group && hotkeyTarget.symbol && normalizeSymbol(hotkeyTarget.symbol).startsWith("US.")
+                ? hotkeyTarget.venue : undefined} />}
           />
           {addOpen && (
-            <div ref={addMenuRef} className="popover" role="dialog" aria-label="Add panel" style={{ top: 44, right: 12, width: 580, zIndex: 100, maxHeight: "70vh", overflow: "auto" }}>
+            <div ref={addMenuRef} className="popover" role="dialog" aria-label="Add panel" style={{ top: "100%", right: 12, width: 580, zIndex: 100, maxHeight: "70vh", overflow: "auto" }}>
               <Catalog onAddPanel={addPanel} onApplyPreset={applyPresetToWorkspace} onOpenMonitoring={onOpenMonitoring} />
             </div>
           )}

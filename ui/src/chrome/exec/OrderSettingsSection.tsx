@@ -278,6 +278,7 @@ function DeckLayoutEditor({ palette, rows, templates, showHotkeyLabels, onShowHo
 
 interface TemplateCardProps {
   t: ActionTemplate;
+  globalRiskConfigured: boolean;
   palette: Palette;
   dup: boolean;
   chartBindingDup: boolean;
@@ -300,7 +301,7 @@ interface TemplateCardProps {
 // across renders — a component defined inside another component's body gets a
 // fresh type every render, forcing React to unmount+remount every card (and
 // drop input focus) on each keystroke.
-function TemplateCard({ t, palette, dup, chartBindingDup, isFirst, isLast, rawEdits, setRawEdit, clearRawEdit, patch, clearChartBinding, requestChartBinding, reviewChartBinding, isPlaced, onToggleDeck, onRemove, onMove }: TemplateCardProps): JSX.Element {
+function TemplateCard({ t, globalRiskConfigured, palette, dup, chartBindingDup, isFirst, isLast, rawEdits, setRawEdit, clearRawEdit, patch, clearChartBinding, requestChartBinding, reviewChartBinding, isPlaced, onToggleDeck, onRemove, onMove }: TemplateCardProps): JSX.Element {
   const perpetualLeverage = t.kind === "risk" ? t.auto ?? t.perpetual : undefined;
   const autoLeverage = perpetualLeverage?.leverageCap !== undefined || perpetualLeverage?.leverage === undefined;
   const leverageValue = autoLeverage ? perpetualLeverage?.leverageCap ?? defaultLeverageCap : perpetualLeverage?.leverage ?? 1;
@@ -426,7 +427,16 @@ function TemplateCard({ t, palette, dup, chartBindingDup, isFirst, isLast, rawEd
           {!t.perpetual && <label style={fieldGroup}>Protection mode <select aria-label="Protection mode" className="field" value={t.protection?.mode??"FIXED"} onChange={e=>patch(t.id,{protection:e.target.value==="FIXED"?undefined:{...(t.protection??newTrailConfig()),mode:e.target.value,pricing:"CUSHION",cushion:t.sellCushion}})}>
             <option value="FIXED">Fixed</option><option value="PRICE">Trail Price</option><option value="PERCENT">Trail Percent</option><option value="CANDLE">Candle Trail</option></select></label>}
           {t.protection && <TrailEditor value={t.protection} lockMode lockSessions cushionOnly hideCushion onChange={c=>patch(t.id,{protection:c})}/>}
-          <label style={fieldGroup}>Risk budget
+          {!t.perpetual && <label style={fieldGroup}>Stock risk source
+            <select className="field" value={t.useGlobalStockRisk ? "global" : "preset"}
+              onChange={e => patch(t.id, { useGlobalStockRisk: e.target.value === "global" ? true : undefined })}>
+              <option value="preset">Preset risk</option>
+              <option value="global" disabled={!globalRiskConfigured && !t.useGlobalStockRisk}>Global Risk</option>
+            </select>
+            {!globalRiskConfigured && <small>Set Global Risk in the Top Bar.</small>}
+          </label>}
+          {(!t.useGlobalStockRisk || t.auto || t.perpetual) && <>
+          <label style={fieldGroup}>{t.auto && t.useGlobalStockRisk ? "Perpetual risk budget" : "Risk budget"}
             <select aria-label={`risk-mode-${t.id}`} className="field" value={t.mode}
               onChange={(e) => patch(t.id,{mode:e.target.value as RiskEntryTemplate["mode"]})}>
               <option value="Dollar">{t.auto ? "Fixed risk (USD or USDT)" : t.perpetual ? "USDT risk" : "Dollar risk"}</option>
@@ -434,11 +444,12 @@ function TemplateCard({ t, palette, dup, chartBindingDup, isFirst, isLast, rawEd
               {!t.perpetual && !t.auto && <option value="BuyingPowerPct">Risk BP %</option>}
             </select>
           </label>
-          <label style={fieldGroup}>Risk value
+          <label style={fieldGroup}>{t.auto && t.useGlobalStockRisk ? "Perpetual risk value" : "Risk value"}
             <input aria-label={`risk-value-${t.id}`} className="field" type="number" min="0" step="any" max={t.mode === "Dollar" ? undefined : 100}
               value={rawEdits[`${t.id}:risk`] ?? t.value} onBlur={() => clearRawEdit(`${t.id}:risk`)}
               onChange={(e) => {setRawEdit(`${t.id}:risk`,e.target.value); patch(t.id,{value:Number(e.target.value)});}} />
           </label>
+          </>}
           {(["buyCushion","sellCushion"] as const).filter(key => !t.perpetual || key === "buyCushion").map(key => {
             const pctKey = key === "buyCushion" ? "entryStopDistancePct" : "protectionStopDistancePct";
             const pct = t.perpetual ? undefined : t[pctKey];
@@ -682,8 +693,9 @@ function TemplateCard({ t, palette, dup, chartBindingDup, isFirst, isLast, rawEd
   );
 }
 
-export function OrderSettingsSection({ config, onSave, toast, onClose, commands, exec }: {
+export function OrderSettingsSection({ config, globalRiskConfigured = false, onSave, toast, onClose, commands, exec }: {
   config: OrderConfig; onSave: (next: OrderConfig) => void; toast?: ToastApi; onClose?: () => void;
+  globalRiskConfigured?: boolean;
   commands?: { sendCommand(name: string, args: unknown): Promise<AckMsg> } | undefined; exec?: ExecStore | undefined;
 }): JSX.Element {
   const { palette } = useTheme();
@@ -879,6 +891,7 @@ export function OrderSettingsSection({ config, onSave, toast, onClose, commands,
   }]);
   const addRisk = () => setTemplates((ts) => [...ts, {
     kind: "risk", id: nextTemplateId("risk", ts), label: "Chart Risk Entry", mode: "Dollar", value: 100,
+    ...(globalRiskConfigured ? { useGlobalStockRisk: true } : {}),
     buyCushion: { value: 0, unit: "$" }, sellCushion: { value: 0, unit: "$" },
   }]);
   // Reset replaces every template wholesale, so any live rawEdits entry —
@@ -947,7 +960,7 @@ export function OrderSettingsSection({ config, onSave, toast, onClose, commands,
       <div style={sectionLabel}>TEMPLATES</div>
       {templates.map((t, i) => (
         <TemplateCard
-          key={t.id} t={t} palette={palette} dup={isDup(t)}
+          key={t.id} t={t} globalRiskConfigured={globalRiskConfigured} palette={palette} dup={isDup(t)}
           chartBindingDup={t.kind === "place" && !!t.chartBinding && duplicateChartBindings.has(t.chartBinding)}
           isFirst={i === 0} isLast={i === templates.length - 1}
           rawEdits={rawEdits} setRawEdit={setRawEdit} clearRawEdit={clearRawEdit}

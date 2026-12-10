@@ -48,6 +48,7 @@ export interface TopBarProps {
   commands?: TopBarCommands;
   targetCue?: HotkeyTargetCue;
   targetVenue?: VenueStatus | undefined;
+  chartRisk?: React.ReactNode;
   following?: {
     enabled: boolean;
     source: string | undefined;
@@ -195,7 +196,7 @@ export function TopBar(p: TopBarProps): JSX.Element {
       ? "Waiting for Watchlist" : scannerSyncStatusText(following.status)
     : "Choose a Scanner or Watchlist";
   return (
-    <div className="top-bar" data-testid="top-bar" style={{ display: "grid", gridTemplateColumns: "minmax(max-content, 1fr) minmax(0, auto) minmax(max-content, 1fr)", alignItems: "center", gap: 10,
+    <div className="top-bar" data-testid="top-bar" style={{ display: "grid", alignItems: "center", gap: 10,
       padding: "7px 12px", background: palette.surface, borderBottom: `1px solid ${palette.border}` }}>
       <div className="top-bar-left" style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
         <span className="serif" style={{ fontWeight: 600, fontSize: 14 }}>eTape</span>
@@ -207,6 +208,7 @@ export function TopBar(p: TopBarProps): JSX.Element {
         <TargetCue cue={cue} venueStatus={p.targetVenue} palette={palette} commands={p.commands} />
       </div>
       <div className="top-bar-actions" style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 10, minWidth: 0 }}>
+        {p.chartRisk}
         {following && <Button aria-label="Following" aria-pressed={following.enabled}
           disabled={!following.source && !following.enabled} onClick={following.onToggle}
           title={followingStatus}>

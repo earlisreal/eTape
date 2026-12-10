@@ -6,6 +6,7 @@ import { LinkGroups } from "../../linkGroups";
 import type { ChartApiFacade } from "../../../render/chart/ChartApiFacade";
 import { getTvChrome } from "../../../render/chart/tvTheme";
 import { initiateChartRiskEntry, type RiskEntryTemplate } from "../../exec/actionTemplate";
+import type { GlobalChartRisk } from "../../exec/globalChartRisk";
 import { ChartRiskEntry } from "./ChartRiskEntry";
 import { ThemeProvider } from "../../ThemeProvider";
 import { ToastProvider } from "../../Toast";
@@ -34,14 +35,43 @@ function mount(auto = false, preset = template, chartSymbol = preset.perpetual ?
         return { route: "ENGINE_HELD", effectiveSession: "EXTENDED", phase: "RTH", deadlineMs: Date.now() + 100000, hasTrustedEligiblePrint: true, lastEligiblePrice: 9, lastEligibleTsMs: Date.now() };
     });
     const layoutRef = { current: () => {} };
-    const element = (symbol = chartSymbol) => <ChartRiskEntry chrome={getTvChrome("light")} panelId="chart" active group={group} symbol={symbol} contextKey="1m" hostRef={{ current: host }} facadeRef={facadeRef} stores={stores} linkGroups={linkGroups} config={{ activeVenue: venue, templates: [preset], chartRiskAutoSend: auto }} configLoaded activeTool="select" chooserOpenRef={{ current: false }} layoutRef={layoutRef} sendCommand={sendCommand} sendQuery={sendQuery}/>;
+    const hostRef = { current: host };
+    const config = { activeVenue: venue, templates: [preset], chartRiskAutoSend: auto };
+    const element = (symbol = chartSymbol, globalRisk?: GlobalChartRisk) => <ChartRiskEntry chrome={getTvChrome("light")} panelId="chart" active group={group} symbol={symbol} contextKey="1m" hostRef={hostRef} facadeRef={facadeRef} stores={stores} linkGroups={linkGroups} config={config} configLoaded globalRisk={globalRisk} activeTool="select" chooserOpenRef={{ current: false }} layoutRef={layoutRef} sendCommand={sendCommand} sendQuery={sendQuery}/>;
     const result = render(element(), { container: host, wrapper: ({ children }) => <ThemeProvider><ToastProvider>{children}</ToastProvider></ThemeProvider> });
     sendCommand.mockClear();
-    return { ...result, host, sendCommand, sendQuery, facadeRef, layoutRef, stores, changeSymbol: (symbol: string) => {
+    return { ...result, host, sendCommand, sendQuery, facadeRef, layoutRef, stores,
+      setGlobalRisk: (risk: GlobalChartRisk) => result.rerender(element(chartSymbol, risk)), changeSymbol: (symbol: string) => {
         linkGroups.focus("green", symbol);
         result.rerender(element(symbol));
     } };
 }
+
+it("keeps the captured Global Risk for an open chart entry and uses the new mode on the next entry", async () => {
+    const preset: RiskEntryTemplate = { ...template, useGlobalStockRisk: true };
+    const { host, sendCommand, setGlobalRisk } = mount(false, preset);
+    const point = { pointerId: 1, button: 0, clientX: 100, clientY: 200 };
+    const release = { ...point, clientX: 150, clientY: 220 };
+    setGlobalRisk({ mode: "Dollar", values: { Dollar: 40 } });
+    initiateChartRiskEntry(preset);
+    fireEvent.pointerDown(host, point);
+    fireEvent.pointerMove(window, release);
+    fireEvent.pointerUp(window, release);
+
+    setGlobalRisk({ mode: "BuyingPowerPct", values: { Dollar: 40, BuyingPowerPct: 0.06 } });
+    fireEvent.keyDown(window, { key: "Enter" });
+    await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry",
+        expect.objectContaining({ mode: "Dollar", value: 40, maxQty: 200 })));
+    await waitFor(() => expect(host.dataset.riskEntryActive).toBeUndefined());
+
+    initiateChartRiskEntry(preset);
+    fireEvent.pointerDown(host, point);
+    fireEvent.pointerMove(window, release);
+    fireEvent.pointerUp(window, release);
+    fireEvent.keyDown(window, { key: "Enter" });
+    await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry",
+        expect.objectContaining({ mode: "BuyingPowerPct", value: 0.06, maxQty: 300 })));
+});
 function seedMexcContract(stores: ReturnType<typeof makeStores>) {
     stores.quote.apply({ kind: "snapshot", topic: "md.quote", payload: { symbol: mexcSymbol, mark: 10, bid: 9.9, ask: 10.1, contract: {
         base: "BTC", settlement: "USDT", priceTick: "0.1", multiplier: "0.1", quantityStep: 1,
