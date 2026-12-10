@@ -5,6 +5,9 @@ and footer. Content scrolls independently; narrow windows move navigation into
 a horizontal row. Orders & hotkeys, Venues & creds, and Data & storage keep
 their Save button in the same fixed footer, beside Done. General changes save
 immediately. Broker cards test connections; Save persists venue and limit edits.
+The **Show Lock Trading button** preference applies to every Top Bar. The
+unchecked setting hides **Lock Trading** while unlocked. **Unlock Trading**
+appears whenever the engine reports that trading is locked.
 Closing or leaving Orders & hotkeys discards unsaved template edits. Adding a
 template creates an independent card. Saved templates that share an ID become
 independently editable on load, and existing Deck buttons keep their targets.

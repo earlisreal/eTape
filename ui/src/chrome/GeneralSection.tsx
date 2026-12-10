@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { useTheme } from "./ThemeProvider";
 import { useChartPreferences } from "./ChartPreferencesProvider";
+import { useLockTradingPreference } from "./LockTradingPreference";
 import { AppearanceSection } from "./AppearanceSection";
 import { SoundsSection } from "../sound/SoundsSection";
 import { BackupPanel } from "./BackupPanel";
@@ -25,6 +26,7 @@ export function GeneralSection(
 ): JSX.Element {
   const { palette } = useTheme();
   const chartPreferences = useChartPreferences();
+  const lockTrading = useLockTradingPreference();
   const oc = useOrderConfig();
   // Only local state on this page: a staging value for the buffer field's
   // in-progress typed text (see StepField's own comment) — the displayed
@@ -95,6 +97,18 @@ export function GeneralSection(
           Automatically unlock trading on startup
         </label>
         <div style={noteStyle}>Trading starts locked each session for safety. Enable to unlock it automatically once eTape connects.</div>
+        <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <input type="checkbox" checked={lockTrading.showLockTrading} disabled={lockTrading.saving}
+            aria-describedby="show-lock-trading-help"
+            onChange={(e) => {
+              void lockTrading.save(e.target.checked).catch((error: unknown) => toast.push({
+                level: "danger",
+                text: error instanceof Error ? error.message : "Could not save Lock Trading button preference.",
+              }));
+            }} />
+          Show Lock Trading button
+        </label>
+        <div id="show-lock-trading-help" style={noteStyle}>Unlock Trading is always available when trading is locked.</div>
       </div>
     </div>
   );

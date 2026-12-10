@@ -24,6 +24,11 @@ close first. General preferences save as you go. Orders & hotkeys requires Save
 before closing or switching sections. See the [chrome guide](src/chrome/README.md)
 for the interaction conventions.
 
+**Settings → General → Trading → Show Lock Trading button** is checked by
+default. Uncheck it to free space in the Top Bar while trading is unlocked.
+**Unlock Trading** appears whenever trading is locked. Check the preference
+again to restore the manual lock button. The setting saves across workspaces.
+
 Search **Crypto List** for USDT perpetuals and open a contract in its Link Group.
 Time & Sales, DOM Ladder, and Order Ticket also offer **Browse USDT perpetuals**
 next to the symbol. Add the MEXC

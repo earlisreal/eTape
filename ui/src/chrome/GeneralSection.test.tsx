@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { GeneralSection } from "./GeneralSection";
+import { LockTradingPreferenceProvider } from "./LockTradingPreference";
 import { AppProviders } from "../test/providers";
 import type { ToastApi } from "./Toast";
 import type { Workspace } from "./workspace";
@@ -20,6 +21,25 @@ function renderSection() {
 }
 
 describe("GeneralSection", () => {
+  it("saves the default-on Lock Trading button preference independently", async () => {
+    let saved: unknown;
+    const commands = {
+      sendCommand: vi.fn(async (name: string, args: unknown) => {
+        if (name === "SetConfig") saved = (args as { value: unknown }).value;
+        return { status: "accepted", value: saved };
+      }),
+    };
+    render(<AppProviders><LockTradingPreferenceProvider commands={commands}>
+      <GeneralSection getWorkspace={mkWorkspace} onImportWorkspace={() => {}} toast={mkToast()} />
+    </LockTradingPreferenceProvider></AppProviders>);
+    const toggle = screen.getByRole("checkbox", { name: "Show Lock Trading button" }) as HTMLInputElement;
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.checked).toBe(false));
+    expect(commands.sendCommand.mock.calls.filter(([name]) => name !== "GetConfig"))
+      .toEqual([["SetConfig", { key: "showLockTradingButton", value: false }]]);
+  });
+
   it("offers an off-by-default global Volume Overlap setting", () => {
     renderSection();
     const toggle = screen.getByLabelText("Overlap volume") as HTMLInputElement;

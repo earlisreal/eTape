@@ -36,6 +36,7 @@ import { GlobalChartRiskControl } from "./exec/GlobalChartRiskControl";
 import { normalizeSymbol } from "./symbol";
 import { useHotkeys } from "./exec/useHotkeys";
 import { useAutoUnlockOnStartup } from "./exec/useAutoUnlockOnStartup";
+import { useLockTradingPreference } from "./LockTradingPreference";
 import { useSoundWiring } from "../sound/useSoundWiring";
 import { PriceAlertNotifications } from "./alerts/PriceAlertNotifications";
 import { AlertNavigation } from "./alerts/navigation";
@@ -182,6 +183,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
   const toast = useToasts();
   const oc = useOrderCommands(commands, stores.exec, toast);
   const orderConfig = useOrderConfig();
+  const { showLockTrading } = useLockTradingPreference();
   const [windowId] = useState(() => crypto.randomUUID());
   const alertNavigation = useMemo(() => new AlertNavigation(windowId, workspaceName), [windowId, workspaceName]);
   useEffect(() => alertNavigation.start(), [alertNavigation]);
@@ -1187,6 +1189,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
                   ? { ...scannerPlan.watchlistPage, onMove: moveWatchlistPage } : undefined,
               } : undefined}
             onArmToggle={() => (armed ? oc.disarm() : oc.arm())}
+            showLockTrading={showLockTrading}
             onAddPanel={() => setAddOpen((v) => !v)} addPanelRef={setAddAnchor} addPanelOpen={addOpen}
             onNewWindow={onNewWindow}
             onOpenSettings={() => setSettings({ open: true, section: "general" })}

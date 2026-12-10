@@ -76,6 +76,14 @@ describe("TopBar", () => {
     fireEvent.click(chip);
     expect(base.onArmToggle).toHaveBeenCalled();
   });
+  it("hides Lock Trading while keeping Unlock Trading available", () => {
+    const onArmToggle = vi.fn();
+    const view = render(<ThemeProvider><TopBar {...base} armed showLockTrading={false} onArmToggle={onArmToggle} /></ThemeProvider>);
+    expect(screen.queryByTestId("arm-chip")).toBeNull();
+    view.rerender(<ThemeProvider><TopBar {...base} showLockTrading={false} onArmToggle={onArmToggle} /></ThemeProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "UNLOCK TRADING" }));
+    expect(onArmToggle).toHaveBeenCalledOnce();
+  });
   it("has no link-group symbol boxes", () => {
     render(<ThemeProvider><TopBar {...base} /></ThemeProvider>);
     expect(screen.queryByLabelText(/focus green/i)).toBeNull();

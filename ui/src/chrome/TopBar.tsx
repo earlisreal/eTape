@@ -37,6 +37,7 @@ export interface TopBarProps {
   workspaceName: string;
   health: HealthStore;
   armed: boolean;
+  showLockTrading?: boolean;
   onArmToggle: () => void;
   onAddPanel: () => void;
   addPanelRef?: React.Ref<HTMLButtonElement>;
@@ -232,7 +233,7 @@ export function TopBar(p: TopBarProps): JSX.Element {
         <Button onClick={p.onNewWindow}>⧉ New window</Button>
         <Button aria-label="Practice" title="Practice: synthetic demo market" onClick={p.onOpenPractice}>▶ Practice</Button>
         <Button aria-label="Settings" onClick={p.onOpenSettings}>⚙ Settings</Button>
-        <Button data-testid="arm-chip" onClick={p.onArmToggle}
+        {(!p.armed || p.showLockTrading !== false) && <Button data-testid="arm-chip" onClick={p.onArmToggle}
           style={{ fontWeight: 600, letterSpacing: ".08em",
             // Fixed width sized to the longer "UNLOCK TRADING" label (measured
             // 149px) so toggling the shorter "LOCK TRADING" label doesn't
@@ -257,7 +258,7 @@ export function TopBar(p: TopBarProps): JSX.Element {
             <LockIcon open={p.armed} />
             {p.armed ? "LOCK TRADING" : "UNLOCK TRADING"}
           </span>
-        </Button>
+        </Button>}
       </div>
     </div>
   );

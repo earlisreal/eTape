@@ -15,6 +15,7 @@
 import type { ReactNode } from "react";
 import { ThemeProvider } from "../chrome/ThemeProvider";
 import { ChartPreferencesProvider } from "../chrome/ChartPreferencesProvider";
+import { LockTradingPreferenceProvider } from "../chrome/LockTradingPreference";
 import { OrderConfigProvider } from "../chrome/exec/useOrderConfig";
 import { SoundConfigProvider } from "../sound/SoundConfigProvider";
 import type { AckMsg } from "../wire/contract";
@@ -30,7 +31,7 @@ export function AppProviders({ children }: { children: ReactNode }): JSX.Element
       <OrderConfigProvider commands={testCommands}>
         <SoundConfigProvider commands={testCommands}>
           <ChartPreferencesProvider commands={testCommands}>
-            {children}
+            <LockTradingPreferenceProvider commands={testCommands}>{children}</LockTradingPreferenceProvider>
           </ChartPreferencesProvider>
         </SoundConfigProvider>
       </OrderConfigProvider>

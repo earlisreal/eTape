@@ -13,6 +13,7 @@ import { AppShell } from "./chrome/AppShell";
 import { ReconnectOverlay } from "./chrome/ReconnectOverlay";
 import { ThemeProvider } from "./chrome/ThemeProvider";
 import { ChartPreferencesProvider } from "./chrome/ChartPreferencesProvider";
+import { LockTradingPreferenceProvider } from "./chrome/LockTradingPreference";
 import { ToastProvider } from "./chrome/Toast";
 import { OrderConfigProvider } from "./chrome/exec/useOrderConfig";
 import { SoundConfigProvider } from "./sound/SoundConfigProvider";
@@ -217,11 +218,13 @@ export function App({ workspaceName }: { workspaceName: string }): JSX.Element {
         <OrderConfigProvider commands={commands}>
           <SoundConfigProvider commands={commands}>
             <ChartPreferencesProvider commands={commands}>
-              <ReconnectOverlay state={state}>
-                <AppShell workspaceName={workspaceName} stores={stores} scheduler={scheduler}
-                  workspaceStore={workspaceStore} linkGroups={linkGroups} demandRegistry={demandRegistry} commands={commands}
-                  engineState={state} onTransitionApplied={() => reannounceGate.onTransitionApplied()} />
-              </ReconnectOverlay>
+              <LockTradingPreferenceProvider commands={commands}>
+                <ReconnectOverlay state={state}>
+                  <AppShell workspaceName={workspaceName} stores={stores} scheduler={scheduler}
+                    workspaceStore={workspaceStore} linkGroups={linkGroups} demandRegistry={demandRegistry} commands={commands}
+                    engineState={state} onTransitionApplied={() => reannounceGate.onTransitionApplied()} />
+                </ReconnectOverlay>
+              </LockTradingPreferenceProvider>
             </ChartPreferencesProvider>
           </SoundConfigProvider>
         </OrderConfigProvider>
