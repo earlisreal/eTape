@@ -1,4 +1,5 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
+import { createPortal } from "react-dom";
 import type { PanelProps } from "./registry";
 import type { ScannerFilters, ScannerSession } from "../../wire/contract";
 import { useTheme } from "../ThemeProvider";
@@ -80,6 +81,8 @@ const defaultSortForVisibleColumns = (mode: ScannerFilters["mode"], settings: Co
 };
 
 const unitScale = (unit: "K" | "M") => unit === "K" ? 1_000 : 1_000_000;
+const FILTER_POPOVER_WIDTH = 220;
+const FILTER_POPOVER_INSET = 8;
 
 export function ScannerPanel(
   { config, scannerId = "legacy", stores, linkGroups, commands, onConfigChange, group: groupProp, scannerSync }: PanelProps,
@@ -119,6 +122,7 @@ export function ScannerPanel(
       || JSON.stringify(previous) !== JSON.stringify(cv.filters))) setAppliedFilters(null);
   }, [appliedFilters, cv.filters]);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filterPosition, setFilterPosition] = useState<CSSProperties>();
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [draft, setDraft] = useState<ScannerFilters>(() => scannerFiltersFromSettings(config.settings));
   const filtersRef = useRef<HTMLDivElement>(null);
@@ -175,6 +179,25 @@ export function ScannerPanel(
 
   const openFilters = () => { setColumnsOpen(false); setDraft(filters); setFiltersOpen(true); };
   const openColumns = () => { setFiltersOpen(false); setColumnsOpen(true); };
+  useLayoutEffect(() => {
+    const anchor = filterTriggerRef.current;
+    if (!filtersOpen || !anchor) return;
+    const place = () => {
+      const rect = anchor.getBoundingClientRect();
+      const inset = FILTER_POPOVER_INSET;
+      const top = rect.bottom + 4;
+      const above = rect.top - 4 - inset;
+      const below = window.innerHeight - top - inset;
+      const left = Math.max(inset, Math.min(rect.left, window.innerWidth - FILTER_POPOVER_WIDTH - inset));
+      setFilterPosition(above > below
+        ? { left, bottom: window.innerHeight - rect.top + 4, maxHeight: above }
+        : { left, top, maxHeight: below });
+    };
+    place();
+    filtersRef.current?.focus({ preventScroll: true });
+    window.addEventListener("resize", place);
+    return () => window.removeEventListener("resize", place);
+  }, [filtersOpen]);
   useDismissibleLayer(filtersRef, () => setFiltersOpen(false), { enabled: filtersOpen, anchor: filterTriggerRef.current });
   useDismissibleLayer(columnsRef, () => setColumnsOpen(false), { enabled: columnsOpen, anchor: columnsTriggerRef.current });
   const invalidPriceRange = !Number.isFinite(draft.minPrice) || !Number.isFinite(draft.maxPrice)
@@ -196,6 +219,7 @@ export function ScannerPanel(
       persistOrdinarySort(next);
     }
     setFiltersOpen(false);
+    filterTriggerRef.current?.focus();
   };
   const resetDefaults = () => setDraft(DEFAULT_SCANNER_FILTERS);
   const clickSort = (col: string) => {
@@ -248,9 +272,10 @@ export function ScannerPanel(
       </ScannerHeader>
       {!cv.refreshedAt && cv.rows.length === 0 && <div style={{ padding: "6px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Waiting for scanner data…</div>}
       {!cv.refreshedAt && cv.rows.length > 0 && <div role="status" style={{ padding: "6px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Quote snapshots pending for visible symbols…</div>}
-      {filtersOpen && (
-        <div ref={filtersRef} className="popover" style={{ top: headerSlot === undefined ? 30 : 6, left: headerSlot === undefined ? 8 : undefined, right: headerSlot === undefined ? undefined : 8, width: 220 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      {filtersOpen && createPortal(
+        <div ref={filtersRef} className="popover scanner-filters-popover" role="dialog" aria-label="Scanner filters"
+          tabIndex={-1} style={{ ...filterPosition, width: FILTER_POPOVER_WIDTH }}>
+          <div className="scanner-filters-fields">
             <label>rank <select aria-label="rank mode" value={draft.mode} onChange={(e) => setDraft({ ...draft, mode: e.target.value as ScannerFilters["mode"] })}><option value="gainers">Top gainers</option><option value="losers">Top losers</option><option value="most_active">Most active</option><option value="session_volume">Session Volume</option></select></label>
             {draft.mode !== "most_active" && draft.mode !== "session_volume" && <label>{draft.mode === "gainers" ? "min gain %" : "min loss %"} <input aria-label={draft.mode === "gainers" ? "min gain %" : "min loss %"} type="number" min="0" value={draft.minChangePct} onChange={(e) => setDraft({ ...draft, minChangePct: Math.max(0, Number(e.target.value)) })} style={{ width: 60 }} /></label>}
             <label>float ≤ <input aria-label="float cap" type="number" min="0" value={draft.maxFloatShares === null ? "" : draft.maxFloatShares / unitScale(draft.floatUnit)} onChange={(e) => setDraft({ ...draft, maxFloatShares: e.target.value === "" ? null : Number(e.target.value) * unitScale(draft.floatUnit) })} style={{ width: 70 }} /><select aria-label="float unit" value={draft.floatUnit} onChange={(e) => setDraft({ ...draft, floatUnit: e.target.value as "K" | "M" })}><option>K</option><option>M</option></select></label>
@@ -262,12 +287,12 @@ export function ScannerPanel(
             <label>price ≤ <input aria-label="price ≤" type="number" min="0" step="any" value={draft.maxPrice === 0 ? "" : draft.maxPrice} onChange={(e) => setDraft({ ...draft, maxPrice: e.target.value === "" ? 0 : Math.max(0, Number(e.target.value)) })} style={{ width: 70 }} /></label>
             {invalidPriceRange && <div role="alert" style={{ color: palette.down }}>Minimum price must be no greater than maximum price</div>}
             {cv.refreshedAt && <span className="mono" title={cv.rows.length > 0 ? "Oldest visible row's latest successful quote snapshot" : cv.discoveryAt ? `Candidate discovery updated ${formatTapeTime(cv.discoveryAt)}` : "Candidate discovery time unavailable"} style={{ color: palette.textMuted, whiteSpace: "nowrap" }}>{cv.rows.length > 0 ? "oldest quote" : "updated"} {formatTapeTime(cv.refreshedAt)}</span>}
-            <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
-              <Button onClick={resetDefaults}>Reset defaults</Button>
-              <Button variant="primary" disabled={invalidPriceRange} onClick={applyFilters}>Apply</Button>
-            </div>
           </div>
-        </div>
+          <div className="scanner-filters-actions">
+            <Button onClick={resetDefaults}>Reset defaults</Button>
+            <Button variant="primary" disabled={invalidPriceRange} onClick={applyFilters}>Apply</Button>
+          </div>
+        </div>, document.body,
       )}
       {scannerSync && <ScannerSyncControl sync={scannerSync} />}
       {(

@@ -101,6 +101,10 @@ header to sort or a row to select it. Single-clicking a row in Scanner or
 Watchlist applies the same thin accent outline. Clicking a new Scanner hit
 clears its left-edge marker.
 
+Open Scanner filters with the gear in its header. The popup opens above the
+docked panels, and its fields scroll in short windows to keep **Apply** visible.
+Press Escape or click outside to discard the draft.
+
 Add **Scanner History** to review when a symbol first appeared on one
 Scanner Board. Choose a Scanner from the workspace and a New York date.
 The newest hits are first, with the hit time, price, float, and session volume

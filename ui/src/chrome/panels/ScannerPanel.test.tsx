@@ -220,7 +220,7 @@ describe("ScannerPanel", () => {
       const filters = within(slot).getByRole("button", { name: "filters" });
       expect(filters.textContent).toBe("");
       fireEvent.click(filters);
-      expect(within(container).getByText(/oldest quote/i)).toBeTruthy();
+      expect(within(screen.getByRole("dialog", { name: "Scanner filters" })).getByText(/oldest quote/i)).toBeTruthy();
       const sync = within(container).getByTestId("scanner-sync-control");
       const summary = within(container).getByTestId("scanner-filter-summary");
       expect(within(summary).queryByText(/oldest quote/i)).toBeNull();

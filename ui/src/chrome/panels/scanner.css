@@ -12,6 +12,12 @@
   border: 0; background: transparent; color: var(--text-muted); cursor: pointer;
 }
 .scanner-sound[aria-pressed="false"], .scanner-header-icon:hover { color: var(--text); }
+.popover.scanner-filters-popover {
+  position: fixed; z-index: 1000; display: flex; flex-direction: column; gap: 10px; font-size: 12px;
+}
+.scanner-filters-fields { display: flex; flex-direction: column; gap: 6px; min-height: 0; overflow: auto; }
+.scanner-filters-fields > * { flex-shrink: 0; }
+.scanner-filters-actions { display: flex; flex-shrink: 0; justify-content: space-between; }
 .scanner-sync {
   display: flex; align-items: center; gap: 6px; padding: 3px 8px;
   border-bottom: 1px solid var(--border); min-width: 0;
