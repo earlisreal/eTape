@@ -43,6 +43,8 @@ interface Props {
 
 interface Group { key: string; price: number; kind: ChartOrderMarker["kind"]; markers: ChartOrderMarker[]; pending?: Pending }
 
+const ABOVE_ORIGINAL_BUDGET = "ABOVE ORIGINAL BUDGET";
+
 function priceText(price: number): string { return price < 1 ? price.toFixed(4) : price.toFixed(2); }
 function markerPriceText(marker: ChartOrderMarker, price: number): string {
   return marker.order.symbol.startsWith("PERP.") ? String(price) : priceText(price);
@@ -176,14 +178,23 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
     const sized=riskEntrySize({kind:"risk",id:entry.id,label:"Risk",mode:risk.mode === "CashPct" ? "CashPct" : risk.mode === "BuyingPowerPct" ? "BuyingPowerPct" : "Dollar",value:risk.budget,buyCushion:risk.buyCushion,sellCushion:risk.sellCushion,
       ...(stopDistance ? {entryStopDistancePct:risk.entryStopDistancePct,protectionStopDistancePct:risk.protectionStopDistancePct} : {})},
       entryTrigger,sellTrigger,latest.current.availableCash ?? 0,latest.current.buyingPower ?? 0,risk.budget,short,undefined,risk.fractional);
-    const qty=locked?entry.qty:risk.sharedEntryId && stopDistance?Math.min(entry.qty,sized.qty):sized.qty;
+    const filledProtection = locked && !isEntry && entry.executedQty > 0;
+    let qty = sized.qty;
+    if (filledProtection) {
+      qty = all.find(o => o.id === order.id)?.leavesQty ?? order.leavesQty;
+    } else if (locked) {
+      qty = entry.qty;
+    } else if (risk.sharedEntryId && stopDistance) {
+      qty = Math.min(entry.qty, qty);
+    }
     if (stopDistance) {
       const money = (amount:number) => amount.toLocaleString("en-US", {style:"currency",currency:"USD"});
       return {qty,plannedQty:entry.qty,limit:isEntry?sized.buyLimit:sized.sellLimit,
         detail:`${formatExecutionQuantity(qty)} shares · Entry limit ${priceText(sized.buyLimit)} · Protection limit ${priceText(sized.sellLimit)} · Est. risk ${money(qty * Math.abs(sized.buyLimit-sized.sellLimit))} · Loss at drawn prices ${money(qty * sized.gap)}`};
     }
-    const aboveBudget=qty*Math.max(0,short ? sell-buy : buy-sell)>risk.budget+0.005;
-    return {qty,plannedQty:entry.qty,limit,aboveBudget,detail:`${qty} shares${aboveBudget?" · ABOVE ORIGINAL BUDGET":""}`};
+    const entryPrice = filledProtection && entry.avgFillPrice > 0 ? entry.avgFillPrice : buy;
+    const aboveBudget = qty * Math.max(0, short ? sell - entryPrice : entryPrice - sell) > risk.budget + 0.005;
+    return {qty,plannedQty:entry.qty,limit,aboveBudget,detail:`${qty} shares${aboveBudget ? ` · ${ABOVE_ORIGINAL_BUDGET}` : ""}`};
   };
   const sideText = (marker: ChartOrderMarker) => markerSide(marker) === "BUY" || markerSide(marker) === "COVER" ? "B" : "S";
   const tooltip = (marker: ChartOrderMarker, price = marker.price, proposed = false) => {
@@ -319,7 +330,11 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
       const proposal = riskProposal(drag.current.marker, price);
       drag.current.previewQty = proposal.qty;
       const status = row.querySelector<HTMLElement>("[data-order-status]");
-      if (status) { status.textContent = proposal.aboveBudget ? "ABOVE ORIGINAL BUDGET" : status.dataset.status ?? ""; status.style.display = status.textContent ? "block" : "none"; }
+      if (status) {
+        const confirmedStatus = status.dataset.status ?? "";
+        status.textContent = proposal.aboveBudget ? ABOVE_ORIGINAL_BUDGET : confirmedStatus === ABOVE_ORIGINAL_BUDGET ? "" : confirmedStatus;
+        status.style.display = status.textContent ? "block" : "none";
+      }
     }
     pillLayer.current?.sync();
   };
@@ -553,7 +568,7 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
       const closeStatus = wholePositionCloseStatus(first.order);
       const status = action ? action.outcome === "unknown" ? "UNKNOWN — verify Orders" : action.kind === "cancel" ? "CANCEL REQUESTED" : "MODIFY REQUESTED"
         : first.phase === "WAITING_QUOTE" && first.order.perpetualRisk ? "WAITING FOR QUOTE"
-          : closeStatus ?? (phaseWarning || paused ? first.phase : riskProposal(first, first.price).aboveBudget ? "ABOVE ORIGINAL BUDGET" : "");
+          : closeStatus ?? (phaseWarning || paused ? first.phase : riskProposal(first, first.price).aboveBudget ? ABOVE_ORIGINAL_BUDGET : "");
       const ids = group.markers.map(markerId);
       const id = markerId(first);
       const plannedStop = first.kind === "pending-protection";

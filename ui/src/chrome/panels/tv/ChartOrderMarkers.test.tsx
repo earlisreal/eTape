@@ -135,6 +135,44 @@ describe("ChartOrderMarkers", () => {
     expect(screen.getByTestId("order-label-protect")).toBeTruthy();
     expect(screen.queryByRole("button",{name:"Convert to trail"})).toBeNull();
   });
+  it.each([
+    { entrySide: "BUY", exitSide: "SELL", entryLimit: 112, initialStop: 90, tightenedStop: 104 },
+    { entrySide: "SHORT", exitSide: "COVER", entryLimit: 88, initialStop: 110, tightenedStop: 96 },
+  ] as const)("clears above-budget protection during a $entrySide stop drag past the fill", ({ entrySide, exitSide, entryLimit, initialStop, tightenedStop }) => {
+    const entry: Order = { ...base, side: entrySide, type: "STOP_LIMIT", stopPrice: 100, limitPrice: entryLimit,
+      status: "FILLED", executedQty: 10, avgFillPrice: 100, leavesQty: 0,
+      held: { phase: "WORKING", childClientId: base.id, deadlineMs: 9999999999999 },
+      riskEntry: { stopId: "protect", budget: 20, mode: "Dollar", buyCushion: { value: 0, unit: "$", bookLevel: 10 },
+        sellCushion: { value: 0, unit: "$", bookLevel: 8 } } };
+    const stop: Order = { ...base, id: "protect", side: exitSide, type: "STOP_LIMIT", qty: 6, leavesQty: 6,
+      limitPrice: initialStop, stopPrice: initialStop, riskEntryId: entry.id, held: { phase: "ARMED", deadlineMs: 9999999999999 } };
+    const { host, sendCommand, unmount } = mount([entry, stop]);
+    const status = host.querySelector("[data-order-status]");
+    expect(status?.textContent).toBe("ABOVE ORIGINAL BUDGET");
+
+    fireEvent.pointerDown(screen.getByTestId("order-label-protect"), { button: 0, pointerId: 1, clientX: 20, clientY: 300 - initialStop });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 20, clientY: 300 - tightenedStop });
+    expect(status?.textContent).toBe("");
+    expect(sendCommand).not.toHaveBeenCalled();
+
+    unmount();
+    const { host: confirmedHost } = mount([entry, { ...stop, limitPrice: tightenedStop, stopPrice: tightenedStop }]);
+    expect(confirmedHost.querySelector("[data-order-status]")?.textContent).toBe("");
+  });
+  it("uses the remaining protected shares and the cushioned stop limit after a partial exit", () => {
+    const entry: Order = { ...base, type: "STOP_LIMIT", stopPrice: 100, limitPrice: 100,
+      status: "FILLED", executedQty: 10, avgFillPrice: 100, leavesQty: 0,
+      held: { phase: "WORKING", childClientId: base.id, deadlineMs: 9999999999999 },
+      riskEntry: { stopId: "protect", budget: 20, mode: "Dollar", buyCushion: { value: 0, unit: "$" }, sellCushion: { value: 5, unit: "$" } } };
+    const stop: Order = { ...base, id: "protect", side: "SELL", type: "STOP_LIMIT", qty: 3, leavesQty: 3,
+      limitPrice: 94, stopPrice: 99, riskEntryId: entry.id, held: { phase: "ARMED", deadlineMs: 9999999999999 } };
+    const { host, unmount } = mount([entry, stop]);
+    expect(host.querySelector("[data-order-status]")?.textContent).toBe("");
+
+    unmount();
+    const { host: widerStopHost } = mount([entry, { ...stop, stopPrice: 97, limitPrice: 92 }]);
+    expect(widerStopHost.querySelector("[data-order-status]")?.textContent).toBe("ABOVE ORIGINAL BUDGET");
+  });
   it("renders a derived trail line, disables price dragging, and submits a scoped parameter edit",async()=>{
     const {host,sendCommand}=mount([{...base,type:"TRAILING_STOP",side:"SELL",stopPrice:99,held:{phase:"ARMED",deadlineMs:9999999999999,trail:{config:{mode:"PRICE",value:1,sessions:{pre:true,rth:true,post:true},pricing:"CUSHION",cushion:{value:0,unit:"$"},offset:{value:0,unit:"$"},buffer:{value:0,unit:"$"}},watermark:100,stop:99,limit:99}}}]);
     const label=screen.getByTestId("order-label-o1");
