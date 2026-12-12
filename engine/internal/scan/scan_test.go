@@ -1537,8 +1537,14 @@ func TestSnapshotRefreshUsesActiveSessionData(t *testing.T) {
 		{"missing extended data", session.PreMarket, rankItem{Last: 7, ChangePct: 6, Volume: 5}, nil, func() *snappb.Snapshot { return marketSnap("A", 1, 90, 80, 999) }, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			fr := &fakeReq{snap: func([]string) (*snappb.Response, error) { return snapResp(tc.makeSn()), nil }}
-			p := newTestPoller(config.Scan{}, fr, &capturePub{})
+			now := et(2026, 7, 8, 8, 0)
+			snapshot := tc.makeSn()
+			if tc.phase == session.RTH {
+				now = et(2026, 7, 8, 10, 0)
+				snapshot.Basic.UpdateTimestamp = proto.Float64(float64(now.Unix()))
+			}
+			fr := &fakeReq{snap: func([]string) (*snappb.Response, error) { return snapResp(snapshot), nil }}
+			p := New(config.Scan{}, fr, &capturePub{}, clock.NewFake(now), nil, nil, nil)
 			items := map[string]rankItem{"US.A": {Symbol: "US.A", Last: 7, ChangePct: 6, Volume: 5}}
 			p.refreshSnapshots(context.Background(), tc.phase, items)
 			got := items["US.A"]

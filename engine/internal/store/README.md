@@ -12,3 +12,8 @@ On startup and after the ET date changes, expiry uses the 30th NYSE trading
 date on or before today. Removing a Scanner leaves its rows available until
 that cutoff. Scanner History uses local storage in both live and demo mode,
 with demo recording into its isolated database.
+
+The Scanner saves one current-cycle checkpoint per Top Gainers or Top Losers
+panel in the scanner_boards table. The checkpoint records the filters and
+last confirmed quote of each admitted symbol. It is separate from Scanner
+History and is pruned as the trading cycle advances.

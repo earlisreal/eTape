@@ -406,7 +406,7 @@ func buildShortInterestResponse(g *Generator, req proto.Message) *shortpb.Respon
 
 // buildSnapshotBasic populates the fields stockinfo.go's snapshotToPayload
 // and scan.go's snapshotBatch actually read (Security, Name, CurPrice,
-// LastClosePrice, Volume, Highest52WeeksPrice, Lowest52WeeksPrice) plus the
+// LastClosePrice, UpdateTimestamp, Volume, Highest52WeeksPrice, Lowest52WeeksPrice) plus the
 // proto2-required singular fields that go unread but still need a value for
 // proto.Marshal to succeed (Type, IsSuspend, ListTime, LotSize, PriceSpread,
 // UpdateTime, HighPrice, OpenPrice, LowPrice, TurnoverRate). Turnover comes
@@ -417,6 +417,7 @@ func buildSnapshotBasic(code string, q feed.Quote, f Fundamentals) *snappb.Snaps
 		Name:                proto.String(wireCode(code)),
 		CurPrice:            proto.Float64(q.Last),
 		LastClosePrice:      proto.Float64(q.PrevClose),
+		UpdateTimestamp:     proto.Float64(float64(q.TsMs) / 1000),
 		Volume:              proto.Int64(q.Volume),
 		Highest52WeeksPrice: proto.Float64(f.High52Wk),
 		Lowest52WeeksPrice:  proto.Float64(f.Low52Wk),

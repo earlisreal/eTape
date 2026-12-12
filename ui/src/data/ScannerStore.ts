@@ -4,7 +4,7 @@ import type {
 } from "../wire/contract";
 
 export interface ScannerRowView extends ScannerRow { isUnseen: boolean; isNewHit: boolean; muted: boolean }
-export interface ScannerSessionView { rows: ScannerRowView[]; refreshedAt: string | null; discoveryAt: string | null; status: ScannerRankPayload["status"] | null; filters: ScannerRankPayload["filters"] | null }
+export interface ScannerSessionView { rows: ScannerRowView[]; refreshedAt: string | null; discoveryAt: string | null; sessionAt?: string; status: ScannerRankPayload["status"] | null; filters: ScannerRankPayload["filters"] | null }
 interface ScannerState { sessions: Record<string, ScannerSessionView> }
 export interface CurrentScannerView { session: ScannerSession | null; rows: ScannerRowView[]; refreshedAt: string | null; discoveryAt: string | null; status: ScannerRankPayload["status"] | null; filters: ScannerRankPayload["filters"] | null }
 const LEGACY_SCANNER = "legacy";
@@ -59,7 +59,7 @@ export class ScannerStore extends ReactStore<ScannerState> {
       return;
     }
     const session = (payload.session || m.key?.split("/").at(-1) || "premarket") as ScannerSession;
-    const { refreshedAt, discoveryAt, status, rows, filters, baseline } = payload;
+    const { refreshedAt, discoveryAt, status, rows, filters, baseline, sessionAt, quietSymbols } = payload;
     const boardSession = `${scannerId}/${session}`;
     const known = this.setFor(this.known, boardSession);
     const unseen = this.setFor(this.unseen, boardSession);
@@ -68,9 +68,10 @@ export class ScannerStore extends ReactStore<ScannerState> {
     // fresh session start, or post-reset): seed it silently so the whole board
     // does not flash/chime at once. Genuinely-new symbols flash on later deltas.
     const isBaseline = m.kind === "snapshot" || baseline || known.size === 0;
+    const quiet = new Set(quietSymbols);
     const newHits: string[] = [];
     const view: ScannerRowView[] = rows.map((row) => {
-      const isNewHit = !isBaseline && !known.has(row.symbol);
+      const isNewHit = !isBaseline && !known.has(row.symbol) && !quiet.has(row.symbol);
       if (isNewHit) { unseen.add(row.symbol); newHits.push(row.symbol); }
       const isUnseen = unseen.has(row.symbol);
       return {
@@ -87,7 +88,10 @@ export class ScannerStore extends ReactStore<ScannerState> {
       };
     });
     for (const row of rows) known.add(row.symbol);
-    this.setSession(boardSession, { rows: view, refreshedAt, discoveryAt, status, filters });
+    this.setSession(boardSession, {
+      rows: view, refreshedAt, discoveryAt, status, filters,
+      ...(sessionAt === undefined ? {} : { sessionAt }),
+    });
     // fired after the map (not inside it) so the row-view build stays a pure transform
     if (newHits.length) this.emittedHits.set(boardSession, new Set(newHits));
     for (const symbol of newHits) {
@@ -101,8 +105,8 @@ export class ScannerStore extends ReactStore<ScannerState> {
     return this.getSnapshot().sessions[`${scannerId}/${session}`] ?? EMPTY_VIEW;
   }
 
-  // The session view with the freshest refreshedAt — the "live" board the
-  // panels follow. Null session until any data arrives.
+  // Follow the engine session even when its rows hold older prices. Older
+  // servers only publish the quote refresh timestamp.
   currentView(scannerId = LEGACY_SCANNER): CurrentScannerView {
     const sessions = this.getSnapshot().sessions;
     const prefix = `${scannerId}/`;
@@ -110,8 +114,9 @@ export class ScannerStore extends ReactStore<ScannerState> {
     let bestT = -Infinity;
     for (const [key, v] of Object.entries(sessions)) {
       if (!key.startsWith(prefix)) continue;
-      if (!v || (!v.refreshedAt && v.rows.length === 0 && v.status !== "paused" && v.status !== "delayed")) continue;
-      const t = v.refreshedAt ? Date.parse(v.refreshedAt) : -Infinity;
+      if (!v || (!v.sessionAt && !v.refreshedAt && v.rows.length === 0 && v.status !== "paused" && v.status !== "delayed")) continue;
+      const stamp = v.sessionAt || v.refreshedAt;
+      const t = stamp ? Date.parse(stamp) : -Infinity;
       const ms = Number.isNaN(t) ? -Infinity : t;
       if (best === null || ms > bestT) { bestT = ms; best = key.slice(prefix.length) as ScannerSession; }
     }

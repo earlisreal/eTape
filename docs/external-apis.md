@@ -56,6 +56,13 @@ is introduced.
 - OpenD 3203 `SnapshotBasicData.volumeRatio` remains an optional provider field at the feed boundary; the Scanner does not consume or expose it. Scanner `Vol` and dollar turnover use the snapshot's base daily fields; `Session Volume` uses the matching nullable `PreMarket`, base RTH, `AfterMarket`, or `Overnight` volume field and never adds session components. REL VOL is the snapshot daily volume divided by the mean raw Alpaca SIP daily volume from up to 50 preceding completed trading dates.
 - OpenD 3249 `Qot_GetShortInterest` is the source for Reported Short Interest. It accepts one US security per request; eTape requests `num = 1`, uses the newest returned `timestampStr`/`sharesShort` record, validates a JavaScript-safe share count, and preserves the raw value without split adjustment. The Scanner worker only requests admitted board symbols, caches results in memory for 24 hours, runs one request at a time at least one second apart, and stays within OpenD's 30-requests-per-30-seconds limit.
 - OpenD rank responses 3410/3413/3411/3412 remain Scanner discovery sources for price, change, and an initial matching-session volume. Snapshot 3203 supplies the base daily volume/dollar turnover and matching-session volume used for rows and filters; phase/pool-day provenance prevents stale session fallback. The UI thresholds remain raw shares/USD, while daily and Session Volume display units are saved independently.
+- During RTH, Top Gainers and Top Losers can recover earlier-session rank
+  candidates through the existing paced client. Each missing session/direction
+  uses one shared top-100 page and at most one retry after a 31-second recovery
+  cooldown. Inactive ranks carry no date. A live RTH snapshot and compatible
+  extended price and previous-close reference corroborate an inactive rank
+  candidate before admission. The normal shared snapshot rotation refreshes
+  recovered candidates, with room reserved for current top movers.
 - Extended-hours Scanner Session Volume uses OpenD Stock Screening V2 (3252),
   sorted descending by the matching pre-market, after-hours, or overnight
   volume factor, with a US-market filter and a single 200-row page. It can

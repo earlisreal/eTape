@@ -10,7 +10,28 @@ between timer ticks, and provider pacing can delay actual refreshes.
 
 Registering a workspace or changing panel filters wakes discovery immediately; endpoint pacing and source caches still bound requests. Pollers start independently of optional Alpaca asset metadata. Managed panels with a positive REL VOL minimum warm otherwise-eligible discovery candidates through the existing bounded pool before board admission, retaining all other filters; missing baselines still exclude visible rows.
 
-The board is sticky for one trading cycle: post-market movers accumulate with overnight, pre-market, and RTH movers. Entering post-market (normally 16:00 ET) clears the prior cycle. An engine started during RTH fetches pre-market once before merging the current RTH ranking; a failed bootstrap does not block RTH and is retried until successful. Changing filters or ranking mode clears the board and repeats that bootstrap during RTH. Every poll refreshes accumulated rows with one batched market snapshot. Premarket, after-hours, and overnight refresh from their matching session block and use its authoritative percentage; RTH calculates percentage from current price and last close. Rank volume and session turnover are discovery inputs only: published `Vol` and `Turnover` come from the snapshot's base daily fields, with valid zeroes preserved and unavailable values sent as null. Published `Session Volume` uses the matching provider session field (`PreMarket.Volume`, base RTH `Volume`, `AfterMarket.Volume`, or `Overnight.Volume`), retains only same-session rank/snapshot fallback, and never adds sessions together. A positive minimum Session Volume is a raw-share admission floor across ranking modes; unavailable values fail it, changed filters rebuild admissions, and existing rows remain sticky. REL VOL is the latest base daily volume divided by the arithmetic mean raw Alpaca SIP daily volume over up to the preceding 50 completed trading dates. It has no time-of-day adjustment and does not add separate session fields. Its process-local worker fetches one bounded `1Day` range only for the sticky Scanner pool, capped at 30 symbols, and discards raw bars after building a compact mean/sample count. A contiguous shorter history is accepted only when snapshot listing metadata proves the shorter boundary; missing dates, invalid values, and zero means leave REL VOL unavailable and retryable. Request errors retry after 1, 5, 15, then 30 minutes; cache entries are keyed by represented snapshot date and stale worker results are discarded. Chart/archive history and `intraday_days` are not REL VOL inputs. A positive minimum REL VOL filters only new board admissions; pool warming ignores that threshold so history can load, and admitted rows remain sticky until the normal cycle/reset. The same 3203 snapshot also enriches each row with a derived/manual Rule 201 short-sell restriction estimate; the marker is informational and does not change scanner sorting, filtering, subscriptions, or order behavior.
+The Top Gainers and Top Losers boards follow one trading cycle from the
+scheduled NYSE close through post-market, overnight, pre-market, and the next
+regular session. Each admitted symbol stays until the next scheduled close or
+a filter rebuild. At the open, rows keep their last confirmed price and change
+until OpenD supplies a current regular-session snapshot. The RTH percentage
+compares that price with the previous regular close.
+
+A Scanner collects while its workspace or linked Monitoring is active.
+Same-cycle admissions and their last values are saved in SQLite and restored
+when the panel reopens with the same filters. During RTH, incomplete earlier
+rank pages can be recovered in the background. Panels share one top-100 page
+per earlier phase and direction, up to six initial calls if both directions
+are in use. A failed request pauses recovery for 31 seconds and can retry
+once. Uses of an inactive rank page require corroboration against a matching
+extended price and close reference on a current RTH snapshot. Recovery seeds
+only rows that pass the current filters with the live RTH price and
+percentage. Filter changes also rebuild prior admissions against the live
+filter. Recovered rows seed silently.
+
+Each snapshot pass uses the existing shared 400-symbol batch. Current RTH
+rank symbols have priority and the rest of the board rotates through the
+remaining slots. Rank volume and session turnover are discovery inputs only: published `Vol` and `Turnover` come from the snapshot's base daily fields, with valid zeroes preserved and unavailable values sent as null. Published `Session Volume` uses the matching provider session field (`PreMarket.Volume`, base RTH `Volume`, `AfterMarket.Volume`, or `Overnight.Volume`), retains only same-session rank/snapshot fallback, and never adds sessions together. A positive minimum Session Volume is a raw-share admission floor across ranking modes; unavailable values fail it, changed filters rebuild admissions, and existing rows remain sticky. REL VOL is the latest base daily volume divided by the arithmetic mean raw Alpaca SIP daily volume over up to the preceding 50 completed trading dates. It has no time-of-day adjustment and does not add separate session fields. Its process-local worker fetches one bounded `1Day` range only for the sticky Scanner pool, capped at 30 symbols, and discards raw bars after building a compact mean/sample count. A contiguous shorter history is accepted only when snapshot listing metadata proves the shorter boundary; missing dates, invalid values, and zero means leave REL VOL unavailable and retryable. Request errors retry after 1, 5, 15, then 30 minutes; cache entries are keyed by represented snapshot date and stale worker results are discarded. Chart/archive history and `intraday_days` are not REL VOL inputs. A positive minimum REL VOL filters only new board admissions; pool warming ignores that threshold so history can load, and admitted rows remain sticky until the normal cycle/reset. The same 3203 snapshot also enriches each row with a derived/manual Rule 201 short-sell restriction estimate; the marker is informational and does not change scanner sorting, filtering, subscriptions, or order behavior.
 
 Scanner rows also expose the provider-reported base daily Dollar Turnover represented by the latest snapshot. It is independent of the board's session cycle; premarket may therefore show the previous trading day's completed total. `MinTurnover` is a raw-dollar admission floor; existing board rows stay sticky when later refreshes are unavailable or below the floor, and pool warming keeps its existing REL VOL behavior.
 
@@ -37,7 +58,7 @@ shows the time of a later sample in ET.
 Scanner History captures new Scanner Board admissions in the engine, with
 the admission timestamp, session, Last, Float, and Session Volume. Creating,
 resuming, or changing a Scanner seeds the first successful discovery silently.
-Premarket bootstrap-only rows and closed-market rows are excluded. Each Scanner
+Earlier-session recovery rows and closed-market rows are excluded. Each Scanner
 can record a symbol once per scheduled NYSE-close cycle. The new after-hours
 board can record hits on its first poll when the Scanner was already active.
 The recorder batches SQLite writes separately from polling and sends a History

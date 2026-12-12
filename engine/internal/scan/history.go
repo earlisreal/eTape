@@ -58,6 +58,10 @@ func (p *Poller) SetTradeRateReader(read func(time.Time) func(string) (wsmsg.Tra
 
 // RunWithHistory owns the recorder and joins it before its caller closes the store.
 func (p *Poller) RunWithHistory(ctx context.Context, db *store.Store) error {
+	p.loadScannerBoards(ctx, db)
+	p.mu.Lock()
+	p.managedPanels = true
+	p.mu.Unlock()
 	batches := make(chan []store.ScannerHistoryHit, 64)
 	done := make(chan struct{})
 	var lastOverflow time.Time

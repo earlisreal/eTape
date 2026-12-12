@@ -78,6 +78,30 @@ describe("ScannerStore", () => {
     expect(s.view("premarket").rows[0].isNewHit).toBe(false); // premarket untouched
   });
 
+  it("follows the RTH board while the last confirmed price is still premarket", () => {
+    const s = new ScannerStore();
+    const early = "2026-07-08T13:29:59Z";
+    const open = "2026-07-08T13:30:01Z";
+    s.apply(rank("snapshot", "premarket", { sessionAt: early, refreshedAt: early, rows: [r("A", 30)] }));
+    s.apply(rank("delta", "rth", { sessionAt: open, refreshedAt: early, rows: [r("A", 30)] }));
+    expect(s.currentView().session).toBe("rth");
+    expect(s.currentView().rows[0].changePct).toBe(30);
+    s.apply(rank("delta", "rth", { sessionAt: open, refreshedAt: open, rows: [r("A", 2)] }));
+    expect(s.currentView().rows[0].changePct).toBe(2);
+  });
+
+  it("silently seeds recovered rows alongside real RTH arrivals", () => {
+    const s = new ScannerStore();
+    const onHit = vi.fn();
+    s.onNewHit(onHit);
+    s.apply(rank("snapshot", "rth", { rows: [r("A", 10)] }));
+    s.apply(rank("delta", "rth", { rows: [r("A", 2), r("EARLY", 25), r("LIVE", 30)], quietSymbols: ["EARLY"] }));
+    expect(onHit.mock.calls).toEqual([["LIVE"]]);
+    const rows = Object.fromEntries(s.currentView().rows.map((row) => [row.symbol, row]));
+    expect(rows.EARLY.isUnseen).toBe(false);
+    expect(rows.LIVE.isUnseen).toBe(true);
+  });
+
   it("keeps each panel board, seen-set, and new-hit listener independent", () => {
     const s = new ScannerStore();
     const aHit = vi.fn();

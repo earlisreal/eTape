@@ -643,6 +643,8 @@ export interface ScannerRankPayload {
   rows: ScannerRow[];
   filters?: ScannerFilters;
   baseline?: boolean;
+  quietSymbols?: string[]; // recovered admissions that seed silently
+  sessionAt?: string; // published session time, independent of quote freshness
 }
 export interface ScannerFilters {
   mode: "gainers" | "losers" | "most_active" | "session_volume";

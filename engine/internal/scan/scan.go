@@ -151,6 +151,10 @@ type rankItem struct {
 	ChangePct            float64
 	Last                 float64
 	snapshotAt           time.Time
+	regularQuoteAt       time.Time
+	rankComparisonClose  float64
+	recoverySnapshot     earlierRankSnapshot // current-poll evidence
+	closedPreview        bool
 	Volume               int64
 	sessionVolume        *int64
 	sessionVolumePhase   session.Phase
@@ -241,6 +245,16 @@ type Poller struct {
 	lastStaticInfoAttempt time.Time
 	staticInfoCursor      int
 	panelRankCache        map[string]scannerRankCache
+	scannerCycle          int64
+	earlierRanks          map[earlierRankSource]earlierRankPage
+	earlierRankBusy       bool
+	earlierRankMode       string
+	earlierRankCancel     context.CancelFunc
+	earlierRankRetryAt    time.Time
+	earlierRankWG         sync.WaitGroup
+	boardStore            *store.Store
+	savedBoards           map[string]savedScannerBoard
+	savedBoardCycle       int64
 	premarketBootstrapped bool
 	lastPhase             session.Phase
 	phaseSet              bool
@@ -331,6 +345,7 @@ func (p *Poller) Run(ctx context.Context) error {
 	if !p.cfg.Enabled {
 		return nil
 	}
+	defer p.earlierRankWG.Wait()
 	go p.runShortInterestWorker(ctx)
 	if p.relativeVolumeFetcher != nil {
 		go p.runRelativeVolumeWorker(ctx)
@@ -1397,7 +1412,8 @@ func (p *Poller) fetchPreMarket(ctx context.Context, dir int32) ([]rankItem, err
 	for _, d := range resp.GetS2C().GetDataList() {
 		out = append(out, rankItem{Symbol: symbolOf(d.GetSecurity()), dailyRequired: true,
 			ChangePct: d.GetPreMarketChangeRatio(), Last: d.GetPreMarketPrice(), Volume: d.GetPreMarketVolume(),
-			sessionVolume: sessionVolumeValue(d.PreMarketVolume), sessionVolumePhase: session.PreMarket,
+			rankComparisonClose: rankComparisonClose(d.GetPreMarketPrice(), d.PreMarketChangeRatio),
+			sessionVolume:       sessionVolumeValue(d.PreMarketVolume), sessionVolumePhase: session.PreMarket,
 			Turnover: validTurnover(d.PreMarketTurnover), turnoverPhase: session.PreMarket})
 	}
 	return out, nil
@@ -1445,7 +1461,8 @@ func (p *Poller) fetchAfterHours(ctx context.Context, dir int32) ([]rankItem, er
 	for _, d := range resp.GetS2C().GetDataList() {
 		out = append(out, rankItem{Symbol: symbolOf(d.GetSecurity()), dailyRequired: true,
 			ChangePct: d.GetAfterHoursChangeRatio(), Last: d.GetAfterHoursPrice(), Volume: d.GetAfterHoursVolume(),
-			sessionVolume: sessionVolumeValue(d.AfterHoursVolume), sessionVolumePhase: session.PostMarket,
+			rankComparisonClose: rankComparisonClose(d.GetAfterHoursPrice(), d.AfterHoursChangeRatio),
+			sessionVolume:       sessionVolumeValue(d.AfterHoursVolume), sessionVolumePhase: session.PostMarket,
 			Turnover: validTurnover(d.AfterHoursTurnover), turnoverPhase: session.PostMarket})
 	}
 	return out, nil
@@ -1468,7 +1485,8 @@ func (p *Poller) fetchOvernight(ctx context.Context, dir int32) ([]rankItem, err
 	for _, d := range resp.GetS2C().GetDataList() {
 		out = append(out, rankItem{Symbol: symbolOf(d.GetSecurity()), dailyRequired: true,
 			ChangePct: d.GetOvernightChangeRatio(), Last: d.GetOvernightPrice(), Volume: d.GetOvernightVolume(),
-			sessionVolume: sessionVolumeValue(d.OvernightVolume), sessionVolumePhase: session.Overnight,
+			rankComparisonClose: rankComparisonClose(d.GetOvernightPrice(), d.OvernightChangeRatio),
+			sessionVolume:       sessionVolumeValue(d.OvernightVolume), sessionVolumePhase: session.Overnight,
 			Turnover: validTurnover(d.OvernightTurnover), turnoverPhase: session.Overnight})
 	}
 	return out, nil
@@ -1690,7 +1708,9 @@ func (p *Poller) snapshotBatch(ctx context.Context, phase session.Phase, syms []
 			p.mu.Unlock()
 		}
 		if it, ok := items[sym]; items != nil && ok {
-			it.snapshotAt = snapshotAt
+			if phase != session.RTH {
+				it.snapshotAt = snapshotAt
+			}
 			it.RelativeVolume = nil
 			metricDate, metricOK := snapshotMetricDate(p.clk.Now(), basic)
 			metricDay := int64(0)
@@ -1716,10 +1736,14 @@ func (p *Poller) snapshotBatch(ctx context.Context, phase session.Phase, syms []
 				}
 			}
 			if phase == session.RTH {
-				if basic.GetCurPrice() > 0 {
+				if at := rthQuoteTime(basic, snapshotAt); !at.IsZero() && !at.Before(it.regularQuoteAt) {
+					it.regularQuoteAt = at
+					it.snapshotAt = snapshotAt
 					it.Last = basic.GetCurPrice()
-					if basic.GetLastClosePrice() > 0 {
-						it.ChangePct = (it.Last - basic.GetLastClosePrice()) / basic.GetLastClosePrice() * 100
+					it.ChangePct = (it.Last - basic.GetLastClosePrice()) / basic.GetLastClosePrice() * 100
+					it.recoverySnapshot = earlierRankSnapshot{
+						close:  basic.GetLastClosePrice(),
+						prices: [3]float64{basic.GetPreMarket().GetPrice(), basic.GetOvernight().GetPrice(), basic.GetAfterMarket().GetPrice()},
 					}
 				}
 				if basic.Volume != nil {
@@ -1735,7 +1759,8 @@ func (p *Poller) snapshotBatch(ctx context.Context, phase session.Phase, syms []
 				default:
 					extended = basic.GetPreMarket()
 				}
-				if extended != nil {
+				if extended != nil && finitePositive(extended.GetPrice()) && extended.ChangeRate != nil &&
+					!math.IsNaN(extended.GetChangeRate()) && !math.IsInf(extended.GetChangeRate(), 0) {
 					it.Last = extended.GetPrice()
 					it.ChangePct = extended.GetChangeRate()
 				}

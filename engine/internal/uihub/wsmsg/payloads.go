@@ -569,14 +569,16 @@ type ScannerRow struct {
 }
 
 type ScannerRankPayload struct {
-	ScannerID   string         `json:"scannerId" tstype:"string"`
-	Session     string         `json:"session" tstype:"string"`
-	RefreshedAt string         `json:"refreshedAt"`
-	DiscoveryAt string         `json:"discoveryAt"`
-	Status      string         `json:"status" tstype:"\"ready\" | \"delayed\" | \"paused\" | \"deleted\""`
-	Rows        []ScannerRow   `json:"rows"`
-	Filters     ScannerFilters `json:"filters,omitempty"`
-	Baseline    bool           `json:"baseline,omitempty"`
+	ScannerID    string         `json:"scannerId" tstype:"string"`
+	Session      string         `json:"session" tstype:"string"`
+	RefreshedAt  string         `json:"refreshedAt"`
+	DiscoveryAt  string         `json:"discoveryAt"`
+	Status       string         `json:"status" tstype:"\"ready\" | \"delayed\" | \"paused\" | \"deleted\""`
+	Rows         []ScannerRow   `json:"rows"`
+	Filters      ScannerFilters `json:"filters,omitempty"`
+	Baseline     bool           `json:"baseline,omitempty"`
+	QuietSymbols []string       `json:"quietSymbols,omitempty"` // recovered admissions that seed silently
+	SessionAt    string         `json:"sessionAt,omitempty"`    // published session time, independent of quote freshness
 }
 
 type ScannerFilters struct {

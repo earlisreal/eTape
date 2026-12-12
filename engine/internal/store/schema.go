@@ -24,6 +24,12 @@ CREATE TABLE IF NOT EXISTS scanner_history (
 CREATE INDEX IF NOT EXISTS scanner_history_page ON scanner_history(workspace_id,panel_id,hit_date,hit_ms DESC,id DESC);
 CREATE INDEX IF NOT EXISTS scanner_history_expiry ON scanner_history(hit_date);
 
+CREATE TABLE IF NOT EXISTS scanner_boards (
+	scanner_id TEXT PRIMARY KEY,
+	cycle_ms INTEGER NOT NULL,
+	payload TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS bars_10s (
   symbol TEXT NOT NULL, ts INTEGER NOT NULL,
   o REAL, h REAL, l REAL, c REAL, v INTEGER,
