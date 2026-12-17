@@ -645,6 +645,13 @@ export interface ScannerRankPayload {
   baseline?: boolean;
   quietSymbols?: string[]; // recovered admissions that seed silently
   sessionAt?: string; // published session time, independent of quote freshness
+  refreshAvailable?: boolean;
+  refreshRevision?: number /* uint64 */;
+  refreshResult?: ScannerRefreshResult;
+}
+export interface ScannerRefreshResult {
+  requestId: string;
+  error?: string;
 }
 export interface ScannerFilters {
   mode: "gainers" | "losers" | "most_active" | "session_volume";
@@ -1037,6 +1044,11 @@ export interface SetScannerFiltersArgs {
 export interface ScannerPanelSettings {
   panelId: string;
   filters: ScannerFilters;
+}
+export interface RefreshScannerArgs {
+  workspaceId: string;
+  panelId: string;
+  requestId: string;
 }
 /**
  * SetScannerWorkspaceArgs reports one open workspace's scanner definitions and

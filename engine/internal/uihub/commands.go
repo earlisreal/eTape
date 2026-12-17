@@ -597,6 +597,25 @@ func (cd *commands) handle(ctx context.Context, name string, args json.RawMessag
 		raw, _ := json.Marshal(a.Filters)
 		cd.cfg.SetConfig("scanner.filters.v2", string(raw))
 		return wsmsg.AckMsg{Status: "accepted", Value: a.Filters}, false
+	case "RefreshScanner":
+		var a wsmsg.RefreshScannerArgs
+		if err := json.Unmarshal(args, &a); err != nil {
+			return blocked("bad args"), false
+		}
+		b := cd.scanner.Load()
+		if b == nil {
+			return blocked("scanner unavailable"), false
+		}
+		ctl, ok := b.scanner.(interface {
+			RefreshScanner(uint64, wsmsg.RefreshScannerArgs) error
+		})
+		if !ok {
+			return blocked("scanner refresh unavailable"), false
+		}
+		if err := ctl.RefreshScanner(connID, a); err != nil {
+			return blocked(err.Error()), false
+		}
+		return wsmsg.AckMsg{Status: "accepted"}, false
 	case "SetScannerWorkspace":
 		var a wsmsg.SetScannerWorkspaceArgs
 		if err := json.Unmarshal(args, &a); err != nil {

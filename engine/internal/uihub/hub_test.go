@@ -496,6 +496,30 @@ func TestOutboundCoalesceKeyRouting(t *testing.T) {
 	}
 }
 
+func TestScannerRefreshResultKeepsItsPlaceInASlowClientQueue(t *testing.T) {
+	queue := newOutbox(8)
+	rank := func(label string, payload wsmsg.ScannerRankPayload) {
+		t.Helper()
+		frame := staged{Topic: wsmsg.TopicScannerRank, Key: "main/scanner-a/rth", Payload: payload}
+		if !queue.enqueue([]byte(label), outboundCoalesceKey(frame, false)) {
+			t.Fatal("failed to queue Scanner rank")
+		}
+	}
+	rank("prior board", wsmsg.ScannerRankPayload{})
+	rank("refresh result", wsmsg.ScannerRankPayload{
+		DeliveryRevision: 1,
+		RefreshResult:    &wsmsg.ScannerRefreshResult{RequestID: "request"},
+	})
+	rank("first update", wsmsg.ScannerRankPayload{DeliveryRevision: 1})
+	rank("latest update", wsmsg.ScannerRankPayload{DeliveryRevision: 1})
+	for _, want := range []string{"prior board", "refresh result", "latest update"} {
+		payload, ok := queue.pop()
+		if !ok || string(payload) != want {
+			t.Fatalf("received %q, want %q", payload, want)
+		}
+	}
+}
+
 func TestHubOverflowClosesClient(t *testing.T) {
 	clk := clock.NewFake(time.UnixMilli(0))
 	h := newTestHub(clk)

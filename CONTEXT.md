@@ -106,7 +106,7 @@ A Workspace panel with its own scan criteria and resulting ranked rows. Its sett
 _Avoid_: Scanner engine, Scanner Source (unless selected to drive Scanner Sync)
 
 **Scanner Board**:
-The stocks admitted by one Scanner Panel during its trading cycle. Admitted stocks remain on that board until the panel's criteria change or the cycle resets.
+The stocks admitted by one Scanner Panel during its trading cycle. Admitted stocks remain on that board until a manual refresh rebuilds it, the panel's criteria change or the cycle resets.
 _Avoid_: Shared Scanner results, subscription pool
 
 **Session Volume Ranking**:

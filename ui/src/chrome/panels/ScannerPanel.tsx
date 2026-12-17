@@ -132,9 +132,60 @@ export function ScannerPanel(
   // Single click only highlights a row; double-click is the "load it" gesture — a
   // stray single click while scanning the list should never reassign the linked
   // group's live symbol.
-  const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ symbol: string; revision: number } | null>(null);
+  const refreshRevision = cv.refreshRevision ?? 0;
+  useEffect(() => {
+    setSelection((selected) => selected?.revision === refreshRevision ? selected : null);
+  }, [refreshRevision]);
   const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null);
   const [scannerSoundMuted, setScannerSoundMuted] = useState(() => config.settings.scannerSoundMuted === true);
+  const refreshRequest = useRef<{ id: string; timer: number } | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string>();
+  const finishRefresh = useCallback((id: string, error?: string) => {
+    if (refreshRequest.current?.id !== id) return;
+    window.clearTimeout(refreshRequest.current.timer);
+    refreshRequest.current = null;
+    setRefreshing(false);
+    setRefreshError(error);
+  }, []);
+  useEffect(() => {
+    const result = cv.refreshResult;
+    if (result) finishRefresh(result.requestId, result.error);
+  }, [cv.refreshResult, finishRefresh]);
+  useEffect(() => {
+    const unsubscribe = commands.onState?.((state) => {
+      if (state !== "open" && refreshRequest.current) {
+        finishRefresh(refreshRequest.current.id, "Connection lost. Try refreshing again.");
+      }
+    });
+    return () => {
+      unsubscribe?.();
+      if (refreshRequest.current) window.clearTimeout(refreshRequest.current.timer);
+      refreshRequest.current = null;
+    };
+  }, [commands, finishRefresh]);
+
+  const [refreshWorkspace, refreshPanel, ...refreshExtra] = scannerId.split("/");
+  const refreshAvailable = cv.refreshAvailable === true && !!refreshWorkspace && !!refreshPanel && refreshExtra.length === 0;
+  const refresh = async () => {
+    if (!refreshAvailable || refreshRequest.current) return;
+    if (commands.isConnected?.() === false) {
+      setRefreshError("Scanner is disconnected. Try again when it reconnects.");
+      return;
+    }
+    const id = Array.from(crypto.getRandomValues(new Uint32Array(4)), (value) => value.toString(16).padStart(8, "0")).join("");
+    const timer = window.setTimeout(() => finishRefresh(id, "Scanner refresh timed out. Try again."), 40_000);
+    refreshRequest.current = { id, timer };
+    setRefreshing(true);
+    setRefreshError(undefined);
+    try {
+      const ack = await commands.sendCommand("RefreshScanner", { workspaceId: refreshWorkspace, panelId: refreshPanel, requestId: id });
+      if (ack.status !== "accepted") finishRefresh(id, ack.reason || "Scanner refresh was rejected.");
+    } catch {
+      finishRefresh(id, "Scanner refresh request failed. Try again.");
+    }
+  };
 
   useEffect(() => {
     if (scannerSoundMuted) return;
@@ -261,7 +312,8 @@ export function ScannerPanel(
   const sessionLabel = cv.session ? SESSION_LABEL[cv.session] : null;
   return (
     <div className="scanner-panel">
-      <ScannerHeader title="Scanner" context={sessionLabel} muted={scannerSoundMuted} onMute={toggleScannerSound}
+      <ScannerHeader title="Scanner" context={sessionLabel} refreshAvailable={refreshAvailable} refreshing={refreshing} onRefresh={() => void refresh()}
+        muted={scannerSoundMuted} onMute={toggleScannerSound}
         filtersOpen={filtersOpen} onFilters={() => (filtersOpen ? setFiltersOpen(false) : openFilters())} filterTriggerRef={filterTriggerRef}>
         <button type="button" aria-label="columns" aria-expanded={columnsOpen} title="Columns"
           ref={columnsTriggerRef}
@@ -270,7 +322,8 @@ export function ScannerPanel(
           columns
         </button>
       </ScannerHeader>
-      {!cv.refreshedAt && cv.rows.length === 0 && <div style={{ padding: "6px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Waiting for scanner data…</div>}
+      {refreshError && <div role="alert" className="scanner-status">{refreshError}</div>}
+      {!cv.refreshedAt && !cv.refreshRevision && cv.rows.length === 0 && <div style={{ padding: "6px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Waiting for scanner data…</div>}
       {!cv.refreshedAt && cv.rows.length > 0 && <div role="status" style={{ padding: "6px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Quote snapshots pending for visible symbols…</div>}
       {filtersOpen && createPortal(
         <div ref={filtersRef} className="popover scanner-filters-popover" role="dialog" aria-label="Scanner filters"
@@ -343,10 +396,12 @@ export function ScannerPanel(
           </thead>
           <tbody>
             {rows.map((r) => {
-              const selected = r.symbol === selectedSymbol;
+              const selected = r.symbol === selection?.symbol && selection.revision === refreshRevision;
               return (
               <tr key={r.symbol}
-                onClick={() => { setSelectedSymbol(r.symbol); if (cv.session) stores.scanner.markSeen(cv.session, r.symbol, scannerId); }}
+                data-selected={selected || undefined}
+                data-unseen={r.isUnseen || undefined}
+                onClick={() => { setSelection({ symbol: r.symbol, revision: refreshRevision }); if (cv.session) stores.scanner.markSeen(cv.session, r.symbol, scannerId); }}
                 onDoubleClick={() => { if (cv.session) stores.scanner.markSeen(cv.session, r.symbol, scannerId); linkGroups.focus(group ?? "green", r.symbol); focusMainWorkspace(commands); }}
                 onContextMenu={(e) => { e.preventDefault(); if (cv.session) stores.scanner.markSeen(cv.session, r.symbol, scannerId); setMenu({ clientX: e.clientX, clientY: e.clientY, symbol: r.symbol }); }}
                 onMouseEnter={() => setHoveredSymbol(r.symbol)}
@@ -373,8 +428,8 @@ export function ScannerPanel(
               </tr>
               );
             })}
-            {rows.length === 0 && cv.refreshedAt && (
-              <tr className="scanner-empty"><td colSpan={shownColumns.length}>No symbols match current filters.</td></tr>
+            {rows.length === 0 && (cv.refreshedAt || !!cv.refreshRevision) && (
+              <tr className="scanner-empty"><td colSpan={shownColumns.length}>No matching symbols</td></tr>
             )}
           </tbody>
         </table>

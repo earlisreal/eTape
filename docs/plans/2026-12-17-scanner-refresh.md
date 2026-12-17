@@ -1,6 +1,6 @@
 # Refresh a Scanner Board
 
-Approved on 2026-12-17. Implementation is pending.
+Approved and implemented on 2026-12-17.
 
 ## Goal
 

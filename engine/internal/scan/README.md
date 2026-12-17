@@ -5,15 +5,23 @@ Rule 201 live triggers require the provider's latest-price update timestamp to b
 Session-aware scanner polling, float/snapshot enrichment, filtering, and UI publication. Request/response scans consume no subscription slots; endpoint rate budgets still apply.
 
 Extended-hours and RTH polling have independent configured intervals; changing
-one does not round the other to its ticker. Manual/panel changes can wake a poll
-between timer ticks, and provider pacing can delay actual refreshes.
+one does not round the other to its ticker. Panel changes and **Refresh
+Scanner** can wake a poll between timer ticks. Provider pacing still applies.
+
+Manual refresh uses the panel's applied filters to check fresh discovery,
+the current board's symbols and, for regular-hours gainers and losers,
+eligible earlier movers. It preserves the board until it can publish
+confirmed matches or a confirmed empty result. Pending candidates can
+join quietly once verified. If the initial result times out, the existing
+board remains available. A successful refresh replaces the mover checkpoint,
+including clearing it when there are no matches.
 
 Registering a workspace or changing panel filters wakes discovery immediately; endpoint pacing and source caches still bound requests. Pollers start independently of optional Alpaca asset metadata. Managed panels with a positive REL VOL minimum warm otherwise-eligible discovery candidates through the existing bounded pool before board admission, retaining all other filters; missing baselines still exclude visible rows.
 
 The Top Gainers and Top Losers boards follow one trading cycle from the
 scheduled NYSE close through post-market, overnight, pre-market, and the next
-regular session. Each admitted symbol stays until the next scheduled close or
-a filter rebuild. At the open, rows keep their last confirmed price and change
+regular session. Each admitted symbol stays until the next scheduled close,
+a filter rebuild or a manual refresh. At the open, rows keep their last confirmed price and change
 until OpenD supplies a current regular-session snapshot. The RTH percentage
 compares that price with the previous regular close.
 
@@ -62,7 +70,9 @@ Earlier-session recovery rows and closed-market rows are excluded. Each Scanner
 can record a symbol once per scheduled NYSE-close cycle. The new after-hours
 board can record hits on its first poll when the Scanner was already active.
 The recorder batches SQLite writes separately from polling and sends a History
-refresh notice after commit. History adds no feed demand.
+refresh notice after commit. History adds no feed demand. Manual refresh
+seeds its matches silently, including matches added from delayed quote
+batches. Subsequent ordinary admissions can alert and record as usual.
 
 Reported Short Interest is a board-only asynchronous 3249 enrichment. The worker requests one US symbol at a time, paces requests at least one second apart, keeps a process-local 24-hour cache, and preserves the provider's raw `sharesShort` plus `timestampStr` report date without split adjustment. Missing or failed refreshes stay unavailable or retain the last successful value; enrichment never blocks rank polling and successful results republish the complete `scanner.rank` payload.
 

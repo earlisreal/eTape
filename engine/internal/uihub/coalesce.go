@@ -1,6 +1,10 @@
 package uihub
 
-import "github.com/earlisreal/eTape/engine/internal/uihub/wsmsg"
+import (
+	"strconv"
+
+	"github.com/earlisreal/eTape/engine/internal/uihub/wsmsg"
+)
 
 // dedupOf computes the keep-latest coalescing key for a staged md/account frame.
 func dedupOf(s staged) string {
@@ -85,6 +89,14 @@ func outboundCoalesceKey(s staged, snap bool) string {
 	case wsmsg.TopicScannerTradeRate:
 		return "d|scanner.trade_rate"
 	case wsmsg.TopicScannerRank:
+		if rank, ok := s.Payload.(wsmsg.ScannerRankPayload); ok {
+			if rank.RefreshResult != nil {
+				return ""
+			}
+			if rank.DeliveryRevision != 0 {
+				return "d|scanner.rank|" + s.Key + "|" + strconv.FormatUint(rank.DeliveryRevision, 10)
+			}
+		}
 		return "d|scanner.rank|" + s.Key
 	// stock.detail is a latest-value-per-symbol replace (fundamentals refresh
 	// periodically); a slow client only needs the newest value per symbol, so

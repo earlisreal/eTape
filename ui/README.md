@@ -110,6 +110,15 @@ Open Scanner filters with the gear in its header. The popup opens above the
 docked panels, and its fields scroll in short windows to keep **Apply** visible.
 Press Escape or click outside to discard the draft.
 
+Click **↻ Refresh Scanner** beside the speaker to run the applied filters
+again for this panel. The Scanner rechecks its existing symbols as well as
+fresh rankings. It keeps the previous rows and marks while waiting, then
+replaces the list and clears both the amber new-hit highlights and the
+selected row outline. The reload is quiet, including matches confirmed by
+later quote batches. New hits can alert again, even after an empty result.
+If the refresh fails, keep scanning from the previous board and try again
+with the same button. Refresh is disabled during the closed-market preview.
+
 Add **Scanner History** to review when a symbol first appeared on one
 Scanner Board. Choose a Scanner from the workspace and a New York date.
 The newest hits are first, with the hit time, price, float, and session volume

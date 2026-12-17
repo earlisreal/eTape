@@ -28,21 +28,27 @@ func (r backgroundRequester) Request(ctx context.Context, protoID uint32, req pr
 }
 
 type scannerPanelState struct {
-	historyReady    bool
-	generation      uint64
-	filters         wsmsg.ScannerFilters
-	board           map[string]rankItem
-	seen            map[string]map[string]bool
-	baseline        bool
-	discoveryAt     time.Time
-	status          string
-	cycle           int64
-	savedBoard      string
-	savedBoardAt    time.Time
-	skipRestore     bool
-	recoveryChecked map[string]int
-	rebuildSymbols  map[string]bool
-	quietSymbols    map[string]bool
+	historyReady         bool
+	generation           uint64
+	filters              wsmsg.ScannerFilters
+	board                map[string]rankItem
+	seen                 map[string]map[string]bool
+	baseline             bool
+	discoveryAt          time.Time
+	status               string
+	cycle                int64
+	savedBoard           string
+	savedBoardAt         time.Time
+	skipRestore          bool
+	recoveryChecked      map[string]int
+	rebuildSymbols       map[string]bool
+	quietSymbols         map[string]bool
+	refresh              *scannerRefresh
+	refreshRevision      uint64
+	refreshResult        *wsmsg.ScannerRefreshResult
+	deliveryRevision     uint64
+	refreshRejected      map[string]time.Time
+	refreshRejectedPhase session.Phase
 }
 
 type scannerConnection struct {
@@ -150,6 +156,8 @@ func (p *Poller) setPanelFiltersLocked(id string, filters wsmsg.ScannerFilters) 
 		return
 	}
 	if !sameFilters(state.filters, filters) {
+		state.cancelRefresh("Scanner filters changed. Try refreshing again.")
+		state.refreshRejected = nil
 		if isMoverMode(filters.Mode) && filters.Mode == state.filters.Mode {
 			if state.rebuildSymbols == nil {
 				state.rebuildSymbols = make(map[string]bool)
@@ -305,6 +313,8 @@ func (p *Poller) pauseScannerPanelLocked(id string) []wsmsg.ScannerRankPayload {
 	if state == nil {
 		return nil
 	}
+	state.cancelRefresh("Scanner paused. Try refreshing again.")
+	state.refreshRejected = nil
 	if state.cycle == 0 || !isMoverMode(state.filters.Mode) {
 		state.board = map[string]rankItem{}
 	}
@@ -316,12 +326,21 @@ func (p *Poller) pauseScannerPanelLocked(id string) []wsmsg.ScannerRankPayload {
 	state.generation++
 	state.status = "paused"
 	updates := make([]wsmsg.ScannerRankPayload, 0, 4)
+	if state.refreshResult != nil {
+		state.deliveryRevision++
+	}
 	for _, sessionName := range []string{"premarket", "rth", "afterhours", "overnight"} {
+		var result *wsmsg.ScannerRefreshResult
+		if sessionName == sessionKey(session.PhaseAt(p.clk.Now())) {
+			result = state.refreshResult
+		}
 		updates = append(updates, wsmsg.ScannerRankPayload{
 			ScannerID: id, Session: sessionName, Status: "paused",
 			Rows: []wsmsg.ScannerRow{}, Baseline: true,
+			RefreshRevision: state.refreshRevision, RefreshResult: result, DeliveryRevision: state.deliveryRevision,
 		})
 	}
+	state.refreshResult = nil
 	return updates
 }
 
@@ -452,6 +471,7 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 	}()
 	ctx = workCtx
 	phase, poolDay := session.PhaseAt(now), session.PoolDay(now)
+	refreshAvailable := phase != session.Closed
 	sess := sessionKey(phase)
 	cycle := session.TradingCycleStart(now)
 	oldDay := p.seenDay
@@ -497,13 +517,20 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 	source := map[string][]rankItem{}
 	sourceAt := map[string]time.Time{}
 	sourceErr := map[string]error{}
+	sourceRequestedAt := map[string]time.Time{}
+	readRank := func(sourceKey string, cadence time.Duration, fetch func() ([]rankItem, error)) ([]rankItem, time.Time, error) {
+		key := scannerRankKey(poolDay, sourceKey)
+		items, at, err := p.cachedPanelRank(ctx, key, now, cadence, fetch)
+		sourceRequestedAt[sourceKey] = p.panelRankCache[key].lastAttempt
+		return items, at, err
+	}
 	current := map[string][]rankItem{}
 	currentReady := map[string]bool{}
 	for _, mode := range moverModes {
 		if !modes[mode] {
 			continue
 		}
-		items, at, err := p.cachedPanelRank(ctx, scannerRankKey(poolDay, sess+"/"+mode), now, scannerRankCadence, func() ([]rankItem, error) {
+		items, at, err := readRank(sess+"/"+mode, scannerRankCadence, func() ([]rankItem, error) {
 			return p.fetchRank(ctx, phase, mode)
 		})
 		if err != nil {
@@ -515,7 +542,7 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		current[mode], currentReady[mode] = items, err == nil
 	}
 	if modes["most_active"] && phase == session.RTH || modes["session_volume"] && phase == session.RTH {
-		items, at, err := p.cachedPanelRank(ctx, scannerRankKey(poolDay, "rth/session_volume"), now, scannerVolumeCadence, func() ([]rankItem, error) {
+		items, at, err := readRank("rth/session_volume", scannerVolumeCadence, func() ([]rankItem, error) {
 			return p.fetchMostActiveRTH(ctx)
 		})
 		if err != nil {
@@ -531,7 +558,7 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		}
 	}
 	if modes["session_volume"] && phase != session.RTH {
-		items, at, err := p.cachedPanelRank(ctx, scannerRankKey(poolDay, "session_volume/"+sess), now, scannerVolumeCadence, func() ([]rankItem, error) {
+		items, at, err := readRank(sess+"/session_volume", scannerVolumeCadence, func() ([]rankItem, error) {
 			return p.fetchSessionVolume(ctx, phase)
 		})
 		if err != nil {
@@ -553,6 +580,15 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 			sourceErr["most_active"] = sourceErr["losers"]
 		}
 	}
+	rankRequestTime := func(mode string) time.Time {
+		if mode != "most_active" {
+			return sourceRequestedAt[sess+"/"+mode]
+		}
+		if phase == session.RTH {
+			return sourceRequestedAt["rth/session_volume"]
+		}
+		return minTime(sourceRequestedAt[sess+"/gainers"], sourceRequestedAt[sess+"/losers"])
+	}
 	for _, mode := range []string{"gainers", "losers", "most_active", "session_volume"} {
 		for _, item := range source[mode] {
 			if item.sessionVolume != nil {
@@ -571,6 +607,23 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 	if phase == session.RTH {
 		recovered = p.panelRecoveryCandidates(panels, all)
 	}
+	var observed map[string]scannerSnapshot
+	p.mu.Lock()
+	for _, panel := range panels {
+		state := p.scannerPanels[panel.id]
+		generation := generations[panel.id]
+		if state == nil || state != generation.state || state.generation != generation.revision ||
+			(state.refresh == nil && len(state.refreshRejected) == 0) {
+			continue
+		}
+		mode := panel.filters.Mode
+		p.collectRefreshCandidates(state, source[mode], rankRequestTime(mode), sourceErr[mode],
+			now, phase, cycle.UnixMilli(), poolDay, all)
+		if observed == nil {
+			observed = make(map[string]scannerSnapshot)
+		}
+	}
+	p.mu.Unlock()
 	// Static exchange lookup and snapshots are shared by all panel sources and
 	// sticky boards; never do one fetch per panel.
 	union := make([]rankItem, 0, len(all))
@@ -592,7 +645,7 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 			}
 		}
 	}
-	p.refreshPanelSnapshots(ctx, phase, all, priority, poolDay)
+	p.refreshPanelSnapshots(ctx, phase, all, priority, poolDay, observed)
 	p.applyRelativeVolumes(now, all)
 
 	var poolRows []wsmsg.ScannerRow
@@ -633,7 +686,14 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		if state == nil || !sameFilters(panel.filters, state.filters) {
 			continue
 		}
+		if state.refreshRejectedPhase != phase {
+			state.refreshRejected = nil
+		}
+		skipOrdinary, refreshBlocked, warmingRows := p.advanceRefresh(panel.id, sess, state, admittedAt, phase, cycle.UnixMilli(), poolDay, metricDay, observed)
 		for sym, previous := range state.board {
+			if skipOrdinary || refreshBlocked[sym] {
+				continue
+			}
 			if updated, ok := all[sym]; ok {
 				updated.closedPreview = previous.closedPreview
 				if phase == session.Closed && !previous.closedPreview {
@@ -646,11 +706,10 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		}
 		poolFilters := panel.filters
 		poolFilters.MinRelativeVolume = 0
-		var warmingRows []wsmsg.ScannerRow
 		var eligibleHits map[string]bool
 		mode := panel.filters.Mode
-		firstDiscovery := phase != session.Closed && !state.historyReady && currentReady[mode]
-		if phase != session.Closed {
+		firstDiscovery := !skipOrdinary && phase != session.Closed && !state.historyReady && currentReady[mode]
+		if !skipOrdinary && phase != session.Closed {
 			if p.recordHistory != nil && state.historyReady {
 				eligibleHits = make(map[string]bool, len(current[mode]))
 				for _, item := range current[mode] {
@@ -661,13 +720,36 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 			}
 			state.historyReady = state.historyReady || currentReady[mode]
 		}
-		for _, item := range source[panel.filters.Mode] {
-			item, ok := all[item.Symbol]
+		for _, ranked := range source[panel.filters.Mode] {
+			if skipOrdinary || refreshBlocked[ranked.Symbol] {
+				continue
+			}
+			item, ok := all[ranked.Symbol]
 			if !ok {
 				continue
 			}
 			if _, admitted := state.board[item.Symbol]; admitted {
 				continue
+			}
+			if rejectedAt, rejected := state.refreshRejected[item.Symbol]; rejected {
+				// Require evidence newer than the observation that removed this row.
+				// A rank cached before Refresh may still show the earlier move.
+				snapshot := observed[item.Symbol]
+				if !snapshot.at.After(rejectedAt) {
+					continue
+				}
+				candidate := refreshCandidate{snapshot: snapshot}
+				if currentReady[mode] && rankRequestTime(mode).After(rejectedAt) {
+					candidate.rank = ranked
+					candidate.rank.sessionVolumePhase, candidate.rank.sessionVolumePoolDay = phase, poolDay
+				}
+				checked, eligibility, warm := p.checkRefreshCandidate(item.Symbol, candidate, panel.filters, phase, poolDay, metricDay)
+				warmingRows = append(warmingRows, warm...)
+				if eligibility != refreshMatches {
+					continue
+				}
+				delete(state.refreshRejected, item.Symbol)
+				item = checked
 			}
 			if phase == session.RTH && isMoverMode(mode) {
 				// The shared candidate may hold a pre-open price for another
@@ -694,7 +776,15 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 				delete(state.quietSymbols, item.Symbol)
 			}
 		}
-		p.admitRecoveredRows(state, recovered[panel.id], all, poolFilters, &warmingRows)
+		if !skipOrdinary {
+			for sym := range refreshBlocked {
+				delete(recovered[panel.id], sym)
+			}
+			for sym := range state.refreshRejected {
+				delete(recovered[panel.id], sym)
+			}
+			p.admitRecoveredRows(state, recovered[panel.id], all, poolFilters, &warmingRows)
+		}
 		if phase != session.Closed {
 			p.savePanelBoardLocked(panel.id, state)
 		}
@@ -735,13 +825,18 @@ func (p *Poller) pollPanelsOnce(ctx context.Context, now time.Time, panels []act
 		state.baseline = false
 		hits := panelNewHits(state, sess, rows, quiet)
 		key := panel.id + "/" + sess
+		if state.refreshResult != nil {
+			state.deliveryRevision++
+		}
 		publishes = append(publishes, panelPublish{key: key, hits: hits, payload: wsmsg.ScannerRankPayload{
 			ScannerID: panel.id, Session: sess,
 			RefreshedAt: formatScannerTime(panelSnapshotTime(rows, state.board, p.lastSnapshotAt)),
 			DiscoveryAt: formatScannerTime(state.discoveryAt), Status: state.status,
 			Rows: rows, Filters: panel.filters, Baseline: baseline, QuietSymbols: quiet,
-			SessionAt: formatScannerTime(now),
+			SessionAt: formatScannerTime(now), RefreshAvailable: &refreshAvailable,
+			RefreshRevision: state.refreshRevision, RefreshResult: state.refreshResult, DeliveryRevision: state.deliveryRevision,
 		}})
+		state.refreshResult = nil
 		// REL VOL needs history before admission. Warm otherwise-eligible
 		// candidates through the same bounded pool as admitted board rows.
 		warmingRows = append(warmingRows, rows...)
@@ -819,7 +914,7 @@ func (p *Poller) cachedPanelRank(ctx context.Context, key string, now time.Time,
 	return entry.items, entry.at, err
 }
 
-func (p *Poller) refreshPanelSnapshots(ctx context.Context, phase session.Phase, items map[string]rankItem, priority map[string]bool, poolDay int64) {
+func (p *Poller) refreshPanelSnapshots(ctx context.Context, phase session.Phase, items map[string]rankItem, priority map[string]bool, poolDay int64, observed map[string]scannerSnapshot) {
 	if len(items) == 0 || !p.lastSnapshotAttempt.IsZero() && p.clk.Now().Sub(p.lastSnapshotAttempt) < scannerRankCadence {
 		return
 	}
@@ -849,7 +944,7 @@ func (p *Poller) refreshPanelSnapshots(ctx context.Context, phase session.Phase,
 	}
 	p.lastSnapshotAttempt = p.clk.Now()
 	requests := 0
-	p.snapshotBatch(ctx, phase, batch, &requests, items, poolDay)
+	p.snapshotBatch(ctx, phase, batch, &requests, items, poolDay, observed)
 }
 
 func scannerRankKey(poolDay int64, source string) string {
@@ -1009,8 +1104,11 @@ func sortPanelRows(rows []wsmsg.ScannerRow, mode string) {
 
 func panelNewHits(state *scannerPanelState, sess string, rows []wsmsg.ScannerRow, quiet []string) []string {
 	seen := state.seen[sess]
-	baseline := len(seen) == 0
-	if seen == nil {
+	baseline := seen == nil
+	if baseline {
+		if len(rows) == 0 {
+			return nil
+		}
 		seen = map[string]bool{}
 		state.seen[sess] = seen
 	}

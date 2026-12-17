@@ -418,6 +418,7 @@ func (m *mirror) applyPub(s staged) {
 				}
 			}
 		} else {
+			payload.RefreshResult = nil
 			m.rank[s.Key] = payload
 		}
 	case wsmsg.TopicStockDetail:

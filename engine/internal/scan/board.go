@@ -72,6 +72,7 @@ func (p *Poller) preparePanelCycleLocked(id string, state *scannerPanelState, cy
 	state.baseline = true
 	state.quietSymbols = nil
 	state.recoveryChecked, state.rebuildSymbols = nil, nil
+	state.refreshRejected = nil
 	state.savedBoard = ""
 	board, found := p.savedBoards[id]
 	skipRestore := state.skipRestore

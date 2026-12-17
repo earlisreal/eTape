@@ -119,7 +119,7 @@ func TestManagedSnapshotBatchPrioritizesLiveRanksWithinExistingBudget(t *testing
 	}
 	priority := map[string]bool{"US.LIVE": true}
 	refresh := func() {
-		p.refreshPanelSnapshots(context.Background(), session.RTH, candidates, priority, 0)
+		p.refreshPanelSnapshots(context.Background(), session.RTH, candidates, priority, 0, nil)
 	}
 	refresh()
 	refresh()

@@ -6,9 +6,12 @@ import type { PanelProps } from "./registry";
 import { IconGear, IconVolume, IconVolumeOff } from "./tv/tvIcons";
 import "./scanner.css";
 
-export function ScannerHeader({ title, context, muted, onMute, filtersOpen, onFilters, filterTriggerRef, children }: {
+export function ScannerHeader({ title, context, refreshAvailable, refreshing, onRefresh, muted, onMute, filtersOpen, onFilters, filterTriggerRef, children }: {
   title: string;
   context: string | null;
+  refreshAvailable: boolean;
+  refreshing: boolean;
+  onRefresh: () => void;
   muted: boolean;
   onMute: () => void;
   filtersOpen: boolean;
@@ -23,6 +26,10 @@ export function ScannerHeader({ title, context, muted, onMute, filtersOpen, onFi
       <span className="serif scanner-title">{title}</span>
       {context && <span className="mono scanner-caption" title={context}>· <span>{context}</span></span>}
       <span className="scanner-spacer" />
+      <button type="button" className="scanner-header-icon scanner-refresh" aria-label="Refresh Scanner"
+        title="Refresh Scanner" aria-busy={refreshing} disabled={!refreshAvailable || refreshing} onClick={onRefresh}>
+        <span aria-hidden="true">↻</span>
+      </button>
       <button type="button" className="scanner-header-icon scanner-sound" aria-label={soundLabel}
         aria-pressed={muted} title={soundLabel} onClick={onMute}>
         {muted ? <IconVolumeOff size={13} /> : <IconVolume size={13} />}

@@ -12,6 +12,19 @@ const r = (symbol: string, changePct: number) =>
   ({ symbol, shortSellRestricted: false, changePct, last: 1, floatShares: 1_000_000, volume: 1000, sessionVolume: 1000, turnover: null, relativeVolume: null, shortInterest: null, shortInterestAsOf: null });
 
 describe("ScannerStore", () => {
+  it("alerts once when the first symbol arrives after a silent empty refresh", () => {
+    const s = new ScannerStore();
+    const onHit = vi.fn();
+    s.onNewHit(onHit);
+    s.apply(rank("snapshot", "rth", { rows: [r("A", 12)] }));
+    s.apply(rank("delta", "rth", { baseline: true, refreshRevision: 1, refreshResult: { requestId: "one" } }));
+    expect(onHit).not.toHaveBeenCalled();
+    expect(s.view("rth").rows).toEqual([]);
+    s.apply(rank("delta", "rth", { refreshRevision: 1, rows: [r("A", 11)] }));
+    expect(s.view("rth").rows[0].isUnseen).toBe(true);
+    s.apply(hit("rth", { symbol: "A" }));
+    expect(onHit.mock.calls).toEqual([["A"]]);
+  });
   it("normalizes legacy rows without REL VOL", () => {
     const s = new ScannerStore();
     s.apply({ kind: "snapshot", topic: "scanner.rank", key: "premarket", payload: {

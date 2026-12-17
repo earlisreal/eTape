@@ -12,6 +12,11 @@
   border: 0; background: transparent; color: var(--text-muted); cursor: pointer;
 }
 .scanner-sound[aria-pressed="false"], .scanner-header-icon:hover { color: var(--text); }
+.scanner-refresh > span { display: block; width: 13px; font-size: 16px; line-height: 13px; }
+.scanner-refresh:disabled { opacity: .55; cursor: default; }
+.scanner-refresh[aria-busy="true"] > span { animation: scanner-refresh-spin .8s linear infinite; }
+@keyframes scanner-refresh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .scanner-refresh[aria-busy="true"] > span { animation: none; } }
 .popover.scanner-filters-popover {
   position: fixed; z-index: 1000; display: flex; flex-direction: column; gap: 10px; font-size: 12px;
 }

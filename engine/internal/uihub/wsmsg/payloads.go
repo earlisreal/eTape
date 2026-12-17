@@ -569,16 +569,25 @@ type ScannerRow struct {
 }
 
 type ScannerRankPayload struct {
-	ScannerID    string         `json:"scannerId" tstype:"string"`
-	Session      string         `json:"session" tstype:"string"`
-	RefreshedAt  string         `json:"refreshedAt"`
-	DiscoveryAt  string         `json:"discoveryAt"`
-	Status       string         `json:"status" tstype:"\"ready\" | \"delayed\" | \"paused\" | \"deleted\""`
-	Rows         []ScannerRow   `json:"rows"`
-	Filters      ScannerFilters `json:"filters,omitempty"`
-	Baseline     bool           `json:"baseline,omitempty"`
-	QuietSymbols []string       `json:"quietSymbols,omitempty"` // recovered admissions that seed silently
-	SessionAt    string         `json:"sessionAt,omitempty"`    // published session time, independent of quote freshness
+	ScannerID        string                `json:"scannerId" tstype:"string"`
+	Session          string                `json:"session" tstype:"string"`
+	RefreshedAt      string                `json:"refreshedAt"`
+	DiscoveryAt      string                `json:"discoveryAt"`
+	Status           string                `json:"status" tstype:"\"ready\" | \"delayed\" | \"paused\" | \"deleted\""`
+	Rows             []ScannerRow          `json:"rows"`
+	Filters          ScannerFilters        `json:"filters,omitempty"`
+	Baseline         bool                  `json:"baseline,omitempty"`
+	QuietSymbols     []string              `json:"quietSymbols,omitempty"` // recovered admissions that seed silently
+	SessionAt        string                `json:"sessionAt,omitempty"`    // published session time, independent of quote freshness
+	RefreshAvailable *bool                 `json:"refreshAvailable,omitempty"`
+	RefreshRevision  uint64                `json:"refreshRevision,omitempty"`
+	RefreshResult    *ScannerRefreshResult `json:"refreshResult,omitempty"`
+	DeliveryRevision uint64                `json:"-"` // keeps queued ranks on their side of a refresh result
+}
+
+type ScannerRefreshResult struct {
+	RequestID string `json:"requestId"`
+	Error     string `json:"error,omitempty"`
 }
 
 type ScannerFilters struct {
@@ -1003,6 +1012,12 @@ type SetScannerFiltersArgs struct {
 type ScannerPanelSettings struct {
 	PanelID string         `json:"panelId"`
 	Filters ScannerFilters `json:"filters"`
+}
+
+type RefreshScannerArgs struct {
+	WorkspaceID string `json:"workspaceId"`
+	PanelID     string `json:"panelId"`
+	RequestID   string `json:"requestId"`
 }
 
 // SetScannerWorkspaceArgs reports one open workspace's scanner definitions and

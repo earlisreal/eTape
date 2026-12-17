@@ -363,6 +363,8 @@ func (p *Poller) Run(ctx context.Context) error {
 	rth := p.clk.NewTicker(time.Duration(rthMs) * time.Millisecond)
 	defer premarket.Stop()
 	defer rth.Stop()
+	refresh := p.clk.NewTicker(scannerRankCadence)
+	defer refresh.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -377,6 +379,10 @@ func (p *Poller) Run(ctx context.Context) error {
 			}
 		case <-p.poke:
 			p.pollOnce(ctx, p.clk.Now())
+		case now := <-refresh.C():
+			if p.scannerRefreshPending() {
+				p.pollOnce(ctx, now)
+			}
 		}
 	}
 }
@@ -1622,7 +1628,7 @@ func (p *Poller) resolveFloats(ctx context.Context, items []rankItem) {
 		if end > len(missing) {
 			end = len(missing)
 		}
-		p.snapshotBatch(ctx, session.Closed, missing[start:end], &reqs, nil, session.PoolDay(p.clk.Now()))
+		p.snapshotBatch(ctx, session.Closed, missing[start:end], &reqs, nil, session.PoolDay(p.clk.Now()), nil)
 	}
 }
 
@@ -1644,7 +1650,7 @@ func (p *Poller) refreshSnapshots(ctx context.Context, phase session.Phase, item
 		if end > len(syms) {
 			end = len(syms)
 		}
-		p.snapshotBatch(ctx, phase, syms[start:end], &reqs, items, poolDay)
+		p.snapshotBatch(ctx, phase, syms[start:end], &reqs, items, poolDay, nil)
 	}
 }
 
@@ -1652,7 +1658,7 @@ func (p *Poller) refreshSnapshots(ctx context.Context, phase session.Phase, item
 // recursing with a binary split when OpenD errors the whole batch (the "one
 // bad code fails the batch" case — e.g. an OTC code without quote rights).
 // *reqs tracks the per-poll request budget across chunks and recursion.
-func (p *Poller) snapshotBatch(ctx context.Context, phase session.Phase, syms []string, reqs *int, items map[string]rankItem, poolDay int64) {
+func (p *Poller) snapshotBatch(ctx context.Context, phase session.Phase, syms []string, reqs *int, items map[string]rankItem, poolDay int64, observed map[string]scannerSnapshot) {
 	if len(syms) == 0 {
 		return
 	}
@@ -1690,8 +1696,8 @@ func (p *Poller) snapshotBatch(ctx context.Context, phase session.Phase, syms []
 			return
 		}
 		mid := len(syms) / 2
-		p.snapshotBatch(ctx, phase, syms[:mid], reqs, items, poolDay)
-		p.snapshotBatch(ctx, phase, syms[mid:], reqs, items, poolDay)
+		p.snapshotBatch(ctx, phase, syms[:mid], reqs, items, poolDay, observed)
+		p.snapshotBatch(ctx, phase, syms[mid:], reqs, items, poolDay, observed)
 		return
 	}
 	// Success: record each returned security; anything requested-but-absent is bad.
@@ -1707,78 +1713,15 @@ func (p *Poller) snapshotBatch(ctx context.Context, phase session.Phase, syms []
 			p.listingDates[sym] = listingDate
 			p.mu.Unlock()
 		}
-		if it, ok := items[sym]; items != nil && ok {
-			if phase != session.RTH {
-				it.snapshotAt = snapshotAt
-			}
-			it.RelativeVolume = nil
-			metricDate, metricOK := snapshotMetricDate(p.clk.Now(), basic)
-			metricDay := int64(0)
-			if metricOK {
-				metricDay = metricDate.UnixMilli()
-			}
-			if metricDay != 0 {
-				it.dailyDate = metricDay
-				if dailyVolume, ok := nonNegativeSnapshotVolume(func() *int64 {
-					if basic == nil {
-						return nil
-					}
-					return basic.Volume
-				}()); ok {
-					it.dailyVolume = &dailyVolume
-				} else {
-					it.dailyVolume = nil
-				}
-				if dailyTurnover := snapshotDailyTurnover(basic); dailyTurnover != nil {
-					it.dailyTurnover = dailyTurnover
-				} else {
-					it.dailyTurnover = nil
-				}
-			}
-			if phase == session.RTH {
-				if at := rthQuoteTime(basic, snapshotAt); !at.IsZero() && !at.Before(it.regularQuoteAt) {
-					it.regularQuoteAt = at
-					it.snapshotAt = snapshotAt
-					it.Last = basic.GetCurPrice()
-					it.ChangePct = (it.Last - basic.GetLastClosePrice()) / basic.GetLastClosePrice() * 100
-					it.recoverySnapshot = earlierRankSnapshot{
-						close:  basic.GetLastClosePrice(),
-						prices: [3]float64{basic.GetPreMarket().GetPrice(), basic.GetOvernight().GetPrice(), basic.GetAfterMarket().GetPrice()},
-					}
-				}
-				if basic.Volume != nil {
-					it.Volume = basic.GetVolume()
-				}
-			} else {
-				var extended *qotcommon.PreAfterMarketData
-				switch phase {
-				case session.PostMarket:
-					extended = basic.GetAfterMarket()
-				case session.Overnight:
-					extended = basic.GetOvernight()
-				default:
-					extended = basic.GetPreMarket()
-				}
-				if extended != nil && finitePositive(extended.GetPrice()) && extended.ChangeRate != nil &&
-					!math.IsNaN(extended.GetChangeRate()) && !math.IsInf(extended.GetChangeRate(), 0) {
-					it.Last = extended.GetPrice()
-					it.ChangePct = extended.GetChangeRate()
-				}
-			}
-			if turnover := snapshotTurnover(basic, phase, poolDay); turnover != nil {
-				it.Turnover = turnover
-				it.turnoverPhase = phase
-				it.turnoverPoolDay = poolDay
-			}
-			if sessionVolume := snapshotSessionVolume(basic, phase, poolDay); sessionVolume != nil {
-				it.sessionVolume = sessionVolume
-				it.sessionVolumePhase = phase
-				it.sessionVolumePoolDay = poolDay
-			}
+		snapshot := scannerSnapshot{basic: basic, at: snapshotAt}
+		if it, ok := items[sym]; ok {
 			if p.ssr != nil {
-				it.ShortSellRestricted = p.ssr.IsRestricted(sym, p.clk.Now(), snapshotObservationTime(basic), basic.GetLowPrice(), basic.GetLastClosePrice())
+				snapshot.restricted = p.ssr.IsRestricted(sym, snapshotAt, snapshotObservationTime(basic), basic.GetLowPrice(), basic.GetLastClosePrice())
 			}
-			items[sym] = it
+			items[sym] = applyScannerSnapshot(it, snapshot, phase, poolDay)
+		}
+		if observed != nil && basic != nil {
+			observed[sym] = snapshot
 		}
 		ex := sn.GetEquityExData()
 		if ex == nil || ex.GetOutstandingShares() <= 0 {
@@ -1793,6 +1736,85 @@ func (p *Poller) snapshotBatch(ctx context.Context, phase session.Phase, syms []
 			slog.Debug("scan: float unresolvable", "symbol", s, "reason", "omitted from snapshot response")
 		}
 	}
+}
+
+type scannerSnapshot struct {
+	basic      *snappb.SnapshotBasicData
+	at         time.Time
+	restricted bool
+}
+
+func applyScannerSnapshot(it rankItem, snapshot scannerSnapshot, phase session.Phase, poolDay int64) rankItem {
+	basic, snapshotAt := snapshot.basic, snapshot.at
+	if phase != session.RTH {
+		it.snapshotAt = snapshotAt
+	}
+	it.RelativeVolume = nil
+	metricDate, metricOK := snapshotMetricDate(snapshotAt, basic)
+	metricDay := int64(0)
+	if metricOK {
+		metricDay = metricDate.UnixMilli()
+	}
+	if metricDay != 0 {
+		it.dailyDate = metricDay
+		if dailyVolume, ok := nonNegativeSnapshotVolume(func() *int64 {
+			if basic == nil {
+				return nil
+			}
+			return basic.Volume
+		}()); ok {
+			it.dailyVolume = &dailyVolume
+		} else {
+			it.dailyVolume = nil
+		}
+		if dailyTurnover := snapshotDailyTurnover(basic); dailyTurnover != nil {
+			it.dailyTurnover = dailyTurnover
+		} else {
+			it.dailyTurnover = nil
+		}
+	}
+	if phase == session.RTH {
+		if at := rthQuoteTime(basic, snapshotAt); !at.IsZero() && !at.Before(it.regularQuoteAt) {
+			it.regularQuoteAt = at
+			it.snapshotAt = snapshotAt
+			it.Last = basic.GetCurPrice()
+			it.ChangePct = (it.Last - basic.GetLastClosePrice()) / basic.GetLastClosePrice() * 100
+			it.recoverySnapshot = earlierRankSnapshot{
+				close:  basic.GetLastClosePrice(),
+				prices: [3]float64{basic.GetPreMarket().GetPrice(), basic.GetOvernight().GetPrice(), basic.GetAfterMarket().GetPrice()},
+			}
+		}
+		if basic.Volume != nil {
+			it.Volume = basic.GetVolume()
+		}
+	} else {
+		var extended *qotcommon.PreAfterMarketData
+		switch phase {
+		case session.PostMarket:
+			extended = basic.GetAfterMarket()
+		case session.Overnight:
+			extended = basic.GetOvernight()
+		default:
+			extended = basic.GetPreMarket()
+		}
+		if extended != nil && finitePositive(extended.GetPrice()) && extended.ChangeRate != nil &&
+			!math.IsNaN(extended.GetChangeRate()) && !math.IsInf(extended.GetChangeRate(), 0) {
+			it.Last = extended.GetPrice()
+			it.ChangePct = extended.GetChangeRate()
+		}
+	}
+	if turnover := snapshotTurnover(basic, phase, poolDay); turnover != nil {
+		it.Turnover = turnover
+		it.turnoverPhase = phase
+		it.turnoverPoolDay = poolDay
+	}
+	if sessionVolume := snapshotSessionVolume(basic, phase, poolDay); sessionVolume != nil {
+		it.sessionVolume = sessionVolume
+		it.sessionVolumePhase = phase
+		it.sessionVolumePoolDay = poolDay
+	}
+	it.ShortSellRestricted = snapshot.restricted
+	return it
 }
 
 // codeOf is symbolOf's inverse: eTape "US.<code>" -> the bare moomoo code.

@@ -1,12 +1,23 @@
 import { ReactStore } from "./store";
 import type {
   SnapshotMsg, DeltaMsg, ScannerRow, ScannerRankPayload, ScannerSession,
+  ScannerRefreshResult,
 } from "../wire/contract";
 
 export interface ScannerRowView extends ScannerRow { isUnseen: boolean; isNewHit: boolean; muted: boolean }
-export interface ScannerSessionView { rows: ScannerRowView[]; refreshedAt: string | null; discoveryAt: string | null; sessionAt?: string; status: ScannerRankPayload["status"] | null; filters: ScannerRankPayload["filters"] | null }
+export interface ScannerSessionView {
+  rows: ScannerRowView[];
+  refreshedAt: string | null;
+  discoveryAt: string | null;
+  sessionAt?: string;
+  status: ScannerRankPayload["status"] | null;
+  filters: ScannerRankPayload["filters"] | null;
+  refreshAvailable?: boolean;
+  refreshRevision?: number;
+  refreshResult?: ScannerRefreshResult;
+}
 interface ScannerState { sessions: Record<string, ScannerSessionView> }
-export interface CurrentScannerView { session: ScannerSession | null; rows: ScannerRowView[]; refreshedAt: string | null; discoveryAt: string | null; status: ScannerRankPayload["status"] | null; filters: ScannerRankPayload["filters"] | null }
+export interface CurrentScannerView extends ScannerSessionView { session: ScannerSession | null }
 const LEGACY_SCANNER = "legacy";
 
 // Rows are keyed by stable workspace/panel identity and session. Legacy
@@ -19,6 +30,7 @@ export class ScannerStore extends ReactStore<ScannerState> {
   private readonly known = new Map<string, Set<string>>();
   private readonly unseen = new Map<string, Set<string>>();
   private readonly emittedHits = new Map<string, Set<string>>();
+  private readonly refreshedSessions = new Set<string>();
   private readonly hitListeners = new Map<string, Set<(symbol: string) => void>>();
   constructor() { super({ sessions: {} }); }
 
@@ -55,6 +67,7 @@ export class ScannerStore extends ReactStore<ScannerState> {
       for (const key of this.known.keys()) if (key.startsWith(prefix)) this.known.delete(key);
       for (const key of this.unseen.keys()) if (key.startsWith(prefix)) this.unseen.delete(key);
       for (const key of this.emittedHits.keys()) if (key.startsWith(prefix)) this.emittedHits.delete(key);
+      for (const key of this.refreshedSessions) if (key.startsWith(prefix)) this.refreshedSessions.delete(key);
       this.set({ sessions });
       return;
     }
@@ -63,11 +76,20 @@ export class ScannerStore extends ReactStore<ScannerState> {
     const boardSession = `${scannerId}/${session}`;
     const known = this.setFor(this.known, boardSession);
     const unseen = this.setFor(this.unseen, boardSession);
-    if (m.kind === "snapshot" || baseline) { known.clear(); unseen.clear(); }
+    const previous = this.getSnapshot().sessions[boardSession];
+    const replacement = payload.refreshResult != null && !payload.refreshResult.error;
+    const reset = m.kind === "snapshot" || baseline || replacement;
+    if (reset) {
+      known.clear();
+      unseen.clear();
+      this.emittedHits.delete(boardSession);
+      this.refreshedSessions.delete(boardSession);
+    }
+    if (replacement) this.refreshedSessions.add(boardSession);
     // A delta against an empty seen-set is a session's first board (rollover,
     // fresh session start, or post-reset): seed it silently so the whole board
     // does not flash/chime at once. Genuinely-new symbols flash on later deltas.
-    const isBaseline = m.kind === "snapshot" || baseline || known.size === 0;
+    const isBaseline = reset || (known.size === 0 && !this.refreshedSessions.has(boardSession));
     const quiet = new Set(quietSymbols);
     const newHits: string[] = [];
     const view: ScannerRowView[] = rows.map((row) => {
@@ -88,9 +110,13 @@ export class ScannerStore extends ReactStore<ScannerState> {
       };
     });
     for (const row of rows) known.add(row.symbol);
+    const refreshResult = payload.refreshResult ?? (m.kind === "delta" ? previous?.refreshResult : undefined);
     this.setSession(boardSession, {
       rows: view, refreshedAt, discoveryAt, status, filters,
       ...(sessionAt === undefined ? {} : { sessionAt }),
+      ...(payload.refreshAvailable == null ? {} : { refreshAvailable: payload.refreshAvailable }),
+      ...(payload.refreshRevision == null ? {} : { refreshRevision: payload.refreshRevision }),
+      ...(refreshResult == null ? {} : { refreshResult }),
     });
     // fired after the map (not inside it) so the row-view build stays a pure transform
     if (newHits.length) this.emittedHits.set(boardSession, new Set(newHits));
@@ -120,18 +146,24 @@ export class ScannerStore extends ReactStore<ScannerState> {
       const ms = Number.isNaN(t) ? -Infinity : t;
       if (best === null || ms > bestT) { bestT = ms; best = key.slice(prefix.length) as ScannerSession; }
     }
-    if (!best) return { session: null, rows: [], refreshedAt: null, discoveryAt: null, status: null, filters: null };
+    if (!best) return { session: null, ...EMPTY_VIEW };
     const v = sessions[`${scannerId}/${best}`]!;
-    return { session: best, rows: v.rows, refreshedAt: v.refreshedAt, discoveryAt: v.discoveryAt, status: v.status, filters: v.filters };
+    return { session: best, ...v };
   }
 
   resetSeen(session?: ScannerSession, scannerId = LEGACY_SCANNER): void {
-    if (session) { this.setFor(this.known, `${scannerId}/${session}`).clear(); this.setFor(this.unseen, `${scannerId}/${session}`).clear(); }
+    if (session) {
+      const key = `${scannerId}/${session}`;
+      this.known.delete(key);
+      this.unseen.delete(key);
+      this.refreshedSessions.delete(key);
+    }
     else if (scannerId !== LEGACY_SCANNER) {
       const prefix = `${scannerId}/`;
       for (const key of this.known.keys()) if (key.startsWith(prefix)) this.known.delete(key);
       for (const key of this.unseen.keys()) if (key.startsWith(prefix)) this.unseen.delete(key);
-    } else { this.known.clear(); this.unseen.clear(); }
+      for (const key of this.refreshedSessions) if (key.startsWith(prefix)) this.refreshedSessions.delete(key);
+    } else { this.known.clear(); this.unseen.clear(); this.refreshedSessions.clear(); }
   }
 
   markSeen(session: ScannerSession, symbol: string, scannerId = LEGACY_SCANNER): void {
