@@ -4,6 +4,7 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 **Approved**
 
+- [Refresh a Scanner Board](2026-12-17-scanner-refresh.md)
 - [Move a protective stop with a modifier and chart click](2026-12-16-chart-protective-stop-move.md)
 - [U.S. stock overnight trading](2026-12-05-us-stock-overnight-trading.md)
 
