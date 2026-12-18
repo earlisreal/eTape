@@ -1,6 +1,8 @@
 package alpaca
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/earlisreal/eTape/engine/internal/clock"
 	"github.com/earlisreal/eTape/engine/internal/creds"
+	"github.com/earlisreal/eTape/engine/internal/eligibility"
 	"github.com/earlisreal/eTape/engine/internal/exec"
 )
 
@@ -39,6 +42,74 @@ func TestTopBarCheckReadsCurrentAssetWithoutChangingOrderEligibility(t *testing.
 	order, found, err := a.VenueInstrumentEligibility(t.Context(), "US.ABC")
 	if err != nil || !found || order.Tradable == nil || !*order.Tradable {
 		t.Fatalf("existing eligibility = %+v, found = %v, err = %v", order, found, err)
+	}
+}
+
+func TestTopBarCheckHandlesUnavailableAndPartialAssets(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v2/assets/INACTIVE", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"symbol":"INACTIVE","status":"inactive","tradable":false}`)
+	})
+	mux.HandleFunc("/v2/assets/WRONG", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"symbol":"OTHER","status":"active","tradable":true}`)
+	})
+	mux.HandleFunc("/v2/assets/SLOW", func(_ http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	clk := clock.NewFake(time.Unix(0, 0))
+	a, err := New(Config{Venue: "paper", RESTBase: server.URL, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset, err := a.CheckTopBarEligibility(t.Context(), "US.INACTIVE")
+	if err != nil || asset.Status != "inactive" || asset.Tradable == nil || *asset.Tradable || asset.Shortable != nil {
+		t.Fatalf("inactive asset with omitted shortable: %+v, %v", asset, err)
+	}
+	clk.Advance(time.Second)
+	if check, err := a.CheckTopBarEligibility(t.Context(), "US.MISSING"); !errors.Is(err, eligibility.ErrAssetNotFound) || !check.CheckedAt.IsZero() {
+		t.Fatalf("missing asset: %+v, %v", check, err)
+	}
+	clk.Advance(time.Second)
+	if check, err := a.CheckTopBarEligibility(t.Context(), "US.WRONG"); err == nil || !check.CheckedAt.IsZero() {
+		t.Fatalf("mismatched symbol: %+v, %v", check, err)
+	}
+	clk.Advance(time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
+	defer cancel()
+	if check, err := a.CheckTopBarEligibility(ctx, "US.SLOW"); !errors.Is(err, context.DeadlineExceeded) || !check.CheckedAt.IsZero() {
+		t.Fatalf("request deadline: %+v, %v", check, err)
+	}
+}
+
+func TestTopBarCheckYieldsWhenTradingHasUsedOneToken(t *testing.T) {
+	var calls atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/v2/account", func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprint(w, `{"id":"example"}`)
+	})
+	mux.HandleFunc("/v2/assets/ABC", func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(w, `{"symbol":"ABC","status":"active"}`)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	clk := clock.NewFake(time.Unix(0, 0))
+	a, err := New(Config{Venue: "paper", RESTBase: server.URL, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, admitted, _, err := a.PollAccount(t.Context()); err != nil || !admitted {
+		t.Fatalf("account poll admitted=%v, err=%v", admitted, err)
+	}
+	check, err := a.CheckTopBarEligibility(t.Context(), "US.ABC")
+	if err != nil || check.RetryAfter <= 0 || calls.Load() != 0 {
+		t.Fatalf("background work consumed the reserve: %+v, %v, %d requests", check, err, calls.Load())
+	}
+	clk.Advance(check.RetryAfter)
+	if check, err := a.CheckTopBarEligibility(t.Context(), "US.ABC"); err != nil || check.CheckedAt.IsZero() {
+		t.Fatalf("after token refill: %+v, %v", check, err)
 	}
 }
 

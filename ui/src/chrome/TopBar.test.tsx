@@ -140,12 +140,13 @@ describe("TopBar", () => {
   it("shows hard-to-borrow separately and never polls an unchanged Alpaca target", async () => {
     vi.useFakeTimers();
     try {
+      let phase = "rth";
       const commands = {
         sendQuery: vi.fn(async (name: string, args: unknown) => name === "QueryTopBarSession"
-          ? { phase: "rth", phaseRefreshMs: 60_000 }
+          ? { phase, phaseRefreshMs: 60_000 }
           : {
             ...(args as object), checkedMs: 1_798_000_000_000, status: "active", borrow: "hard_to_borrow",
-            flags: { supported: true, found: true, tradable: true, shortable: true, marginable: false, fractionable: true },
+            flags: { supported: true, found: true, tradable: true, shortable: true, marginable: false, fractionable: true, fractionalEhEnabled: false },
           }),
       };
       render(<ThemeProvider><TopBar {...base} commands={commands}
@@ -154,11 +155,35 @@ describe("TopBar", () => {
         })} /></ThemeProvider>);
       await act(async () => { await vi.advanceTimersByTimeAsync(0); });
       expect(screen.getByTestId("eligibility-shortable").getAttribute("title")).toMatch(/hard to borrow.*locate/i);
+      expect(screen.getByTestId("eligibility-fractionable").getAttribute("title")).toMatch(/Regular hours: Yes/i);
+      phase = "post";
       await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+      expect(screen.getByTestId("eligibility-fractionable").getAttribute("title")).toMatch(/After-hours: No/i);
       expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryTopBarEligibility")).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }
+  });
+  it("shows inactive assets as non-tradable and unavailable checks with a timestamp only for the same target", async () => {
+    let available = true;
+    const commands = { sendQuery: vi.fn(async (name: string, args: unknown) => {
+      if (name === "QueryTopBarSession") return { phase: "rth", phaseRefreshMs: 60_000 };
+      return available
+        ? { ...(args as object), checkedMs: 1_798_000_000_000, status: "inactive", flags: { tradable: true, shortable: true } }
+        : { ...(args as object), error: "Alpaca eligibility unavailable" };
+    }) };
+    const show = (symbol: string, revision: number) => <ThemeProvider><TopBar {...base} commands={commands}
+      targetVenue={{ ...venueStatus, connected: true }} targetCue={targetCueFor({
+        ownerWindow: "a", panel: "p", group: "green", symbol, venue: "sim-paper", revision,
+      })} /></ThemeProvider>;
+    const tradable = () => screen.getByTestId("eligibility-tradable").getAttribute("title");
+    const view = render(show("US.ABC", 1));
+    await waitFor(() => expect(tradable()).toMatch(/Tradable: No \(inactive\)\nLast checked/));
+    available = false;
+    view.rerender(show("US.XYZ", 2));
+    await waitFor(() => expect(tradable()).toMatch(/eligibility unavailable\nNever checked/));
+    view.rerender(show("US.ABC", 3));
+    await waitFor(() => expect(tradable()).toMatch(/eligibility unavailable\nLast checked/));
   });
   it("rechecks only the newest selection after a capacity delay", async () => {
     vi.useFakeTimers();
