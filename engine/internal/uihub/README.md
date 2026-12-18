@@ -49,6 +49,12 @@ broker-confirmed locate record in `AckMsg.Value`. Broker-backed queries and
 requests run off the connection reader with correlation-preserving deferred
 replies, so a slow external call cannot delay unrelated commands.
 
+The Alpaca Top Bar uses `QueryTopBarEligibility` for a fresh display
+check. The hub shares matching refresh requests from multiple workspaces.
+The exact venue and symbol are echoed with each result. Capacity deferrals
+carry a retry delay, and `QueryTopBarSession` supplies the engine's session
+phase independently of the asset endpoint.
+
 Local HTTP/WebSocket bridge. Publishes topic snapshots/updates; dispatches typed commands. Go `wsmsg/` structs own contract; generated TypeScript follows generator. The `exec.positions` payload carries `openedMs` when a position's opening fill is known, and `0` when it is unavailable. Mirror supplies snapshot-on-subscribe and forwards the core-stamped Reported Print condition, raw type symbol, delivery source, and eligibility permissions unchanged; Significant Print remains the existing classifier. `md.tape.status` is a separate low-frequency per-symbol read model for pool, warmup, thresholds, and closed state. WebSocket pongs optionally carry the latest OpenD upstream-clock offset, sample age, and request RTT so managed charts can share one boundary clock; clients without that source fall back to browser time. On final clean engine shutdown, live WebSockets receive close code `1001` with reason `engine stopped`; self-restarts use `1000/restarting` so the preserved startup window reconnects; crashes and forced termination retain the normal reconnect behavior. Test: `go test ./internal/uihub`; `make gen-ts-check`.
 
 `GetDataSettings` returns the saved file, running settings, and built-in defaults

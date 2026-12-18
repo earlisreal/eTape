@@ -11,9 +11,13 @@ import type { VenueID, VenueStatus } from "../wire/contract";
 import type { VenueInstrumentEligibility } from "../gen/wsmsg";
 import { bareSymbol } from "./exec/orderStatus";
 import { VenueEnvironmentBadge, venueEnvironment } from "./exec/VenueEnvironmentBadge";
+import { AlpacaEligibilityTiles } from "./AlpacaEligibilityTiles";
+import { InstrumentEligibilityTiles } from "./InstrumentEligibilityTiles";
+import type { ExecStore } from "../data/ExecStore";
 
-interface TopBarCommands {
+export interface TopBarCommands {
   sendQuery(name: string, args: unknown): Promise<unknown>;
+  sendQueryIfOpen?(name: string, args: unknown): Promise<unknown>;
 }
 
 // Padlock state icon for the arm/disarm chip. stroke="currentColor" so it
@@ -49,6 +53,9 @@ export interface TopBarProps {
   commands?: TopBarCommands;
   targetCue?: HotkeyTargetCue;
   targetVenue?: VenueStatus | undefined;
+  engineConnected?: boolean;
+  windowId?: string;
+  exec?: ExecStore;
   chartRisk?: React.ReactNode;
   following?: {
     enabled: boolean;
@@ -65,6 +72,7 @@ export interface HotkeyTargetCue {
   group: Exclude<LinkGroup, null> | null;
   symbol?: string;
   venue?: VenueID;
+  selection?: string;
 }
 
 export function targetCueFor(target: HotkeyTarget | null): HotkeyTargetCue {
@@ -79,7 +87,8 @@ export function targetCueFor(target: HotkeyTarget | null): HotkeyTargetCue {
     ...(target.venue === undefined ? {} : { venue: target.venue }),
   };
   if (!target.venue) return { state: "missing-venue", group: target.group, symbol: target.symbol };
-  return { state: "ready", group: target.group, symbol: target.symbol, venue: target.venue };
+  return { state: "ready", group: target.group, symbol: target.symbol, venue: target.venue,
+    selection: target.selection ?? `${target.ownerWindow}:${target.revision}` };
 }
 
 function EligibilityTiles({ value, palette }: { value: VenueInstrumentEligibility; palette: ReturnType<typeof useTheme>["palette"] }): JSX.Element | null {
@@ -100,31 +109,18 @@ function EligibilityTiles({ value, palette }: { value: VenueInstrumentEligibilit
     available.push(["F", "Fractionable", eligible,
       `Fractionable in ${name}: ${status}\nfractionable: ${value.fractionable}\nfractional_eh_enabled: ${value.fractionalEhEnabled ?? "unknown"}`]);
   }
-  if (available.length === 0) return null;
-  return (
-    <span className="top-bar-eligibility" data-testid="venue-instrument-eligibility" role="group"
-      aria-label="Venue Instrument Eligibility"
-      style={{ display: "inline-flex", alignItems: "center", gap: 3, flex: "0 0 auto" }}>
-      <span aria-hidden="true" style={{ width: 1, height: 13, background: palette.borderStrong, margin: "0 2px" }} />
-      {available.map(([monogram, name, permission, detail]) => {
-        const label = detail ?? `${name}: ${permission ? "Yes" : "No"}`;
-        return (
-          <span key={name} data-testid={`eligibility-${name.toLowerCase()}`} role="img" aria-label={label} title={label}
-            style={{ position: "relative", display: "inline-flex", alignItems: "center", justifyContent: "center",
-              width: 16, height: 16, borderRadius: 3, background: permission == null ? palette.textMuted : permission ? palette.ok : palette.danger,
-              color: palette.bg, fontFamily: "IBM Plex Mono, ui-monospace, monospace", fontSize: 10, fontWeight: 700 }}>
-            <span aria-hidden="true">{monogram}</span>
-            {permission === false && <span aria-hidden="true" style={{ position: "absolute", width: 17, height: 1,
-              background: palette.bg, transform: "rotate(-45deg)" }} />}
-          </span>
-        );
-      })}
-    </span>
-  );
+  return <InstrumentEligibilityTiles palette={palette} tiles={available.map(([letter, name, state, detail]) => ({
+    letter, name, state, label: detail ?? `${name}: ${state ? "Yes" : "No"}`,
+  }))} />;
 }
 
-function TargetCue({ cue, venueStatus, palette, commands }: { cue: HotkeyTargetCue; venueStatus?: VenueStatus | undefined; palette: ReturnType<typeof useTheme>["palette"]; commands?: TopBarCommands | undefined }): JSX.Element {
-  const eligibilityKey = cue.state === "ready" ? `${cue.venue}\u0000${cue.symbol}` : "";
+function TargetCue({ cue, venueStatus, palette, commands, engineConnected, exec, windowId }: {
+  cue: HotkeyTargetCue; venueStatus?: VenueStatus | undefined; palette: ReturnType<typeof useTheme>["palette"];
+  commands?: TopBarCommands | undefined; engineConnected: boolean; exec: ExecStore | undefined;
+  windowId: string | undefined;
+}): JSX.Element {
+  const isAlpaca = venueStatus?.venue === cue.venue && venueStatus?.broker === "alpaca";
+  const eligibilityKey = cue.state === "ready" && !isAlpaca ? `${cue.venue}\u0000${cue.symbol}` : "";
   const [eligibility, setEligibility] = useState<{ key: string; value: VenueInstrumentEligibility | null }>({ key: "", value: null });
   useEffect(() => {
     if (!commands || !eligibilityKey) {
@@ -180,6 +176,10 @@ function TargetCue({ cue, venueStatus, palette, commands }: { cue: HotkeyTargetC
       <span className="top-bar-target-label">{label}</span>
       <VenueEnvironmentBadge environment={environment} />
       {eligibility.key === eligibilityKey && eligibility.value && <EligibilityTiles value={eligibility.value} palette={palette} />}
+      <AlpacaEligibilityTiles
+        venue={isAlpaca && cue.state === "ready" ? cue.venue : undefined}
+        symbol={cue.symbol} selection={cue.selection} commands={commands}
+        connected={engineConnected && venueStatus?.connected === true} exec={exec} palette={palette} windowId={windowId} />
     </span>
   );
 }
@@ -206,7 +206,8 @@ export function TopBar(p: TopBarProps): JSX.Element {
         <SessionClock />
       </div>
       <div className="top-bar-target" style={{ display: "flex", alignItems: "center", justifyContent: "center", minWidth: 0, maxWidth: "100%" }}>
-        <TargetCue cue={cue} venueStatus={p.targetVenue} palette={palette} commands={p.commands} />
+        <TargetCue cue={cue} venueStatus={p.targetVenue} palette={palette} commands={p.commands}
+          engineConnected={p.engineConnected ?? true} exec={p.exec} windowId={p.windowId} />
       </div>
       <div className="top-bar-actions" style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 10, minWidth: 0 }}>
         {p.chartRisk}

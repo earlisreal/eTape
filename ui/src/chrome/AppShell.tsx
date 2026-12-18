@@ -400,6 +400,11 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
   // in AccountPanel's own subscription and must not re-render Dockview's owner.
   const execSignature = useSyncExternalStore((cb) => stores.exec.subscribe(cb), () => appShellExecSignature(stores));
   const execStatus = stores.exec.status();
+  const targetVenueConnected = useSyncExternalStore(
+    (cb) => stores.exec.subscribe(cb),
+    () => stores.exec.status()?.venues.find((v) => v.venue === hotkeyTarget?.venue)?.connected ?? false,
+  );
+  const targetVenue = execStatus?.venues.find((v) => v.venue === hotkeyTarget?.venue);
   const armed = execStatus?.masterArmed ?? false;
   const hotkeyTargetInputForPanel = useCallback((panelId: string): HotkeyTargetInput | null => {
     const panel = wsRef.current?.panels.find((p) => p.id === panelId);
@@ -1197,7 +1202,10 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
             onOpenPractice={() => setPracticeOpen(true)}
             commands={commands}
             targetCue={targetCueFor(hotkeyTarget)}
-            targetVenue={execStatus?.venues.find((v) => v.venue === hotkeyTarget?.venue)}
+            targetVenue={targetVenue && { ...targetVenue, connected: targetVenueConnected }}
+            engineConnected={engineState === "open"}
+            windowId={windowId}
+            exec={stores.exec}
             chartRisk={<GlobalChartRiskControl exec={stores.exec} sendCommand={commands.sendCommand}
               onManagePresets={() => setSettings({ open: true, section: "orders" })}
               venue={hotkeyTarget?.group && hotkeyTarget.symbol && normalizeSymbol(hotkeyTarget.symbol).startsWith("US.")

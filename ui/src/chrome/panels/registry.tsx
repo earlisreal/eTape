@@ -36,6 +36,7 @@ export interface PanelProps {
   commands: {
     sendCommand(name: string, args: unknown): Promise<AckMsg>;
     sendQuery(name: string, args: unknown): Promise<unknown>;
+    sendQueryIfOpen?(name: string, args: unknown): Promise<unknown>;
     isConnected?(): boolean;
     onState?(listener: (state: ConnState) => void): () => void;
   };

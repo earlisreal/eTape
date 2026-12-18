@@ -16,11 +16,13 @@ Alpaca Paper and Live support DAY orders for fractional long positions with
 share quantities up to nine decimal places. Pre-market and after-hours require
 a DAY limit on a symbol with extended-hours fractional eligibility. A working
 fractional order can be canceled and entered again as a separate order.
-Stock Info, venue instrument eligibility, and the locate workflow's borrow
-lookup are pure map reads and do not make per-symbol REST requests; each
-snapshot is treated as session-static until the next restart. The generic
-capability excludes borrow status and remains informational only: it is not
-real-time borrow availability, account authorization, or order approval.
+The generic eligibility capability used by fractional sizing and routing
+reads the startup map, as do Stock Info's base flags and the locate workflow.
+The Top Bar uses a separate display-only `GET /v2/assets/{symbol}` check
+for the selected venue. It can show Alpaca's borrow classification with the
+asset flags. Checks share a rolling limit of 20 per minute per Alpaca account,
+reserve four local REST tokens, and defer when provider headers indicate
+limited capacity. An Alpaca 429 pauses background requests until reset.
 
 The directory also seeds Stock Info's long and short margin percentages from
 the decimal-string asset fields. Stock Info revalidates stale percentages with

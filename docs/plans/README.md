@@ -9,6 +9,7 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Refresh Alpaca eligibility in the Top Bar](2026-12-18-alpaca-top-bar-eligibility.md)
 - [Refresh a Scanner Board](2026-12-17-scanner-refresh.md)
 - [Lock Trading button visibility](2026-12-10-lock-trading-button-visibility.md)
 - [Crossed-book pricing for eTape-held stock stops](2026-12-05-crossed-book-stop-pricing.md)

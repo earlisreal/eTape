@@ -4,9 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/earlisreal/eTape/engine/internal/broker/alpaca"
 	"github.com/earlisreal/eTape/engine/internal/clock"
 	"github.com/earlisreal/eTape/engine/internal/eligibility"
 	"github.com/earlisreal/eTape/engine/internal/exec"
@@ -18,6 +23,47 @@ type venueEligibilityProviderSpy struct {
 	found  bool
 	err    error
 	calls  int
+}
+
+func TestTopBarEligibilitySharesSelectionButRefreshesWhenReturning(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"symbol":"ABC","status":"active","tradable":%v}`, calls.Add(1) == 1)
+	}))
+	defer server.Close()
+	clk := clock.NewFake(time.Unix(1000, 0))
+	a, err := alpaca.New(alpaca.Config{Venue: "paper", RESTBase: server.URL, Clock: clk})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := eligibility.NewRegistry()
+	r.Register("paper", a)
+	q := NewVenueEligibilityQueriesForTest(&spyFills{}, clk, r)
+	first := json.RawMessage(`{"venue":"paper","symbol":"US.ABC","refresh":"main:1"}`)
+	for range 2 { // Same focus replayed by two workspaces.
+		value := q.handle("QueryTopBarEligibility", first).(wsmsg.TopBarEligibility)
+		if value.Flags.Tradable == nil || !*value.Flags.Tradable {
+			t.Fatalf("shared first check: %+v", value)
+		}
+	}
+	clk.Advance(time.Second)
+	second := json.RawMessage(`{"venue":"paper","symbol":"US.ABC","refresh":"main:3"}`)
+	value := q.handle("QueryTopBarEligibility", second).(wsmsg.TopBarEligibility)
+	if value.Flags.Tradable == nil || *value.Flags.Tradable || calls.Load() != 2 {
+		t.Fatalf("check after returning: %+v, %d lookups", value, calls.Load())
+	}
+	for _, visit := range []struct {
+		window string
+		id     int
+		want   int32
+	}{{"a", 1, 3}, {"b", 1, 3}, {"a", 2, 4}} {
+		clk.Advance(400 * time.Millisecond)
+		args := fmt.Appendf(nil, `{"venue":"paper","symbol":"US.ABC","refresh":"main:3","reconnect":true,"window":%q,"visit":%d}`, visit.window, visit.id)
+		reply := q.handle("QueryTopBarEligibility", args).(wsmsg.TopBarEligibility)
+		if reply.CheckedMs == 0 || calls.Load() != visit.want {
+			t.Fatalf("reconnect %+v: checkedMs=%d, %d lookups", visit, reply.CheckedMs, calls.Load())
+		}
+	}
 }
 
 func (s *venueEligibilityProviderSpy) VenueInstrumentEligibility(context.Context, string) (eligibility.Eligibility, bool, error) {

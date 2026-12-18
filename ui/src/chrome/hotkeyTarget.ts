@@ -10,6 +10,7 @@ export interface HotkeyTarget {
   symbol?: string;
   venue?: VenueID;
   revision: number;
+  selection?: string;
 }
 
 export interface HotkeyTargetInput {
@@ -110,13 +111,18 @@ export class HotkeyTargetCoordinator {
   }
 
   private makeTarget(input: HotkeyTargetInput): HotkeyTarget {
+    const revision = this.nextRevision();
+    const previous = this.current;
+    const sameSelection = input.group && previous?.group
+      && previous.symbol === input.symbol && previous.venue === input.venue;
     return {
       ownerWindow: this.ownerWindow,
       panel: input.panel,
       group: input.group,
       ...(input.symbol === undefined ? {} : { symbol: input.symbol }),
       ...(input.venue === undefined ? {} : { venue: input.venue }),
-      revision: this.nextRevision(),
+      revision,
+      selection: sameSelection && previous.selection ? previous.selection : `${this.ownerWindow}:${revision}`,
     };
   }
 

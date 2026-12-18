@@ -53,12 +53,13 @@ const (
 // ("paper" — the safe default, or "live") when left empty; tests supply mock
 // server URLs instead.
 type Config struct {
-	Venue    exec.VenueID
-	Env      string // "paper" (default) or "live"
-	RESTBase string
-	WSURL    string
-	Creds    creds.Pair
-	Clock    clock.Clock
+	Venue        exec.VenueID
+	Env          string // "paper" (default) or "live"
+	RESTBase     string
+	WSURL        string
+	Creds        creds.Pair
+	Clock        clock.Clock
+	TopBarBudget *TopBarBudget
 }
 
 // AssetStatus is read-only Alpaca asset metadata snapshotted at engine startup
@@ -212,6 +213,9 @@ func New(cfg Config) (*Adapter, error) {
 		assetsBySymbol:     map[string]AssetStatus{},
 	}
 	a.rest = newRESTClient(base, cfg.Creds.KeyID, cfg.Creds.SecretKey, clk)
+	if cfg.TopBarBudget != nil {
+		a.rest.topBarBudget = cfg.TopBarBudget
+	}
 	a.ws = newWSClient(wsURL, cfg.Creds.KeyID, cfg.Creds.SecretKey, clk, a.handleUpdate, a.handleConn)
 	return a, nil
 }
@@ -273,16 +277,8 @@ func (a *Adapter) LoadActiveAssets(ctx context.Context) (int, error) {
 		if symbol == "" {
 			continue
 		}
-		var extended *bool
-		if asset.Attributes != nil {
-			enabled := false
-			for _, attr := range asset.Attributes {
-				enabled = enabled || attr == "fractional_eh_enabled"
-			}
-			extended = &enabled
-		}
 		next[symbol] = AssetStatus{
-			Fractionable: asset.Fractionable, FractionalEHEnabled: extended,
+			Fractionable: asset.Fractionable, FractionalEHEnabled: assetFractionalEH(asset),
 			margin:       asset.stockMargin(fetchedAt),
 			BorrowStatus: asset.BorrowStatus,
 			Shortable:    asset.Shortable,
@@ -295,6 +291,17 @@ func (a *Adapter) LoadActiveAssets(ctx context.Context) (int, error) {
 	a.assetsBySymbol = next
 	a.assetMu.Unlock()
 	return len(next), nil
+}
+
+func assetFractionalEH(asset assetResponse) *bool {
+	if asset.Attributes == nil {
+		return nil
+	}
+	enabled := false
+	for _, attr := range asset.Attributes {
+		enabled = enabled || attr == "fractional_eh_enabled"
+	}
+	return &enabled
 }
 
 // AssetStatus returns metadata from the startup active-assets snapshot. It

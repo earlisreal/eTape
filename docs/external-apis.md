@@ -32,7 +32,10 @@ is introduced.
   configured Alpaca adapter loads its active asset directory concurrently at engine
   startup with `GET /v2/assets?status=active`, without blocking pollers. Stock
   Info revalidates the displayed symbol's margin percentages via
-  `GET /v2/assets/{symbol}` after 15 minutes. Stock Chart Risk Entry shorts
+  `GET /v2/assets/{symbol}` after 15 minutes. The Alpaca Top Bar checks that
+  endpoint on target changes, reconnect and eligibility rejections. It shares
+  a 20-per-minute background allowance per trading account and yields to
+  orders, account polls and rate-limit resets. Stock Chart Risk Entry shorts
   read the selected account and symbol at arming and activation for borrow
   status, shorting permission and buying power. Paper credentials may also provide
   daily and one-minute history; live credentials are not reused for history.

@@ -121,6 +121,7 @@ type venueBroker struct {
 // on Venue.Broker.
 func buildBrokers(cfg config.Config, cr creds.File, clk clock.Clock, perpetual ...func(config.Venue) (exec.Broker, error)) ([]venueBroker, error) {
 	out := make([]venueBroker, 0, len(cfg.Venues))
+	topBarBudget := alpaca.NewTopBarBudget()
 	for _, v := range cfg.Venues {
 		id := exec.VenueID(v.ID)
 		switch v.Broker {
@@ -158,7 +159,7 @@ func buildBrokers(cfg config.Config, cr creds.File, clk clock.Clock, perpetual .
 			if err != nil {
 				return nil, fmt.Errorf("venue %s: %w", v.ID, err)
 			}
-			a, err := alpaca.New(alpaca.Config{Venue: id, Env: v.Env, Creds: pair, Clock: clk})
+			a, err := alpaca.New(alpaca.Config{Venue: id, Env: v.Env, Creds: pair, Clock: clk, TopBarBudget: topBarBudget})
 			if err != nil {
 				return nil, fmt.Errorf("venue %s: %w", v.ID, err)
 			}

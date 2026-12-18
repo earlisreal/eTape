@@ -52,6 +52,7 @@ _Avoid_: Margin-enabled account, margin available
 
 **Shortable**:
 A Venue Instrument Eligibility state indicating that the selected Execution Venue classifies the symbol as eligible for short selling. It does not indicate current borrow availability, locate status, or authorization to submit a short order.
+The Alpaca Top Bar combines this classification with Alpaca's borrow status. Green means easy to borrow. Amber means hard to borrow and a locate is required.
 _Avoid_: Borrowable, easy to borrow, short-authorized
 
 **Fractionable**:

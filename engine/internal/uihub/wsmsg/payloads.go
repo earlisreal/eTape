@@ -895,6 +895,33 @@ type QueryVenueInstrumentEligibilityArgs struct {
 	Symbol string `json:"symbol"`
 }
 
+type QueryTopBarEligibilityArgs struct {
+	Venue     string `json:"venue"`
+	Symbol    string `json:"symbol"`
+	Refresh   string `json:"refresh"`
+	Reconnect bool   `json:"reconnect,omitempty"`
+	Window    string `json:"window,omitempty"`
+	Visit     int    `json:"visit,omitempty"`
+}
+
+type TopBarEligibility struct {
+	Venue       string                     `json:"venue"`
+	Symbol      string                     `json:"symbol"`
+	Refresh     string                     `json:"refresh"`
+	Flags       VenueInstrumentEligibility `json:"flags"`
+	Status      string                     `json:"status,omitempty"`
+	Borrow      *string                    `json:"borrow,omitempty"`
+	CheckedMs   int64                      `json:"checkedMs,omitempty"`
+	RetryMs     int64                      `json:"retryMs,omitempty"`
+	RateLimited bool                       `json:"rateLimited,omitempty"`
+	Error       string                     `json:"error,omitempty"`
+}
+
+type TopBarSession struct {
+	Phase          string `json:"phase"`
+	PhaseRefreshMs int64  `json:"phaseRefreshMs"`
+}
+
 type QueryLocateEligibilityArgs struct {
 	Venue  string `json:"venue"`
 	Symbol string `json:"symbol"`

@@ -104,6 +104,10 @@ func (rc *restClient) stockMarginAsset(ctx context.Context, symbol string) (asse
 	if err != nil {
 		return assetResponse{}, err
 	}
+	return decodeAssetLookup(resp, symbol)
+}
+
+func decodeAssetLookup(resp *http.Response, symbol string) (assetResponse, error) {
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusNotFound {
 		return assetResponse{}, nil

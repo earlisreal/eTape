@@ -3,7 +3,9 @@ package eligibility
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"time"
 
 	"github.com/earlisreal/eTape/engine/internal/exec"
 )
@@ -23,6 +25,22 @@ type Eligibility struct {
 type Provider interface {
 	VenueInstrumentEligibility(context.Context, string) (Eligibility, bool, error)
 }
+
+// TopBarCheck carries display-only asset flags or an admission delay.
+type TopBarCheck struct {
+	Eligibility
+	Status     string
+	Borrow     *string
+	CheckedAt  time.Time
+	RetryAfter time.Duration
+	Sent       bool
+}
+
+type TopBarProvider interface {
+	CheckTopBarEligibility(context.Context, string) (TopBarCheck, error)
+}
+
+var ErrAssetNotFound = errors.New("asset not found")
 
 // Registry keeps providers keyed by their exact configured venue.
 type Registry struct {

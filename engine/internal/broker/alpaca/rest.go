@@ -42,15 +42,17 @@ type restClient struct {
 	hc     *http.Client
 	clk    clock.Clock
 
-	bucket *netx.TokenBucket // single pooled 200/min (~3.33/s) bucket, burst 5
+	bucket       *netx.TokenBucket // single pooled 200/min (~3.33/s) bucket, burst 5
+	topBarBudget *TopBarBudget
 }
 
 func newRESTClient(base, keyID, secret string, clk clock.Clock) *restClient {
 	return &restClient{
 		base: base, keyID: keyID, secret: secret,
-		hc:     netx.NewHTTPClient(10 * time.Second),
-		clk:    clk,
-		bucket: netx.NewTokenBucket(clk, alpacaRESTRatePerSec, alpacaRESTBurst),
+		hc:           netx.NewHTTPClient(10 * time.Second),
+		clk:          clk,
+		bucket:       netx.NewTokenBucket(clk, alpacaRESTRatePerSec, alpacaRESTBurst),
+		topBarBudget: NewTopBarBudget(),
 	}
 }
 
@@ -84,7 +86,11 @@ func (rc *restClient) doHTTPWithHeaders(ctx context.Context, method, path string
 			req.Header.Add(key, value)
 		}
 	}
-	return rc.hc.Do(req)
+	resp, err := rc.hc.Do(req)
+	if err == nil {
+		rc.observeTopBarBudget(resp)
+	}
+	return resp, err
 }
 
 // alpacaError is Alpaca's structured error body on >=400 responses:
@@ -95,6 +101,7 @@ type alpacaError struct {
 }
 
 type assetResponse struct {
+	Status       string   `json:"status"`
 	Fractionable *bool    `json:"fractionable"`
 	Attributes   []string `json:"attributes"`
 	MarginLong   *string  `json:"margin_requirement_long"`
@@ -773,6 +780,7 @@ func (rc *restClient) flatten(ctx context.Context) error {
 // denied reading ~/.eTape/credentials.json to do so, see task-13-report.md
 // concerns). DayPnL = equity - last_equity.
 type alpacaAccount struct {
+	ID              string    `json:"id"`
 	ShortingEnabled bool      `json:"shorting_enabled"`
 	TradingBlocked  bool      `json:"trading_blocked"`
 	AccountBlocked  bool      `json:"account_blocked"`
@@ -788,6 +796,7 @@ func (rc *restClient) decodeAccount(body []byte) (exec.AccountSnapshot, error) {
 	if err := json.Unmarshal(body, &aa); err != nil {
 		return exec.AccountSnapshot{}, fmt.Errorf("alpaca: decode account: %w", err)
 	}
+	rc.identifyTopBarAccount(aa.ID)
 	return exec.AccountSnapshot{
 		StockShortingEnabled: aa.ShortingEnabled && !aa.TradingBlocked && !aa.AccountBlocked,
 		Equity:               float64(aa.Equity),

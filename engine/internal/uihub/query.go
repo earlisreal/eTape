@@ -54,6 +54,8 @@ type queries struct {
 	eligibilityMu       sync.Mutex
 	eligibilityCache    map[venueEligibilityKey]venueEligibilityCacheEntry
 	eligibilityInflight map[venueEligibilityKey]*venueEligibilityCall
+	topBarMu            sync.Mutex
+	topBarChecks        map[wsmsg.QueryTopBarEligibilityArgs]*topBarCall
 }
 
 const venueEligibilityTTL = time.Minute
@@ -112,7 +114,7 @@ func (q *queries) handleAsync(ctx context.Context, name string, args json.RawMes
 
 func isAsyncQuery(name string) bool {
 	switch name {
-	case "QueryScannerHistorySources", "QueryScannerHistory", "QueryVolumeProfile", "QueryStopLimitRoute", "QueryPerpetualOpening", "QueryVenueInstrumentEligibility", "QueryLocateEligibility", "QueryLocateQuotes", "QueryLocates", "QueryLocate", "QueryAlpacaStockMargin":
+	case "QueryScannerHistorySources", "QueryScannerHistory", "QueryVolumeProfile", "QueryStopLimitRoute", "QueryPerpetualOpening", "QueryVenueInstrumentEligibility", "QueryTopBarEligibility", "QueryLocateEligibility", "QueryLocateQuotes", "QueryLocates", "QueryLocate", "QueryAlpacaStockMargin":
 		return true
 	default:
 		return false
@@ -123,6 +125,14 @@ var alpacaMarginSymbol = regexp.MustCompile(`^US\.[A-Z0-9][A-Z0-9.-]{0,19}$`)
 
 func (q *queries) handleContext(ctx context.Context, name string, args json.RawMessage) any {
 	switch name {
+	case "QueryTopBarEligibility":
+		var a wsmsg.QueryTopBarEligibilityArgs
+		if json.Unmarshal(args, &a) != nil {
+			return wsmsg.TopBarEligibility{Error: "Invalid eligibility request"}
+		}
+		return q.queryTopBarEligibility(ctx, a)
+	case "QueryTopBarSession":
+		return q.topBarSession()
 	case "QueryScannerHistorySources", "QueryScannerHistory":
 		return q.queryScannerHistory(ctx, name, args)
 	case "QueryAlpacaStockMargin":

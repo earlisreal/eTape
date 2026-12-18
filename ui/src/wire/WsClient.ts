@@ -100,6 +100,10 @@ export class WsClient {
     });
   }
 
+  sendQueryIfOpen(name: string, args: unknown): Promise<unknown> {
+    return this.isConnected() ? this.sendQuery(name, args) : Promise.reject(new Error("websocket disconnected"));
+  }
+
   sendPing(): void { this.sendRaw({ kind: "ping", t: this.opts.now() }); }
 
   // ---- internals ----

@@ -935,6 +935,30 @@ export interface QueryVenueInstrumentEligibilityArgs {
   venue: string;
   symbol: string;
 }
+export interface QueryTopBarEligibilityArgs {
+  venue: string;
+  symbol: string;
+  refresh: string;
+  reconnect?: boolean;
+  window?: string;
+  visit?: number /* int */;
+}
+export interface TopBarEligibility {
+  venue: string;
+  symbol: string;
+  refresh: string;
+  flags: VenueInstrumentEligibility;
+  status?: string;
+  borrow?: string;
+  checkedMs?: number /* int64 */;
+  retryMs?: number /* int64 */;
+  rateLimited?: boolean;
+  error?: string;
+}
+export interface TopBarSession {
+  phase: string;
+  phaseRefreshMs: number /* int64 */;
+}
 export interface QueryLocateEligibilityArgs {
   venue: string;
   symbol: string;
