@@ -195,7 +195,7 @@ function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement): {
   return { facade, setPalette: (p) => { palette = p; session.setPalette(p); diamonds.setPalette(p); drawings.setPalette(p); visibleExtrema.setPalette(p); volumeProfile.setPalette(p); orderCrosshair.refresh(); }, diamonds, drawings, visibleExtrema, volumeProfile, futureCrosshair };
 }
 
-export function ChartPanel({ config, stores, scheduler, width, height, linkGroups, commands, onConfigChange, group: groupProp, symbol: symbolProp, monitoring, active }: PanelProps): JSX.Element {
+export function ChartPanel({ config, stores, scheduler, width, height, linkGroups, commands, onConfigChange, group: groupProp, symbol: symbolProp, monitoring, active, demandRegistry }: PanelProps): JSX.Element {
   const [alertArmed,setAlertArmed]=useState(false);
   const [alertEdit,setAlertEdit]=useState<AlertEdit|null>(null);
   const hostRef = useRef<HTMLDivElement | null>(null);
@@ -1393,9 +1393,9 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
           <ChartConditionalOrderEntry chrome={chrome} hostRef={hostRef} facadeRef={facadeRef} stores={stores} linkGroups={linkGroups} group={group}
             symbol={chartSymbol} config={orderConfig.config} configLoaded={orderConfig.loaded} activeTool={alertArmed?"measure":activeTool} chooserOpenRef={orderChooserOpenRef}
             sendCommand={commands.sendCommand} sendQuery={commands.sendQuery} />
-          <ChartRiskEntry chrome={chrome} panelId={config.id} active={!!active} contextKey={timeframe} chartType={chartType} hostRef={hostRef} facadeRef={facadeRef} stores={stores} linkGroups={linkGroups} group={group}
+          <ChartRiskEntry chrome={chrome} panelId={config.id} active={!!active} contextKey={timeframe} chartType={chartType} hostRef={hostRef} facadeRef={facadeRef} stores={stores} linkGroups={linkGroups} group={group} demandRegistry={demandRegistry}
             symbol={chartSymbol} config={orderConfig.config} configLoaded={orderConfig.loaded} globalRisk={orderConfig.globalRisk} activeTool={alertArmed?"measure":activeTool} chooserOpenRef={orderChooserOpenRef} layoutRef={riskEntryLayoutRef}
-            sendCommand={commands.sendCommand} sendQuery={commands.sendQuery} />
+            sendCommand={commands.sendCommand} sendCommandIfOpen={commands.sendCommandIfOpen} sendQuery={commands.sendQuery} sendQueryIfOpen={commands.sendQueryIfOpen} />
           <ChartPriceAlerts key={`${chartSymbol}:${timeframe}`} store={stores.priceAlerts} commands={commands} symbol={chartSymbol} group={group} hostRef={hostRef} facadeRef={facadeRef} layoutRef={alertLayoutRef}
             rightAxisWidth={rightAxisWidth} paneHeight={paneOffsets[1]??height} enabled={activeTool==="select"&&!alertArmed} armed={alertArmed} onDisarm={()=>setAlertArmed(false)}/>
           {selection && (

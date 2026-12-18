@@ -23,5 +23,6 @@ Create focused approved specifications here as `YYYY-MM-DD-short-feature.md`. Af
 
 ## Approved designs
 
+- [Immediate Chart Risk Entry](../../.scratch/immediate-chart-risk-entry/spec.md)
 - [Move a protective stop with a modifier and chart click](../../.scratch/chart-protective-stop-move/spec.md)
 - [Bar-based Chart Risk Entry](2026-12-09-bar-based-chart-risk-entry.md)

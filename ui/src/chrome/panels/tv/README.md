@@ -99,3 +99,10 @@ Nearby chips remain spaced while lines stay at their actual prices. Pending,
 unknown and non-editable order states retain their existing restrictions.
 
 Volume Profile is the second local Chart Indicator: its dedicated bounded query reads actual captured prints rather than bar volume. The picker allows one per panel; Inputs configure rows, Value Area and left/right placement, and Style uses the existing color/visibility/line controls. Its imperative legend is range-wide regardless of crosshair, shows Captured volume plus POC/VAH/VAL, and reports Loading, Partial, Stale, empty or unavailable. Hover details include selection, committed freshness, observed endpoints and conservative coverage reasons. Demo and D/W/M clear profile graphics and show unavailable. Hiding, removing or deactivating the panel stops refresh; symbol changes invalidate results immediately.
+## Immediate Chart Risk Entry
+
+Stock immediate presets accept one primary click in the main price plot.
+The preview updates as the market, chart scale or candle changes. Capture
+the displayed proposal on press and submit it on release in the same
+context. Escape and right-click discard unsent input. The opening marker
+supports cancellation and shows the frozen limit.

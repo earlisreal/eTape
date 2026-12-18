@@ -3,7 +3,9 @@ package exec
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"math"
+	"slices"
 	"time"
 )
 
@@ -149,6 +151,9 @@ func (c *Core) activateProtectedStop(ctx context.Context, o Order, p EligiblePri
 }
 
 func (c *Core) protectionCanWait(o Order) bool {
+	if c.watchesImmediateStop(o) {
+		return true
+	}
 	if !o.Working() || o.Held == nil || o.Held.CancelRequested || (o.Held.Phase != HeldWaiting && o.Held.Phase != HeldArmed) {
 		return false
 	}
@@ -162,13 +167,13 @@ func (c *Core) protectionCanWait(o Order) bool {
 }
 
 func (c *Core) deferProtection(o Order, p EligiblePrint) {
-	if !c.protectionCanWait(o) || !StopLimitTriggered(o.Side, p.Price, o.StopPrice) {
+	if !c.protectionCanWait(o) || !c.crossedProtection(o, p.Price) {
 		return
 	}
 	if c.protectionPending == nil {
 		c.protectionPending = make(map[string]pendingProtection)
 	}
-	if a, ok := c.protectionPending[o.ID]; ok && a.resume == o.Held.ResumeAfterMs && StopLimitTriggered(o.Side, a.print.Price, o.StopPrice) {
+	if a, ok := c.protectionPending[o.ID]; ok && a.resume == o.Held.ResumeAfterMs && c.crossedProtection(o, a.print.Price) {
 		return
 	}
 	a := pendingProtection{print: p, resume: o.Held.ResumeAfterMs, cycle: c.trailPositionCycle(o.Venue, o.Symbol)}
@@ -180,12 +185,28 @@ func (c *Core) deferProtection(o Order, p EligiblePrint) {
 }
 
 func (c *Core) validProtection(o Order, a pendingProtection) bool {
+	if c.watchesImmediateStop(o) {
+		return c.crossedProtection(o, a.print.Price) && o.Held.DeadlineMs > c.now()
+	}
 	return c.protectionCanWait(o) &&
 		!o.Held.CancelRequested && o.Held.ResumeAfterMs == a.resume && StopLimitTriggered(o.Side, a.print.Price, o.StopPrice) &&
 		c.trailPositionCycle(o.Venue, o.Symbol) == a.cycle && c.protectiveOrder(o)
 }
 
+func (c *Core) crossedProtection(o Order, price float64) bool {
+	if c.watchesImmediateStop(o) {
+		return StopLimitTriggered(riskExitSide(o.Side), price, o.RiskEntry.Immediate.StopPrice)
+	}
+	return StopLimitTriggered(o.Side, price, o.StopPrice)
+}
+
 func (c *Core) authorizeProtection(ctx context.Context, o Order, a pendingProtection, reason string) {
+	if c.watchesImmediateStop(o) {
+		delete(c.protectionPending, o.ID)
+		c.logProtection(o, a, reason)
+		c.breachImmediateStop(ctx, o, a.print)
+		return
+	}
 	delete(c.protectionPending, o.ID)
 	c.logProtection(o, a, reason)
 	if o.Held.Trail != nil {
@@ -200,7 +221,7 @@ func (c *Core) authorizeProtection(ctx context.Context, o Order, a pendingProtec
 func (c *Core) resolveProtection(ctx context.Context, symbol string) {
 	p := c.lastEligible[symbol]
 	b, book := c.protectionBook(symbol)
-	for _, id := range c.heldOrderIDs() {
+	for _, id := range slices.Sorted(maps.Keys(c.protectionPending)) {
 		a, pending := c.protectionPending[id]
 		if !pending {
 			continue
@@ -223,6 +244,9 @@ func (c *Core) resolveProtection(ctx context.Context, symbol string) {
 			protectionBookSupports(b, a.reference.Price) && protectionBookSupports(b, p.Price) {
 			delete(c.protectionPending, id)
 			c.logProtection(o, a, "refuted")
+			if o.RiskEntry != nil && o.RiskEntry.Immediate != nil && o.ExecutedQty > 0 {
+				c.syncRiskProtection(ctx, o, false)
+			}
 		} else if later && nearProtectionPrice(p.Price, a.print.Price) && (!book || protectionBookSupports(b, p.Price)) {
 			c.authorizeProtection(ctx, o, a, "print_confirmed")
 		}
@@ -231,7 +255,7 @@ func (c *Core) resolveProtection(ctx context.Context, symbol string) {
 
 func (c *Core) protectionDeadline(ctx context.Context) int64 {
 	var first int64
-	for _, id := range c.heldOrderIDs() {
+	for _, id := range slices.Sorted(maps.Keys(c.protectionPending)) {
 		a, pending := c.protectionPending[id]
 		if !pending {
 			continue

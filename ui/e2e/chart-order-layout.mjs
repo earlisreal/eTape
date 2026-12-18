@@ -689,6 +689,32 @@ try {
   assert.deepEqual(await candlePage.evaluate(() => window.chartPanelProbe.errors), []);
   await candlePage.close();
 
+  const immediatePage = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+  await immediatePage.goto(`http://127.0.0.1:${port}/?immediate-risk`);
+  await immediatePage.waitForFunction(() => window.chartPanelProbe?.isReady());
+  const immediateHost = await immediatePage.getByTestId("chart-host").boundingBox();
+  const stopPoint = { x: immediateHost.x + immediateHost.width * .65, y: immediateHost.y + immediateHost.height * .65 };
+  await immediatePage.mouse.move(stopPoint.x, stopPoint.y);
+  await immediatePage.keyboard.press("Alt+Shift+u");
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 4.65"));
+  await immediatePage.evaluate(() => window.immediateRiskFixture.book(3.98, 4));
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-status]").textContent.includes("choose a direction again"));
+  await immediatePage.mouse.click(stopPoint.x, stopPoint.y);
+  assert.deepEqual(await immediatePage.evaluate(() => window.immediateRiskFixture.orders), []);
+  await immediatePage.mouse.move(stopPoint.x + 10, stopPoint.y);
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 3.95"));
+  await immediatePage.mouse.down();
+  await immediatePage.evaluate(() => window.immediateRiskFixture.book(3.99, 4.01));
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 3.96"));
+  await immediatePage.mouse.up();
+  await immediatePage.getByTestId("chart-risk-entry").waitFor({ state: "hidden" });
+  const immediateOrders = await immediatePage.evaluate(() => window.immediateRiskFixture.orders);
+  assert.equal(immediateOrders.length, 1);
+  assert.equal(immediateOrders[0].risk.side, "SHORT");
+  assert.equal(immediateOrders[0].entryLimit, 3.95, "Preserve the reviewed price after pointer press");
+  assert.equal(immediateOrders[0].cancelAfterMs, 2000);
+  await immediatePage.close();
+
   const dailyPage = await browser.newPage({ viewport: { width: 1000, height: 800 } });
   await dailyPage.goto(`http://127.0.0.1:${port}/?candle-risk-daily`);
   await dailyPage.waitForFunction(() => window.chartPanelProbe?.isReady());

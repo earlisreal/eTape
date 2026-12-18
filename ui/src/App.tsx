@@ -200,6 +200,7 @@ export function App({ workspaceName }: { workspaceName: string }): JSX.Element {
 
   const commands = useMemo(() => ({
     sendCommand: (name: string, args: unknown) => client.sendCommand(name, args),
+    sendCommandIfOpen: (name: string, args: unknown) => client.sendCommandIfOpen(name, args),
     sendQuery: (name: string, args: unknown) => client.sendQuery(name, args),
     sendQueryIfOpen: (name: string, args: unknown) => client.sendQueryIfOpen(name, args),
     isConnected: () => client.isConnected(),

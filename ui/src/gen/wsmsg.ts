@@ -253,6 +253,7 @@ export interface LimitCushion {
   unit: string;
 }
 export interface RiskEntry {
+  immediate?: boolean;
   marketOnTriggerRth?: boolean;
   entryStopDistancePct?: number /* float64 */;
   protectionStopDistancePct?: number /* float64 */;
@@ -287,6 +288,22 @@ export interface SubmitRiskEntryArgs {
   maxQty: number /* float64 */;
   buyCushion: LimitCushion;
   sellCushion: LimitCushion;
+}
+export interface SubmitImmediateRiskEntryArgs {
+  risk: SubmitRiskEntryArgs;
+  entryLimit: number /* float64 */;
+  reviewedDepth?: number /* float64 */;
+  cancelAfterMs: number /* int64 */;
+}
+export interface ImmediateRiskMarket {
+  bid: number /* float64 */;
+  ask: number /* float64 */;
+  bids: number /* float64 */[];
+  asks: number /* float64 */[];
+  bookValidForMs: number /* int64 */;
+  lastEligiblePrice: number /* float64 */;
+  tradeValidForMs: number /* int64 */;
+  reason?: string;
 }
 export interface CryptoScannerRow {
   symbol: string;

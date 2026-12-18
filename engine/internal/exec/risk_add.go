@@ -77,7 +77,7 @@ func (c *Core) cancelRiskOpens(ctx context.Context, owner Order, reason string) 
 
 func (c *Core) applyRiskAddStops(owner, stop Order) (Order, bool) {
 	for _, add := range c.riskMembers(owner) {
-		if add.RiskEntry.SharedEntryID == "" || add.ExecutedQty == 0 || add.RiskEntry.StopApplied {
+		if add.RiskEntry.SharedEntryID == "" || add.ExecutedQty == 0 || add.RiskEntry.StopApplied || c.watchesImmediateStop(add) {
 			continue
 		}
 		price := tighterRiskStop(owner.Side, stop.StopPrice, add.RiskEntry.AddStopPrice)

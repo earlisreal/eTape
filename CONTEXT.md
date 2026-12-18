@@ -270,6 +270,11 @@ _Avoid_: Auto direction
 A Chart Risk Entry preset's choice of fixed-stop, dollar-distance, percentage-distance or Candle Trail protection for its linked SELL or COVER exit.
 _Avoid_: Order type, sizing mode
 
+**Immediate Chart Risk Entry**:
+A U.S. stock Chart Risk Entry that submits the reviewed marketable limit as
+soon as the trader selects the Initial Stop Price. The Limit Cushion uses Ask
+for BUY or Bid for SHORT. Confirmed fills receive linked protection.
+
 **Initial Stop Price**:
 The chart-selected protective trigger used to size Chart Risk Entry. For a preset that begins with trailing Protection Mode, it bounds the protective trigger from below for a long and from above for a short.
 _Avoid_: Execution limit, Trail Distance

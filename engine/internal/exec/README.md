@@ -220,6 +220,18 @@ edit updates both limits, the resolved cushions, and the approved quantity
 in one journal event. Dispatch locks the dollar cushion for subsequent
 protective moves. Adds use the cushion of the existing shared stop.
 
+Immediate Chart Risk Entry takes the displayed marketable DAY limit and a
+linked stop. Admission checks the reviewed price against a current book,
+with receipt ages of at most one second on both sides and an eligible trade
+for this symbol within two seconds. It persists the submission intent
+before broker I/O, with no waiting entry trigger. A per-entry deadline
+requests cancellation of the remainder, including when acceptance arrives
+after the deadline. A confirmed pre-fill stop breach can cancel a working
+opening and cause any late fill to receive a reducing exit. If only an add's
+proposed stop was breached, the add's late fills have their own exits and
+the original stop retains its ownership. An opening limit stays fixed.
+Only the protective leg can use the preset's regular-hours market option.
+
 Stock presets can opt in to market orders for both triggers during regular
 hours. The engine persists the policy with the pair and selects the order type
 at activation. A market child uses the regular-hours route and the original

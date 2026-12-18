@@ -18,6 +18,20 @@ function priceBeyondWick(price: number, ticks: number, above: boolean): number {
     return next <= 10000 ? next / 10000 : (100 + (next - 10000)) / 100;
 }
 
+export function candleProtectivePrice(candle: { high: number; low: number }, short: boolean, ticks?: number): number {
+    if (!Number.isFinite(candle.high) || !Number.isFinite(candle.low) || candle.low <= 0 || candle.high < candle.low) return NaN;
+    return priceBeyondWick(short ? candle.high : candle.low, candleOffsetTicks(ticks), short);
+}
+
+export function nearestRiskDepth(levels: readonly number[], requested: number): number | undefined {
+    let index = -1;
+    for (const [i, price] of levels.entries()) {
+        if (!Number.isFinite(price) || price <= 0) continue;
+        if (index < 0 || Math.abs(i + 1 - requested) < Math.abs(index + 1 - requested)) index = i;
+    }
+    return levels[index];
+}
+
 export function candleRiskPrices(candle: {high: number; low: number}, preset: CandleRiskEntry) {
     const {high, low} = candle;
     if (!Number.isFinite(high) || !Number.isFinite(low) || low <= 0 || high < low) return null;
@@ -51,13 +65,13 @@ export function riskEntryAddTemplate(template: RiskEntryTemplate, owner?: Order,
     return { ...template, sellCushion: protection?.cushion ?? owner.riskEntry.sellCushion, protectionStopDistancePct: undefined,
         ...(protection ? { protection } : { protection: undefined }) };
 }
-export function riskEntrySize(template: RiskEntryTemplate, buyStop: number, sellStop: number, cash: number, bp: number, savedBudget?: number, short = false, shortFunds = bp, fractional = false) {
+export function riskEntrySize(template: RiskEntryTemplate, buyStop: number, sellStop: number, cash: number, bp: number, savedBudget?: number, short = false, shortFunds = bp, fractional = false, entryLimit?: number) {
     const gap = Math.abs(buyStop - sellStop);
     const resolve = (cushion: RiskEntryTemplate["buyCushion"], pct: number | undefined) =>
         pct === undefined || cushion.bookLevel ? cushion : { value: gap * pct / 100, unit: "$" };
     const buyCushion = resolve(template.buyCushion, template.entryStopDistancePct);
     const sellCushion = resolve(template.sellCushion, template.protectionStopDistancePct);
-    const buyLimit = buyCushion.bookLevel ? buyStop : resolveLimitCushionPrice(short ? "SHORT" : "BUY", buyStop, buyCushion.value, buyCushion.unit === "%" ? "%" : "$");
+    const buyLimit = entryLimit ?? (buyCushion.bookLevel ? buyStop : resolveLimitCushionPrice(short ? "SHORT" : "BUY", buyStop, buyCushion.value, buyCushion.unit === "%" ? "%" : "$"));
     const sellLimit = sellCushion.bookLevel ? sellStop : resolveLimitCushionPrice(short ? "COVER" : "SELL", sellStop, sellCushion.value, sellCushion.unit === "%" ? "%" : "$");
     const budget = savedBudget ?? (template.mode === "Dollar" ? template.value : (template.mode === "CashPct" ? cash : bp) * template.value / 100);
     const funds = short ? shortFunds : template.mode === "CashPct" ? cash : bp;

@@ -245,7 +245,7 @@ export function PanelFrame(
   // no focus published yet), rendered bare (no "US." prefix) like the exec
   // panels. A pinned panel's own settings.symbol is a snapshot from panel
   // creation — full live editing of it is Task 13's type-to-load work.
-  const props: PanelProps = { config, stores, scheduler, width: size.width, height: size.height,
+  const props: PanelProps = { config, stores, scheduler, demandRegistry, width: size.width, height: size.height,
     linkGroups, commands, onConfigChange, active, onGroupChange, group,
     ...(workspaceId ? { workspaceId } : {}),
     ...(config.panelId === "scanner" ? { scannerId: `${workspaceId ?? "legacy"}/${config.id}` } : {}),

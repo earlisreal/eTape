@@ -91,6 +91,12 @@ export class WsClient {
     });
   }
 
+  sendCommandIfOpen(name: string, args: unknown): Promise<AckMsg> {
+    if (!this.socket || this.state !== "open")
+      return Promise.resolve({ kind: "ack", corrId: "", status: "blocked", reason: "websocket disconnected" });
+    return this.sendCommand(name, args);
+  }
+
   sendQuery(name: string, args: unknown): Promise<unknown> {
     const corrId = `q${++this.corr}`;
     return new Promise<unknown>((resolve, reject) => {

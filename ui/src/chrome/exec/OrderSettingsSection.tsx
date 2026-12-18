@@ -372,21 +372,58 @@ function TemplateCard({ t, globalRiskConfigured, palette, dup, chartBindingDup, 
       {t.kind === "risk" ? (
         <div style={fieldRow}>
           <label style={fieldGroup}>Instrument and direction
-            <select className="field" value={t.candle ? `candle-${t.candle.side}` : t.auto ? "auto" : t.perpetual?.side ?? "stock"} onChange={e => {
+            <select className="field" value={t.immediate ? "immediate" : t.candle ? `candle-${t.candle.side}` : t.auto ? "auto" : t.perpetual?.side ?? "stock"} onChange={e => {
               const side = e.target.value;
               const leverage = autoLeverage ? autoSettings(leverageValue) : { leverage: leverageValue };
               const mode = side !== "stock" && t.mode === "BuyingPowerPct" ? "CashPct" : t.mode;
               if (side === "candle-BUY" || side === "candle-SHORT") {
-                patch(t.id, { auto: undefined, perpetual: undefined, candle: { ...t.candle, side: side === "candle-BUY" ? "BUY" : "SHORT" } });
-              } else if (side === "auto") patch(t.id, { auto: leverage, perpetual: undefined, candle: undefined, mode });
-              else if (side === "BUY" || side === "SHORT") patch(t.id, { auto: undefined, perpetual: { side, ...leverage }, candle: undefined, protection: undefined, mode });
-              else patch(t.id, { auto: undefined, perpetual: undefined, candle: undefined });
+                patch(t.id, { immediate: undefined, auto: undefined, perpetual: undefined, candle: { ...t.candle, side: side === "candle-BUY" ? "BUY" : "SHORT" } });
+              } else if (side === "auto") patch(t.id, { immediate: undefined, auto: leverage, perpetual: undefined, candle: undefined, mode });
+              else if (side === "BUY" || side === "SHORT") patch(t.id, { immediate: undefined, auto: undefined, perpetual: { side, ...leverage }, candle: undefined, protection: undefined, mode });
+              else patch(t.id, { auto: undefined, perpetual: undefined, candle: undefined, immediate: side === "immediate" ?
+                { direction: "AUTO", selection: "price", cancelAfterMs: 2000 } : undefined });
             }}>
               <option value="auto">Auto (chart and gesture)</option>
               <option value="stock">Stock long</option><option value="BUY">Perpetual long</option><option value="SHORT">Perpetual short</option>
+              <option value="immediate">Stock immediate</option>
               <option value="candle-BUY">Stock candle long</option><option value="candle-SHORT">Stock candle short</option>
             </select>
           </label>
+          {t.immediate && (() => {
+            const immediate = t.immediate;
+            return <>
+              <label style={fieldGroup}>Direction
+                <select className="field" value={immediate.direction} onChange={e => patch(t.id, { immediate: { ...immediate, direction: e.target.value as typeof immediate.direction } })}>
+                  <option value="AUTO">Auto</option><option value="BUY">Long</option><option value="SHORT">Short</option>
+                </select>
+              </label>
+              <label style={fieldGroup}>Stop selection
+                <select className="field" value={immediate.selection} onChange={e => patch(t.id, { immediate: { ...immediate, selection: e.target.value === "candle" ? "candle" : "price" } })}>
+                  <option value="price">Exact price</option><option value="candle">Candle</option>
+                </select>
+              </label>
+              {immediate.selection === "candle" && <label style={fieldGroup}>Protective wick offset (ticks)
+                <input className="field" type="number" min={1} step={1} value={candleOffsetTicks(immediate.protectionTicks)}
+                  onChange={e => patch(t.id, { immediate: { ...immediate, protectionTicks: candleOffsetTicks(Number(e.target.value)) } })} />
+              </label>}
+              <label style={fieldGroup}>
+                <span><input type="checkbox" checked={immediate.cancelAfterMs > 0} onChange={e => {
+                  clearRawEdit(`${t.id}:cancelAfterMs`);
+                  patch(t.id, { immediate: { ...immediate, cancelAfterMs: e.target.checked ? 2000 : 0 } });
+                }} /> Cancel unfilled shares</span>
+                <input aria-label="Cancel unfilled shares after (seconds)" className="field" type="number" min={0.001} max={9_223_372_036}
+                  step="any" disabled={immediate.cancelAfterMs === 0} value={rawEdits[`${t.id}:cancelAfterMs`] ?? (immediate.cancelAfterMs || 2000) / 1000}
+                  onBlur={() => clearRawEdit(`${t.id}:cancelAfterMs`)}
+                  onChange={e => {
+                    setRawEdit(`${t.id}:cancelAfterMs`, e.target.value);
+                    const value = Math.round(Number(e.target.value) * 1000);
+                    if (Number.isSafeInteger(value) && value > 0 && value <= 9_223_372_036_000)
+                      patch(t.id, { immediate: { ...immediate, cancelAfterMs: value } });
+                  }} />
+                <small>Seconds after dispatch. One chart click submits the entry.</small>
+              </label>
+            </>;
+          })()}
           {t.candle && (["entryTicks", "protectionTicks"] as const).map(key => {
             const rawKey = `${t.id}:${key}`;
             return <label key={key} style={fieldGroup}>
@@ -421,8 +458,8 @@ function TemplateCard({ t, globalRiskConfigured, palette, dup, chartBindingDup, 
           </>}
           {!t.perpetual && <label style={fieldGroup}>
             <span><input type="checkbox" checked={t.marketOnTriggerRth === true}
-              onChange={e => patch(t.id, {marketOnTriggerRth: e.target.checked || undefined})} /> Stock triggers send market orders in regular hours</span>
-            <span>Applies to entry and protection. Slippage can exceed the risk estimate. Extended-hours triggers use limits.</span>
+              onChange={e => patch(t.id, {marketOnTriggerRth: e.target.checked || undefined})} /> {t.immediate ? "Market protection during regular hours" : "Stock triggers send market orders in regular hours"}</span>
+            <span>{t.immediate ? "Applies to protection. Slippage can exceed the risk estimate." : "Applies to entry and protection. Slippage can exceed the risk estimate. Extended-hours triggers use limits."}</span>
           </label>}
           {!t.perpetual && <label style={fieldGroup}>Protection mode <select aria-label="Protection mode" className="field" value={t.protection?.mode??"FIXED"} onChange={e=>patch(t.id,{protection:e.target.value==="FIXED"?undefined:{...(t.protection??newTrailConfig()),mode:e.target.value,pricing:"CUSHION",cushion:t.sellCushion}})}>
             <option value="FIXED">Fixed</option><option value="PRICE">Trail Price</option><option value="PERCENT">Trail Percent</option><option value="CANDLE">Candle Trail</option></select></label>}
@@ -491,7 +528,8 @@ function TemplateCard({ t, globalRiskConfigured, palette, dup, chartBindingDup, 
             </select>
           </label>}
           <small>{t.auto ? "Draw the stop below entry for a long or above entry for a short on supported venues. Stocks use the selected Protection Mode. MEXC and BingX use a fixed mark-price stop." :
-            t.perpetual ? "24-hour entry. A mark-price stop covers confirmed fills on MEXC and the entire protected position on BingX." : "Loss budget, excluding fees and execution risk. Whole shares; DAY until market data close. Both triggers are held by eTape."}</small>
+            t.perpetual ? "24-hour entry. A mark-price stop covers confirmed fills on MEXC and the entire protected position on BingX." :
+            t.immediate ? "DAY limit entry. eTape holds protection for confirmed fills." : "Loss budget, excluding fees and execution risk. Whole shares; DAY until market data close. Both triggers are held by eTape."}</small>
         </div>
       ) : t.kind === "place" && t.type==="TRAILING_STOP" ? (
         <div style={fieldRow}>

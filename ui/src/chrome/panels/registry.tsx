@@ -25,6 +25,7 @@ import { TAPE_MIN_WIDTH } from "../../render/tape/tapeLayout";
 import { ScannerHistoryPanel } from "./ScannerHistoryPanel";
 
 export interface PanelProps {
+  demandRegistry?: import("../../wire/DemandRegistry").DemandRegistry;
   workspaceId?: string;
   config: PanelConfig;
   scannerId?: string;
@@ -35,6 +36,7 @@ export interface PanelProps {
   linkGroups: LinkGroups;
   commands: {
     sendCommand(name: string, args: unknown): Promise<AckMsg>;
+    sendCommandIfOpen?(name: string, args: unknown): Promise<AckMsg>;
     sendQuery(name: string, args: unknown): Promise<unknown>;
     sendQueryIfOpen?(name: string, args: unknown): Promise<unknown>;
     isConnected?(): boolean;

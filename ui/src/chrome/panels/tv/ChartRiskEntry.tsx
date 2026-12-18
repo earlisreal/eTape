@@ -1,6 +1,7 @@
 import { formatExecutionQuantity } from "../../exec/sizing";
 import { useEffect, useRef, type MutableRefObject } from "react";
-import type { AckMsg, StopLimitRoutePreview, SubmitRiskEntryArgs } from "../../../wire/contract";
+import type { AckMsg, ImmediateRiskMarket, StopLimitRoutePreview, SubmitImmediateRiskEntryArgs, SubmitRiskEntryArgs } from "../../../wire/contract";
+import type { DemandRegistry } from "../../../wire/DemandRegistry";
 import type { PerpetualOpeningPreview } from "../../../gen/wsmsg";
 import { isWorking } from "../../../wire/orderStatus";
 import type { Stores } from "../../../data/registry";
@@ -9,7 +10,8 @@ import { nearestPriceLines, orderMarkerChipYs, snapOrderMarkerPrice } from "../.
 import { TV_FONT, type TvChrome } from "../../../render/chart/tvTheme";
 import type { Tool } from "../../../render/chart/drawings/interaction";
 import { CHART_RISK_ENTRY_EVENT, defaultLeverageCap, type OrderConfig, type RiskEntryTemplate } from "../../exec/actionTemplate";
-import { candleRiskPrices, riskEntrySize, riskEntryProtection, riskEntryAddTemplate } from "../../exec/riskEntry";
+import { candleProtectivePrice, candleRiskPrices, nearestRiskDepth, riskEntrySize, riskEntryProtection, riskEntryAddTemplate } from "../../exec/riskEntry";
+import { resolveLimitCushionPrice } from "../../exec/priceSource";
 import type { GlobalChartRisk } from "../../exec/globalChartRisk";
 import { perpetualRiskSize, perpetualTick } from "../../exec/perpetual";
 import {trailError} from "../../exec/trailing";
@@ -36,8 +38,11 @@ interface Props {
     activeTool: Tool;
     chooserOpenRef: MutableRefObject<boolean>;
     layoutRef: MutableRefObject<() => void>;
+    demandRegistry?: DemandRegistry | undefined;
     sendCommand(name: string, args: unknown): Promise<AckMsg>;
+    sendCommandIfOpen?: ((name: string, args: unknown) => Promise<AckMsg>) | undefined;
     sendQuery(name: string, args: unknown): Promise<unknown>;
+    sendQueryIfOpen?: ((name: string, args: unknown) => Promise<unknown>) | undefined;
 }
 type Draft = {
 	sharedEntryId: string;
@@ -52,6 +57,8 @@ type Draft = {
     unknown: boolean;
     maxQty: number;
     route?: StopLimitRoutePreview;
+    immediateMarket?: { data: ImmediateRiskMarket; expires: number };
+    depthLimit?: number;
     error?: string;
 };
 export function ChartRiskEntry(props: Props): JSX.Element {
@@ -83,6 +90,13 @@ export function ChartRiskEntry(props: Props): JSX.Element {
         let draft: Draft | null = null;
         let candlePreview: { time: number; loss: number; budget: number | undefined } | undefined;
         let candlePress: { id: number; time: number; x: number; y: number } | undefined;
+        let immediatePreview: { args: SubmitImmediateRiskEntryArgs; x: number; y: number; expires: number } | undefined;
+        let immediatePress: { proposal: NonNullable<typeof immediatePreview>; id: number } | undefined;
+        let autoDirection: "BUY" | "SHORT" | undefined;
+        let autoReversed = false;
+        let immediateSending = false;
+        let marketTimer: ReturnType<typeof setInterval> | undefined;
+        let releaseBook: (() => void) | undefined;
         let pointer: {
             id: number;
             x: number;
@@ -111,6 +125,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
         const stockBroker = () => latest.current.stores.exec.status()?.venues.find(v => v.venue === venue)?.broker;
         const canDrawStockShort = () => draft?.template.auto && !draft.template.perpetual && ["sim", "alpaca"].includes(stockBroker() ?? "");
         const short = () => {
+            if (draft?.template.immediate) return draft.stockShort === true;
             if (draft?.template.candle) return draft.template.candle.side === "SHORT";
             if (draft?.template.perpetual) return perpetualSide() === "SHORT";
             if (draft?.complete) return draft.stockShort === true;
@@ -129,6 +144,9 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             el.textContent = text; };
         const clear = () => { if (draft && latest.current.activeTool === "select") latest.current.facadeRef.current?.setPanZoomEnabled?.(true); draft = null; pointer = null; hover = null;
             candlePreview = undefined; candlePress = undefined;
+            immediatePreview = undefined; immediatePress = undefined; autoDirection = undefined; autoReversed = false;
+            if (marketTimer !== undefined) { clearInterval(marketTimer); marketTimer = undefined; }
+            if (!immediateSending) { releaseBook?.(); releaseBook = undefined; }
             if (candleLabelRef.current) candleLabelRef.current.hidden = true;
             delete host.dataset.riskEntryActive; cursor(null); latest.current.chooserOpenRef.current = false;
             const chooser = rootRef.current?.querySelector<HTMLElement>("[data-risk-chooser]"); if (chooser) chooser.style.display = "none";
@@ -201,7 +219,8 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 }
             }
             const stock = draft && riskEntrySize(riskEntryAddTemplate(draft.template, context.owner, context.stop),
-                draft.buy ?? 0, draft.sell ?? 0, a?.availableCash ?? 0, a?.buyingPower ?? 0, undefined, short(), shortFunds, draft.route?.fractionalRisk);
+                draft.buy ?? 0, draft.sell ?? 0, a?.availableCash ?? 0, a?.buyingPower ?? 0, undefined, short(), shortFunds,
+                !short() && draft.route?.fractionalRisk, draft.depthLimit);
             return stock && { ...stock, kind: "stock" as const,
                 entryStopDistancePct: draft?.template.entryStopDistancePct,
                 protectionStopDistancePct: context.owner ? undefined : draft?.template.protectionStopDistancePct };
@@ -247,7 +266,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             const context = protection();
             if(!context.stop && draft?.template.protection){const error=trailError(draft.template.protection);if(error)return error;}
             const p = latest.current, status = p.stores.exec.status(), v = status?.venues.find(v => v.venue === venue);
-            if (draft?.template.candle && (p.contextKey !== props.contextKey || p.chartType !== props.chartType ||
+            if ((draft?.template.candle || draft?.template.immediate) && (p.contextKey !== props.contextKey || p.chartType !== props.chartType ||
                 !p.linkGroups.matchesOrderContext(p.group, props.symbol, venue, status)))
                 return "The chart's order context changed. Start a new setup.";
             if (!p.active || !document.hasFocus() || modalTracker.isOpen() || editable())
@@ -281,12 +300,12 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 (short() ? draft.sell > context.stop.stopPrice + 1e-9 : draft.sell + 1e-9 < context.stop.stopPrice))
                 return short() ? "Add stop must keep or lower the shared stop." : "Add stop must keep or raise the shared stop.";
             if (!draft?.route)
-                return draft?.error ?? "Checking engine trigger source…";
+                return draft?.error ?? (draft?.template.immediate ? "Checking execution route…" : "Checking engine trigger source…");
             if (draft.route.reason)
                 return draft.route.reason;
-            if (draft.template.candle && draft.route.stockEligibility?.tradable === false)
+            if ((draft.template.candle || draft.template.immediate) && draft.route.stockEligibility?.tradable === false)
                 return "The selected venue does not permit trading this stock.";
-            if (draft.template.candle && short() && stockBroker() === "alpaca" && draft.route.stockEligibility?.shortable === false)
+            if ((draft.template.candle || draft.template.immediate) && short() && stockBroker() === "alpaca" && draft.route.stockEligibility?.shortable === false)
                 return "Alpaca does not classify this stock as shortable.";
             return "";
         };
@@ -319,9 +338,11 @@ export function ChartRiskEntry(props: Props): JSX.Element {
 
             const isShort = short();
             const { up, down } = latest.current.chrome;
-            const text = isShort ? "▼ Candle Short" : "▲ Candle Long";
+            const text = current.template.immediate ? current.stockShort === undefined ? "Select stop" : isShort ? "▼ SHORT" : "▲ BUY"
+                : isShort ? "▼ Candle Short" : "▲ Candle Long";
             if (label.textContent !== text) label.textContent = text;
             label.style.borderColor = isShort ? down : up;
+            label.style.color = current.template.immediate && current.stockShort !== undefined ? isShort ? down : up : latest.current.chrome.text;
 
             const rect = host.getBoundingClientRect();
             const plotWidth = rect.width - facade.priceScaleWidth();
@@ -377,6 +398,89 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             }
             paintStatus(current, invalid(estimate));
         };
+        const paintImmediate = (current: Draft, preset: NonNullable<RiskEntryTemplate["immediate"]>) => {
+            const p = latest.current;
+            const market = current.immediateMarket;
+            const price = hover && priceAt(hover, false);
+            const candle = preset.selection === "candle" ? candleAt(hover) : null;
+            const book = market?.data;
+            const currentBook = book && market && performance.now() <= market.expires && !book.reason;
+            const direction = preset.direction !== "AUTO" ? preset.direction : !currentBook || !price ? undefined :
+                price < book.bid ? "BUY" : price > book.ask ? "SHORT" : undefined;
+            if (preset.direction === "AUTO" && direction && autoDirection && direction !== autoDirection) autoReversed = true;
+            if (direction && !autoReversed) autoDirection = direction;
+            if (direction && !autoReversed) current.stockShort = direction === "SHORT";
+            else delete current.stockShort;
+            const stop = candle ? candleProtectivePrice(candle, short(), preset.protectionTicks) : preset.selection === "price" && price ? snap(price) : NaN;
+            let error = !currentBook ? book?.reason || "Waiting for fresh bid, ask and eligible trade." :
+                !price ? "Point at a stop in the price plot." :
+                autoReversed ? "Move the pointer to choose a direction again." :
+                !direction ? "Point below Bid for BUY or above Ask for SHORT." :
+                !Number.isFinite(stop) || stop <= 0 ? "Select a valid protective stop." :
+                short() && !["sim", "alpaca"].includes(stockBroker() ?? "") ? "Select Simulator or Alpaca for a stock short." :
+                short() ? stop <= Math.max(book.ask, book.lastEligiblePrice) ? "Choose a stop above Ask and the latest eligible trade." : "" :
+                    stop >= Math.min(book.bid, book.lastEligiblePrice) ? "Choose a stop below Bid and the latest eligible trade." : "";
+            immediatePreview = undefined;
+            delete current.buy;
+            delete current.sell;
+            delete current.depthLimit;
+            let readout = "";
+            let guide: { entry: number; stop: number } | undefined;
+            if (!error && book && market && hover && direction) {
+                current.buy = short() ? book.bid : book.ask;
+                current.sell = stop;
+                const level = current.template.buyCushion.bookLevel;
+                const depth = level ? nearestRiskDepth((short() ? book.bids : book.asks) ?? [], level) : undefined;
+                if (depth !== undefined) current.depthLimit = resolveLimitCushionPrice(direction, depth, 0, "$");
+                const s = size();
+                error = level && depth === undefined ? "No usable entry depth." : invalid(s);
+                if (!error && s?.kind === "stock" && s.qty > 0) {
+                    const protectionState = protection();
+                    const effective = riskEntryAddTemplate(current.template, protectionState.owner, protectionState.stop);
+                    const protectionMarket = protectionState.owner ? protectionState.owner.riskEntry?.marketOnTriggerRth : current.template.marketOnTriggerRth;
+                    const expectedSession = protectionState.stop?.session ?? (short() ? "EXTENDED" : current.route?.effectiveSession);
+                    const fmt = formatExecutionQuantity;
+                    const combined = protectionState.qty ? ` · ${fmt(Math.abs(protectionState.qty))} + ${fmt(s.qty)} = ${fmt(Math.abs(protectionState.qty) + s.qty)} shares` : "";
+                    const protectionText = protectionMarket && current.route?.phase === "rth" ? "Market protection in RTH" :
+                        s.sellCushion.bookLevel ? `Protection Book level ${s.sellCushion.bookLevel} (risk estimated at stop)` :
+                            `Protective limit ${pxText(s.sellLimit)}`;
+                    readout = `${direction} ${fmt(s.qty)} shares · Risk ${usd(s.risk)} / ${usd(s.budget)} · Entry ${pxText(s.buyLimit)} · ${protectionState.stop ? "Shared stop" : "Stop"} ${pxText(stop)} · ${protectionText}${combined}`;
+                    guide = { entry: s.buyLimit, stop };
+                    const args: SubmitImmediateRiskEntryArgs = {
+                        risk: {
+                            venue, symbol: normalizeSymbol(p.symbol), side: direction, buyStop: current.buy, sellStop: stop,
+                            mode: current.template.mode, value: current.template.value, maxQty: s.qty,
+                            buyCushion: effective.buyCushion, sellCushion: effective.sellCushion,
+                            ...(expectedSession ? { expectedSession } : {}),
+                            ...(current.sharedEntryId ? { sharedEntryId: current.sharedEntryId } : {}),
+                            ...(current.template.marketOnTriggerRth ? { marketOnTriggerRth: true } : {}),
+                            ...(s.entryStopDistancePct !== undefined ? { entryStopDistancePct: s.entryStopDistancePct } : {}),
+                            ...(s.protectionStopDistancePct !== undefined ? { protectionStopDistancePct: s.protectionStopDistancePct } : {}),
+                            ...(effective.protection ? { protection: effective.protection } : {}),
+                        },
+                        entryLimit: s.buyLimit, cancelAfterMs: preset.cancelAfterMs,
+                        ...(depth === undefined ? {} : { reviewedDepth: depth }),
+                    };
+                    immediatePreview = { args, x: hover.clientX, y: hover.clientY, expires: market.expires };
+                }
+            }
+            message(readout);
+            const status = rootRef.current?.querySelector<HTMLElement>("[data-risk-status]");
+            if (status && status.textContent !== error) status.textContent = error;
+            paintCandleLabel(current, candle?.time);
+            const facade = p.facadeRef.current;
+            const height = facade?.paneHeights()[0] ?? 0;
+            for (const side of ["buy", "sell"] as const) {
+                const line = rootRef.current?.querySelector<HTMLElement>(`[data-risk-${side}]`);
+                if (!line) continue;
+                const value = guide && (side === "buy" ? guide.entry : guide.stop);
+                const y = value && facade?.priceToCoordinate(value);
+                line.style.display = y != null && y >= 0 && y < height ? "block" : "none";
+                if (y != null) line.style.top = `${y}px`;
+                line.style.right = `${facade?.priceScaleWidth() ?? 0}px`;
+                line.style.borderColor = (side === "buy") !== short() ? p.chrome.up : p.chrome.down;
+            }
+        };
         const paint = () => {
             if (!draft || !rootRef.current)
                 return;
@@ -387,6 +491,10 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 // Volume shares the main pane; indicator panes and the time axis sit below it.
                 bar.style.top = `${Math.max(0, (facade?.paneHeights()[0] ?? host.clientHeight) - 6)}px`;
                 bar.style.right = `${(facade?.priceScaleWidth() ?? 60) + 8}px`;
+            }
+            if (draft.template.immediate) {
+                paintImmediate(draft, draft.template.immediate);
+                return;
             }
             if (draft.template.candle) {
                 paintCandle(draft, draft.template.candle);
@@ -659,7 +767,8 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             previewing = current;
             const p = latest.current;
             try {
-                const route = await p.sendQuery("QueryStopLimitRoute", { tif: "DAY", session: "EXTENDED", symbol: p.symbol, venue,
+                const query = current.template.immediate ? p.sendQueryIfOpen ?? p.sendQuery : p.sendQuery;
+                const route = await query("QueryStopLimitRoute", { tif: "DAY", session: "EXTENDED", symbol: p.symbol, venue,
                     riskEntry: true, ...(current.template.candle ? { riskShort: short() } : {}), sharedStopSession: protection().stop?.session }) as StopLimitRoutePreview;
                 if (draft !== current || current.busy || (current.template.candle && current.complete)) return;
                 current.route = route;
@@ -673,6 +782,46 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             }
             paint();
         };
+        let marketQuery: Draft | undefined;
+        let requestedRevision = "";
+        const refreshImmediateMarket = async (current: Draft) => {
+            if (marketQuery || draft !== current) return;
+            const p = latest.current;
+            const symbol = normalizeSymbol(p.symbol);
+            const revision = `${p.stores.book.getRev(symbol)}:${p.stores.tape.getRev(symbol)}`;
+            if (revision === requestedRevision && current.immediateMarket && performance.now() <= current.immediateMarket.expires) return;
+            requestedRevision = revision;
+            marketQuery = current;
+            const started = performance.now();
+            try {
+                const data = await (p.sendQueryIfOpen ?? p.sendQuery)("QueryImmediateRiskMarket", { symbol }) as ImmediateRiskMarket;
+                if (draft === current && data && (data.reason || (Number.isFinite(data.bid) && Number.isFinite(data.ask)))) {
+                    current.immediateMarket = { data, expires: started + (data.reason ? 200 : Math.min(data.bookValidForMs, data.tradeValidForMs)) };
+                }
+            } catch {
+                if (draft === current) delete current.immediateMarket;
+            } finally {
+                marketQuery = undefined;
+                schedule();
+            }
+        };
+        const submitImmediate = async (args: SubmitImmediateRiskEntryArgs) => {
+            immediateSending = true;
+            clear();
+            const label = `${args.risk.symbol} (${venue}) Immediate Chart Risk Entry`;
+            try {
+                const p = latest.current;
+                const ack = await (p.sendCommandIfOpen ?? p.sendCommand)("SubmitImmediateRiskEntry", args);
+                if (ack.ambiguous) push({ level: "warn", text: `${label} outcome unknown. Verify Orders before submitting again.` });
+                else if (ack.status !== "accepted") push({ level: "danger", text: `${label} rejected · ${ack.reason || "Order unavailable."}` });
+            } catch {
+                push({ level: "warn", text: `${label} outcome unknown. Verify Orders before submitting again.` });
+            } finally {
+                releaseBook?.();
+                releaseBook = undefined;
+                immediateSending = false;
+            }
+        };
         const initiate = (event: Event) => {
             const p = latest.current, detail = (event as CustomEvent<{
                 template: RiskEntryTemplate;
@@ -681,19 +830,19 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             if (detail.handled || !p.active || !p.configLoaded || !p.symbol || !document.hasFocus() || modalTracker.isOpen() || editable() || p.activeTool !== "select" || p.chooserOpenRef.current)
                 return;
             if (p.group === null || !venue) {
-                if (detail.template.candle) {
+                if (detail.template.candle || detail.template.immediate) {
                     detail.handled = true;
                     push({ level: "warn", text: "Choose a Link Group and stock Execution Venue for this chart." });
                 }
                 return;
             }
             detail.handled = true;
-            if (draft?.busy || draft?.unknown)
+            if (draft?.busy || draft?.unknown || immediateSending)
                 return;
             let template = detail.template;
             const isPerpetual = p.symbol.startsWith("PERP.");
-            if (template.candle && !normalizeSymbol(p.symbol).startsWith("US.")) {
-                push({ level: "warn", text: "Candle presets require a U.S. stock chart." });
+            if ((template.candle || template.immediate) && !normalizeSymbol(p.symbol).startsWith("US.")) {
+                push({ level: "warn", text: template.immediate ? "Immediate presets require a U.S. stock chart." : "Candle presets require a U.S. stock chart." });
                 return;
             }
             if (!template.auto && isPerpetual !== !!template.perpetual) {
@@ -719,12 +868,12 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 // Resolve once at gesture start so later updates leave this draft intact.
                 template = { ...template, mode: risk.mode, value };
             }
-            if (template.candle) {
+            if (template.candle || template.immediate?.selection === "candle") {
                 if (p.chartType === "line" || p.chartType === "area") {
                     push({ level: "warn", text: "Switch to Candlestick or OHLC Bar to select a candle." });
                     return;
                 }
-                if (template.candle.side === "SHORT" && !["sim", "alpaca"].includes(stockBroker() ?? "")) {
+                if (template.candle?.side === "SHORT" && !["sim", "alpaca"].includes(stockBroker() ?? "")) {
                     push({ level: "warn", text: "Select Simulator or Alpaca for a stock short." });
                     return;
                 }
@@ -734,19 +883,37 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             draft = { template, sharedEntryId: protection().owner?.id ?? "", complete: false, busy: false, unknown: false, maxQty: 0 };
             host.dataset.riskEntryActive = "true";
             p.facadeRef.current?.setPanZoomEnabled?.(false);
-            if (template.candle) rootRef.current?.querySelectorAll<HTMLElement | SVGElement>(
+            if (template.candle || template.immediate) rootRef.current?.querySelectorAll<HTMLElement | SVGElement>(
                 "[data-order-line],[data-risk-preview-price],[data-risk-arrow],[data-risk-readout],[data-risk-chip]",
             ).forEach(el => { el.style.display = "none"; });
+            if (template.immediate) {
+                const current = draft;
+                requestedRevision = "";
+                const id = `risk-book-${p.panelId}`;
+                const registry = p.demandRegistry;
+                if (registry) {
+                    releaseBook = () => registry.release(id);
+                    void registry.ensure(id, normalizeSymbol(p.symbol), "book").then(ack => {
+                        if (draft !== current || ack.status === "accepted") return;
+                        push({ level: "warn", text: ack.reason || "Order book subscription unavailable." });
+                    }).catch(() => {});
+                }
+                void refreshImmediateMarket(current);
+                marketTimer = setInterval(() => {
+                    schedule();
+                    void refreshImmediateMarket(current);
+                }, 100);
+            }
             paint();
             void refreshRoutePreview(draft);
         };
-        const priceAt = (e: PointerEvent) => {
+        const priceAt = (e: PointerEvent, snapped = true) => {
             if (draft?.template.auto && draft.template.perpetual && !contract()) return null;
             const rect = host.getBoundingClientRect(), facade = latest.current.facadeRef.current, x = e.clientX - rect.left, y = e.clientY - rect.top;
             if (!facade || x < 0 || y < 0 || x >= rect.width - facade.priceScaleWidth() || y >= (facade.paneHeights()[0] ?? 0))
                 return null;
             const price = facade.coordinateToPrice(y);
-            return price != null && Number.isFinite(price) && price > 0 ? snap(price) : null;
+            return price != null && Number.isFinite(price) && price > 0 ? snapped ? snap(price) : price : null;
         };
         const consume = (e: Event) => { e.preventDefault(); e.stopImmediatePropagation(); };
         const cancelOnRightPress = (e: PointerEvent) => {
@@ -772,6 +939,15 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 return;
             if (modalTracker.isOpen() || !document.hasFocus()) {
                 clear();
+                return;
+            }
+            if (draft.template.immediate) {
+                if (priceAt(e) == null) return;
+                consume(e);
+                const proposal = immediatePreview;
+                if (proposal && Math.hypot(e.clientX - proposal.x, e.clientY - proposal.y) < 3 && performance.now() <= proposal.expires) {
+                    immediatePress = { proposal, id: e.pointerId };
+                }
                 return;
             }
             if (draft.template.candle) {
@@ -833,9 +1009,20 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             if (!draft || draft.busy || draft.unknown)
                 return;
             // A second mouse button pressed during a press or drag dispatches pointermove.
-            const pressedPointer = pointer ?? candlePress;
+            const pressedPointer = pointer ?? candlePress ?? immediatePress;
             if (pressedPointer && e.pointerId === pressedPointer.id && e.button === 2 && (e.buttons & 2)) {
                 cancelOnRightPress(e);
+                return;
+            }
+            if (draft.template.immediate) {
+                if (hover && (hover.clientX !== e.clientX || hover.clientY !== e.clientY)) {
+                    autoDirection = undefined;
+                    autoReversed = false;
+                }
+                if (immediatePress && Math.hypot(e.clientX - immediatePress.proposal.x, e.clientY - immediatePress.proposal.y) >= 3)
+                    immediatePress = undefined;
+                hover = e;
+                schedule();
                 return;
             }
             if (draft.template.candle) {
@@ -881,6 +1068,19 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             schedule();
         };
         const up = (e: PointerEvent) => {
+            if (draft?.template.immediate) {
+                const press = immediatePress;
+                immediatePress = undefined;
+                if (!press || press.id !== e.pointerId) return;
+                consume(e);
+                const p = latest.current;
+                if (e.button === 0 && priceAt(e) != null && Math.hypot(e.clientX - press.proposal.x, e.clientY - press.proposal.y) < 3 &&
+                    p.linkGroups.matchesOrderContext(p.group, props.symbol, venue, p.stores.exec.status()) &&
+                    p.active && document.hasFocus() && !modalTracker.isOpen()) {
+                    void submitImmediate(press.proposal.args);
+                }
+                return;
+            }
             if (draft?.template.candle) {
                 const press = candlePress;
                 if (!press || press.id !== e.pointerId) return;
@@ -943,13 +1143,13 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 consume(e);
                 clear();
             }
-            else if (e.key === "Enter" && !e.repeat && !draft.template.candle) {
+            else if (e.key === "Enter" && !e.repeat && !draft.template.candle && !draft.template.immediate) {
                 consume(e);
                 void submit();
             }
         };
         const click = (e: MouseEvent) => { if ((e.target as Element)?.closest?.("[data-risk-cancel]")) clear(); };
-        const leave = () => { hover = null; candlePress = undefined; cursor(null); schedule(); };
+        const leave = () => { hover = null; candlePress = undefined; immediatePress = undefined; immediatePreview = undefined; cursor(null); schedule(); };
         window.addEventListener(CHART_RISK_ENTRY_EVENT, initiate);
         host.addEventListener("pointerdown", down, true);
         host.addEventListener("contextmenu", contextMenu, true);
@@ -978,7 +1178,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
         const timer = setInterval(() => {
             if (!draft) return;
             paint();
-            if (draft.template.candle && !draft.complete && candlePreview) void refreshRoutePreview(draft);
+            if (draft.template.immediate || draft.template.candle && !draft.complete && candlePreview) void refreshRoutePreview(draft);
         }, 1000);
         queueMicrotask(() => { void warmOpening(); });
         const openingTimer = setInterval(() => { void warmOpening(); }, 3000);

@@ -51,11 +51,19 @@ export interface CandleRiskEntry {
   protectionTicks?: number;
 }
 
+export interface ImmediateStockRiskEntry {
+  direction: "AUTO" | "BUY" | "SHORT";
+  selection: "price" | "candle";
+  protectionTicks?: number | undefined;
+  cancelAfterMs: number;
+}
+
 export function candleOffsetTicks(value: unknown): number {
   return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : 1;
 }
 
 export interface RiskEntryTemplate {
+  immediate?: ImmediateStockRiskEntry | undefined;
   candle?: CandleRiskEntry | undefined;
   auto?: PerpetualRiskLeverage | undefined;
   perpetual?: (PerpetualRiskLeverage & { side: "BUY" | "SHORT" }) | undefined;
@@ -127,7 +135,15 @@ function normalizeTemplate(t: ActionTemplate): ActionTemplate {
     const candle = !t.auto && !t.perpetual && (t.candle?.side === "BUY" || t.candle?.side === "SHORT")
       ? {side: t.candle.side, entryTicks: candleOffsetTicks(t.candle.entryTicks), protectionTicks: candleOffsetTicks(t.candle.protectionTicks)}
       : undefined;
-    return {...t, candle, mode: t.auto && mode === "BuyingPowerPct" ? "CashPct" : mode,
+    const raw = t.immediate;
+    const immediate: ImmediateStockRiskEntry | undefined = raw && !t.auto && !t.perpetual && !candle ? {
+      direction: raw.direction === "BUY" || raw.direction === "SHORT" ? raw.direction : "AUTO",
+      selection: raw.selection === "candle" ? "candle" : "price",
+      protectionTicks: candleOffsetTicks(raw.protectionTicks),
+      cancelAfterMs: Number.isSafeInteger(raw.cancelAfterMs) && raw.cancelAfterMs >= 0 && raw.cancelAfterMs <= 9_223_372_036_854
+        ? raw.cancelAfterMs : 2000,
+    } : undefined;
+    return {...t, candle, immediate, mode: t.auto && mode === "BuyingPowerPct" ? "CashPct" : mode,
       useGlobalStockRisk: !t.perpetual && t.useGlobalStockRisk === true ? true : undefined,
       value: Number.isFinite(t.value) ? Math.max(0, t.mode === "Dollar" ? t.value : Math.min(100,t.value)) : 0,
       buyCushion: cushion(t.buyCushion), sellCushion,

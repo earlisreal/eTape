@@ -159,7 +159,7 @@ func mapOrder(o exec.Order) wsmsg.Order {
 	}
 	var risk *wsmsg.RiskEntry
 	if r := o.RiskEntry; r != nil {
-		risk = &wsmsg.RiskEntry{MarketOnTriggerRTH: r.MarketOnTriggerRTH, Fractional: r.Fractional, StopID: r.StopID, Budget: r.Budget, Mode: r.Mode,
+		risk = &wsmsg.RiskEntry{Immediate: r.Immediate != nil, MarketOnTriggerRTH: r.MarketOnTriggerRTH, Fractional: r.Fractional, StopID: r.StopID, Budget: r.Budget, Mode: r.Mode,
 			SharedEntryID: r.SharedEntryID, AddStopPrice: r.AddStopPrice, StopApplied: r.StopApplied,
 			EntryStopDistancePct: r.EntryStopDistancePct, ProtectionStopDistancePct: r.ProtectionStopDistancePct,
 			BuyCushion:  wsmsg.LimitCushion(r.BuyCushion),

@@ -89,7 +89,9 @@ func (s *State) Apply(ev Event) {
 		s.orderIndex[e.OID] = e.V
 	case OrderAccepted:
 		s.mutate(e.V, e.OID, e.Ts, func(o *Order) {
-			o.Status = StatusAccepted
+			if o.RiskEntry == nil || o.RiskEntry.Immediate == nil || o.Working() && o.ExecutedQty == 0 {
+				o.Status = StatusAccepted
+			}
 			confirmSubmitAction(o)
 		})
 	case OrderRejected:
@@ -107,6 +109,9 @@ func (s *State) Apply(ev Event) {
 		s.mutate(e.V, e.OID, e.Ts, func(o *Order) {
 			if o.Working() {
 				o.Status = StatusCanceled
+			}
+			if o.RiskEntry != nil && o.RiskEntry.Immediate != nil {
+				o.LeavesQty = 0
 			}
 			confirmSubmitAction(o)
 			if o.Action != nil && o.Action.Kind == ActionCancel && (o.Action.Phase == ActionRequested || o.Action.Phase == ActionUnknown) {
@@ -215,7 +220,11 @@ func (s *State) applyFill(e OrderFilled) {
 	o.LeavesQty = e.LeavesQty
 	o.AvgFillPrice = e.AvgPrice
 	confirmSubmitAction(&o)
-	if e.LeavesQty <= 0 {
+	if o.RiskEntry != nil && o.RiskEntry.Immediate != nil && o.Status == StatusCanceled && e.CumQty < o.Qty {
+		// A fill report can carry the remaining quantity from before an
+		// authoritative cancellation. The fill updates exposure only.
+		o.LeavesQty = 0
+	} else if e.LeavesQty <= 0 {
 		o.Status = StatusFilled
 	} else {
 		o.Status = StatusPartiallyFilled

@@ -161,6 +161,7 @@ type LimitCushion struct {
 }
 
 type RiskEntry struct {
+	Immediate                 bool         `json:"immediate,omitempty"`
 	MarketOnTriggerRTH        bool         `json:"marketOnTriggerRth,omitempty"`
 	EntryStopDistancePct      *float64     `json:"entryStopDistancePct,omitempty"`
 	ProtectionStopDistancePct *float64     `json:"protectionStopDistancePct,omitempty"`
@@ -196,6 +197,24 @@ type SubmitRiskEntryArgs struct {
 	MaxQty                    float64      `json:"maxQty"`
 	BuyCushion                LimitCushion `json:"buyCushion"`
 	SellCushion               LimitCushion `json:"sellCushion"`
+}
+
+type SubmitImmediateRiskEntryArgs struct {
+	Risk          SubmitRiskEntryArgs `json:"risk"`
+	EntryLimit    float64             `json:"entryLimit"`
+	ReviewedDepth float64             `json:"reviewedDepth,omitempty"`
+	CancelAfterMs int64               `json:"cancelAfterMs"`
+}
+
+type ImmediateRiskMarket struct {
+	Bid               float64   `json:"bid"`
+	Ask               float64   `json:"ask"`
+	Bids              []float64 `json:"bids"`
+	Asks              []float64 `json:"asks"`
+	BookValidForMs    int64     `json:"bookValidForMs"`
+	LastEligiblePrice float64   `json:"lastEligiblePrice"`
+	TradeValidForMs   int64     `json:"tradeValidForMs"`
+	Reason            string    `json:"reason,omitempty"`
 }
 
 type CryptoScannerRow struct {

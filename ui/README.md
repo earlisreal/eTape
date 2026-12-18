@@ -254,6 +254,24 @@ Click the candle to arm the displayed setup. An already-crossed trigger can
 activate immediately through the preset's execution rules. Press Escape to
 discard the selection. [Bar-based Chart Risk Entry specification](../docs/specs/2026-12-09-bar-based-chart-risk-entry.md)
 
+Choose **Stock immediate** to submit a risk-sized DAY limit by selecting
+only the protective stop. Set **Auto**, **Long** or **Short**, then choose
+**Exact price** or **Candle**. On a linked stock chart, start the preset
+with its hotkey or Deck Button. In Auto, point below Bid for BUY or above
+Ask for SHORT. A candle selection uses the low for BUY and high for SHORT
+with the preset's protective wick offset.
+
+The chart previews the opening limit, stop, shares and estimated loss.
+Click once to send the reviewed limit and protect confirmed fills. If the
+market moves past that limit before dispatch, start a new setup. Both quotes
+must be at most one second old and the symbol's eligible trade at most two
+seconds old. A stationary pointer never silently reverses the preview.
+An optional timer requests cancellation of unfilled shares after two
+seconds by default. Stop breaches and protection interruptions can also
+cancel the remainder. All four stock Limit Cushion options are available.
+Regular-hours market execution is optional for the protective exit.
+[Immediate Chart Risk Entry specification](../.scratch/immediate-chart-risk-entry/spec.md)
+
 Open **Chart Risk** in the Top Bar to set one active Global Risk budget for
 linked U.S. stock presets in every workspace window. Choose **Fixed dollar**,
 **Available cash %**, or **Buying power %**. Each mode remembers its last

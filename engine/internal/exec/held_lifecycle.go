@@ -196,6 +196,16 @@ func (c *Core) handleEligiblePrint(ctx context.Context, p EligiblePrint) {
 	c.resolveProtection(ctx, p.Symbol)
 	for _, id := range c.heldOrderIDs() {
 		o := c.order(id)
+		if o.Symbol == p.Symbol && c.watchesImmediateStop(o) && c.crossedProtection(o, p.Price) {
+			if c.protectionPriceAccepted(p) {
+				c.breachImmediateStop(ctx, o, p)
+			} else {
+				c.deferProtection(o, p)
+			}
+		}
+	}
+	for _, id := range c.heldOrderIDs() {
+		o := c.order(id)
 		if o.Symbol != p.Symbol || o.Held == nil || (o.Held.Phase != HeldWaiting && o.Held.Phase != HeldArmed) ||
 			o.isPerpetualRiskStop() || p.RecvTsMs <= o.CreatedMs || p.RecvTsMs <= o.Held.ResumeAfterMs {
 			continue
@@ -597,7 +607,9 @@ func (c *Core) releaseHeld(orderID string) {
 	if !keep {
 		delete(c.protectionPrices, o.Symbol)
 	}
-	delete(c.protectionPending, orderID)
+	if !c.watchesImmediateStop(o) {
+		delete(c.protectionPending, orderID)
+	}
 	delete(c.protectionBooks, orderID)
 	if c.heldDemand != nil {
 		c.heldDemand.Release(orderID)
@@ -610,17 +622,26 @@ func (c *Core) requestHeldVenueCancel(ctx context.Context, o Order, reason strin
 		return
 	}
 	action := OrderAction{Kind: ActionCancel, Phase: ActionRequested, PreviousLimitPrice: o.LimitPrice, PreviousStopPrice: o.StopPrice}
-	if err := c.appendAndFold(OrderActionChanged{V: o.Venue, OID: o.ID, Action: action, Ts: c.now()}, SrcLocal); err != nil {
-		c.syslog("exec.held", "persist cancel request "+o.ID+": "+err.Error())
-		return
-	}
 	h := *o.Held
 	h.Phase, h.PausedReason, h.CancelRequested = HeldCancelRequested, reason, true
 	if o.Held.Phase != HeldActivating {
 		h.CancelSent = true
 	}
-	if err := c.appendAndFold(HeldOrderChanged{V: o.Venue, OID: o.ID, Held: h, Ts: c.now()}, SrcLocal); err != nil {
-		c.syslog("exec.held", "persist cancel intent "+o.ID+": "+err.Error())
+	if o.RiskEntry != nil && o.RiskEntry.Immediate != nil {
+		copy := o
+		copy.Action, copy.Held, copy.UpdatedMs = &action, &h, c.now()
+		if err := c.appendAndFold(RiskEntryChanged{Entry: copy}, SrcLocal); err != nil {
+			c.syslog("exec.held", "persist immediate cancellation "+o.ID+": "+err.Error())
+			return
+		}
+	} else {
+		if err := c.appendAndFold(OrderActionChanged{V: o.Venue, OID: o.ID, Action: action, Ts: c.now()}, SrcLocal); err != nil {
+			c.syslog("exec.held", "persist cancel request "+o.ID+": "+err.Error())
+			return
+		}
+		if err := c.appendAndFold(HeldOrderChanged{V: o.Venue, OID: o.ID, Held: h, Ts: c.now()}, SrcLocal); err != nil {
+			c.syslog("exec.held", "persist cancel intent "+o.ID+": "+err.Error())
+		}
 	}
 	if o.Held.Phase == HeldActivating {
 		return // the accepted-child event dispatches the cancel after the submit race settles.
@@ -737,6 +758,11 @@ func (c *Core) handleResumeHeld(ctx context.Context, cm ResumeHeldOrder) CmdAck 
 	}
 	delete(c.recoveredWholeRisk, o.ID)
 	c.requestProtectionBook(c.order(o.ID))
+	if owner := c.riskOwner(o); o.RiskEntryID != "" && owner.RiskEntry != nil && owner.RiskEntry.Immediate != nil &&
+		owner.RiskEntry.Closing {
+		c.activateHeld(ctx, c.order(o.ID))
+		return CmdAck{Accepted: true, OrderID: o.ID}
+	}
 	if o.Held.Trail != nil {
 		if o.Held.Trail.Triggered {
 			if o.Held.Trail.Config.Pricing == "QUOTE" && o.Held.Trail.Config.BookLevel == 0 {

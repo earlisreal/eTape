@@ -57,7 +57,7 @@ export function chartOrderMarkers(orders: Iterable<Order>, venue: string, symbol
         draggable: !!order.perpetualRisk && pretrigger && !actionPending, phase: held.phase });
     }
     if (order.type === "LIMIT") {
-      out.push({ order, price: order.limitPrice, kind: "limit", draggable: !perpetual && !held?.cancelRequested && !actionPending, phase: held?.phase ?? "" });
+      out.push({ order, price: order.limitPrice, kind: "limit", draggable: !order.riskEntry?.immediate && !perpetual && !held?.cancelRequested && !actionPending, phase: held?.phase ?? "" });
       continue;
     }
     if (order.type === "STOP" && (order.symbol.startsWith("PERP.MEXC.") || order.wholePositionProtection)) {

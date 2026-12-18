@@ -40,16 +40,9 @@ func (c *Core) stockShortCapacity(ctx context.Context, venue VenueID, symbol, ex
 		}
 		return math.Max(0, math.Floor(funds/math.Max(limit, trigger))), ""
 	case stockShortBroker:
-		// Use the trigger as the reference for an estimate before the book is
-		// available. A current ask gives a more conservative valuation.
-		reference := trigger
-		book := c.trailBooks[symbol]
-		if age := c.now() - book.askReceiptMs; age >= 0 && age <= 1000 && book.askReceiptMs > 0 && !book.clockInvalid && finitePositive(book.Ask) {
-			reference = math.Max(reference, book.Ask)
-		}
 		request, cancel := context.WithTimeout(ctx, 3*time.Second)
 		defer cancel()
-		capacity, err := broker.StockShortCapacity(request, symbol, math.Max(limit, reference*1.03))
+		capacity, err := broker.StockShortCapacity(request, symbol, c.stockShortValuation(symbol, limit, trigger))
 		if err != nil {
 			return 0, err.Error()
 		}
@@ -57,6 +50,14 @@ func (c *Core) stockShortCapacity(ctx context.Context, venue VenueID, symbol, ex
 	default:
 		return 0, "select Simulator or an Alpaca account for stock Chart Risk Entry shorts"
 	}
+}
+
+func (c *Core) stockShortValuation(symbol string, limit, reference float64) float64 {
+	book := c.trailBooks[symbol]
+	if age := c.now() - book.askReceiptMs; age >= 0 && age <= 1000 && book.askReceiptMs > 0 && !book.clockInvalid && finitePositive(book.Ask) {
+		reference = math.Max(reference, book.Ask)
+	}
+	return math.Max(limit, reference*1.03)
 }
 
 func (c *Core) sizeStockRisk(ctx context.Context, venue VenueID, symbol, exclude string, side Side, budget, entry, stop, trigger, funds, reviewed float64, fractional bool) (float64, string) {

@@ -307,9 +307,15 @@ func (cd *commands) handle(ctx context.Context, name string, args json.RawMessag
 			return blocked("bad args"), false
 		}
 		return ackFromCmd(cd.ex.Do(exec.EditTrail{Venue: exec.VenueID(a.Venue), OrderID: a.OrderID, ExpectedHeldPhase: exec.HeldPhase(a.ExpectedHeldPhase), ExpectedStop: a.ExpectedStop, Config: trailConfigFromWire(a.Config)})), false
-	case "SubmitRiskEntry":
+	case "SubmitRiskEntry", "SubmitImmediateRiskEntry":
 		var a wsmsg.SubmitRiskEntryArgs
-		if json.Unmarshal(args, &a) != nil {
+		var immediate wsmsg.SubmitImmediateRiskEntryArgs
+		if name == "SubmitImmediateRiskEntry" {
+			if json.Unmarshal(args, &immediate) != nil || immediate.Risk.Side == "" {
+				return blocked("bad immediate entry args"), false
+			}
+			a = immediate.Risk
+		} else if json.Unmarshal(args, &a) != nil {
 			return blocked("bad args"), false
 		}
 		side := exec.SideBuy
@@ -325,7 +331,7 @@ func (cd *commands) handle(ctx context.Context, name string, args json.RawMessag
 			s := sessionFromWire(a.ExpectedSession)
 			expectedSession = &s
 		}
-		return ackFromCmd(cd.ex.Do(exec.SubmitRiskEntry{
+		submit := exec.SubmitRiskEntry{
 			MarketOnTriggerRTH:   a.MarketOnTriggerRTH,
 			EntryStopDistancePct: a.EntryStopDistancePct, ProtectionStopDistancePct: a.ProtectionStopDistancePct,
 			ExpectedSession: expectedSession,
@@ -341,7 +347,12 @@ func (cd *commands) handle(ctx context.Context, name string, args json.RawMessag
 			Mode: a.Mode, Value: a.Value, MaxQty: a.MaxQty,
 			BuyCushion:  exec.LimitCushion(a.BuyCushion),
 			SellCushion: exec.LimitCushion(a.SellCushion),
-		})), false
+		}
+		if name == "SubmitImmediateRiskEntry" {
+			return ackFromCmd(cd.ex.Do(exec.SubmitImmediateRiskEntry{SubmitRiskEntry: submit,
+				EntryLimit: immediate.EntryLimit, ReviewedDepth: immediate.ReviewedDepth, CancelAfterMs: immediate.CancelAfterMs})), false
+		}
+		return ackFromCmd(cd.ex.Do(submit)), false
 	case "SubmitPerpetualRiskEntry":
 		var a wsmsg.SubmitPerpetualRiskEntryArgs
 		if json.Unmarshal(args, &a) != nil || a.Side != wsmsg.SideBuy && a.Side != wsmsg.SideShort {

@@ -53,6 +53,7 @@ const riskTemplate = { kind: "risk", id: "risk", label: "Chart Risk Entry", mode
   buyCushion: { value: 0, unit: "$" }, sellCushion: { value: 0, unit: "$" } };
 const dailyCandleRisk = location.search === "?candle-risk-daily";
 const candleRisk = dailyCandleRisk || location.search === "?candle-risk";
+const immediateRisk = location.search === "?immediate-risk";
 const stockRisk = { ...riskTemplate, auto: undefined };
 const candlePresets = candleRisk ? [
   { ...stockRisk, id: "candle-long", hotkey: "Alt+Shift+U", candle: { side: "BUY" } },
@@ -60,7 +61,12 @@ const candlePresets = candleRisk ? [
 ] : [];
 const config = { activeVenue: executionVenue, templates: [{ kind: "place", id: "stop", label: "Stop", side: "BUY", type: "STOP_LIMIT",
   tif: "DAY", session: "EXTENDED", priceSource: "Last", priceOffset: 0, limitCushion: 0.05, limitCushionUnit: "$",
-  chartBinding: "Shift", sizing: { mode: "Shares", shares: 1 } }, riskTemplate, ...candlePresets] };
+  chartBinding: "Shift", sizing: { mode: "Shares", shares: 1 } }, riskTemplate, ...candlePresets,
+  ...(immediateRisk ? [{ ...stockRisk, id: "immediate", hotkey: "Alt+Shift+U",
+    immediate: { direction: "AUTO", selection: "price", cancelAfterMs: 2000 },
+    buyCushion: { value: .03, unit: "$" }, sellCushion: { value: .02, unit: "$" } }] : [])] };
+let immediateBook = { bid: 4.60, ask: 4.62 };
+const immediateRequests = [];
 let serial = 0;
 let nextCancelBehavior = "accepted";
 let pendingCancelResolve = null;
@@ -71,6 +77,11 @@ const sendCommand = async (name, args) => {
   if (name === "SetAccountDemand") {
     if (args.venue && args.venue !== executionVenue) throw new Error("Unexpected fixture account demand");
     return { kind: "ack", corrId: "demand", status: "accepted" };
+  }
+  if (name === "SubmitImmediateRiskEntry") {
+    if (args.risk.venue !== executionVenue) throw new Error("Unexpected fixture order venue");
+    immediateRequests.push(args);
+    return { kind: "ack", corrId: "immediate", status: "accepted", orderId: "immediate-risk" };
   }
   if (args.venue !== executionVenue) throw new Error("Unexpected fixture order venue");
   if (name === "SubmitRiskEntry" || name === "SubmitPerpetualRiskEntry") {
@@ -147,6 +158,8 @@ const chartBars = axisFlicker ? Array.from({ length: 90 }, (_, i) => {
     inProgress: candleRisk && !dailyCandleRisk && i === 79 };
 });
 const sendQuery = async (name, args) => {
+  if (name === "QueryImmediateRiskMarket") return { ...immediateBook, bids: [immediateBook.bid], asks: [immediateBook.ask],
+    lastEligiblePrice: immediateBook.bid, bookValidForMs: 1000, tradeValidForMs: 1000 };
   if (name === "QueryPerpetualOpening" && bingxVenue) {
     const qty = stores.exec.positions()[0]?.qty ?? 0;
     const leverage = 3;
@@ -333,4 +346,11 @@ function ProductionChartPanel() {
   </div>;
 }
 
-createRoot(document.getElementById("root")).render(axisFlicker || autoLeverage || candleRisk || location.search === "?production" ? <ProductionChartPanel /> : <App />);
+if (immediateRisk) window.immediateRiskFixture = {
+  orders: immediateRequests,
+  book(bid, ask) {
+    immediateBook = { bid, ask };
+    stores.book.apply({ kind: "delta", topic: "md.book", payload: { symbol: chartSymbol, bids: [{ price: bid }], asks: [{ price: ask }] } });
+  },
+};
+createRoot(document.getElementById("root")).render(axisFlicker || autoLeverage || candleRisk || immediateRisk || location.search === "?production" ? <ProductionChartPanel /> : <App />);

@@ -113,6 +113,7 @@ type cmdReq struct {
 type eligiblePreviewReq struct {
 	symbol string
 	reply  chan EligiblePrintPreview
+	market chan ImmediateRiskMarket
 }
 
 // markState is the Core's latest-mark map; implements MarkSource.
@@ -567,6 +568,15 @@ func (c *Core) Recover(ctx context.Context) error {
 			} else {
 				h.Phase, h.PausedReason = HeldUnknown, "restart during activation; reconcile manually, no repost"
 			}
+		case HeldUnknown:
+			if o.RiskEntry == nil || o.RiskEntry.Immediate == nil || !foundBrokerOrders[id] {
+				continue
+			}
+			if h.CancelRequested {
+				h.Phase, h.CancelSent, h.PausedReason = HeldCancelRequested, true, "cancel resubmitted for reconciliation"
+			} else {
+				h.Phase, h.PausedReason = HeldWorking, ""
+			}
 		case HeldCancelRequested:
 			h.CancelRequested = true
 			if foundBrokerOrders[id] {
@@ -751,7 +761,11 @@ func (c *Core) Run(ctx context.Context) error {
 	var priceTimer <-chan time.Time
 	var priceDeadline int64
 	for {
-		if next := c.protectionDeadline(ctx); next != priceDeadline {
+		next := c.protectionDeadline(ctx)
+		if cancel := c.immediateCancelDeadline(ctx); cancel > 0 && (next == 0 || cancel < next) {
+			next = cancel
+		}
+		if next != priceDeadline {
 			priceDeadline = next
 			priceTimer = nil
 			if next > 0 {
@@ -763,7 +777,14 @@ func (c *Core) Run(ctx context.Context) error {
 			c.shutdownHeldOrders()
 			return ctx.Err()
 		case req := <-c.cmds:
-			req.reply <- c.handleCmd(ctx, req.cmd)
+			if cmd, ok := req.cmd.(SubmitImmediateRiskEntry); ok {
+				admission := &immediateRiskAdmission{cmd: cmd, reply: req.reply}
+				if ack := c.handleImmediateRiskEntry(ctx, admission); admission.entryID == "" {
+					req.reply <- ack
+				}
+			} else {
+				req.reply <- c.handleCmd(ctx, req.cmd)
+			}
 			c.refreshProtectionWarnings(ctx)
 		case be := <-c.bevents:
 			c.handleBrokerEvent(ctx, be)
@@ -792,6 +813,10 @@ func (c *Core) Run(ctx context.Context) error {
 				close(p.Done)
 			}
 		case req := <-c.preview:
+			if req.market != nil {
+				req.market <- c.immediateRiskMarket(req.symbol)
+				break
+			}
 			p, ok := c.lastEligible[req.symbol]
 			preview := EligiblePrintPreview{}
 			if ok && c.printHealthy && c.freshEligiblePrint(p) {
@@ -1032,7 +1057,9 @@ func (c *Core) handleCmd(ctx context.Context, cmd Command) CmdAck {
 	case EditTrail:
 		return c.configureTrail(ctx, cm.Venue, cm.OrderID, cm.ExpectedHeldPhase, cm.ExpectedStop, cm.Config)
 	case SubmitRiskEntry:
-		return c.handleRiskEntry(ctx, cm)
+		return c.handleRiskEntry(ctx, cm, nil)
+	case *immediateRiskAdmission:
+		return c.finishImmediateRisk(ctx, cm)
 	case SubmitPerpetualRiskEntry:
 		return c.handlePerpetualRiskEntry(ctx, cm)
 	case SubmitOrder:
@@ -1813,7 +1840,9 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 			c.pauseHeldVenue(gap.V, "broker stream gap; reconcile and resume manually")
 		}
 		if accepted, ok := e.(OrderAccepted); ok && before.Held != nil && before.Held.ChildClientID != "" &&
-			(before.Held.Phase == HeldActivating || before.Held.Phase == HeldCancelRequested || before.Held.CancelRequested) {
+			(before.Held.Phase == HeldActivating || before.Held.Phase == HeldCancelRequested || before.Held.CancelRequested ||
+				before.RiskEntry != nil && before.RiskEntry.Immediate != nil && before.Held.Phase == HeldUnknown) &&
+			(before.RiskEntry == nil || before.RiskEntry.Immediate == nil || before.Working()) {
 			if err := c.recordHeldAcceptance(ctx, before, accepted.BrokerOrderID); err != nil {
 				c.syslog("exec.held", "persist child acceptance "+before.ID+": "+err.Error())
 			}
@@ -1823,6 +1852,13 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 				c.confirmSellSubmit(e.Venue(), id)
 			}
 			after := c.order(id)
+			if _, filled := e.(OrderFilled); filled && after.Working() && after.RiskEntry != nil && after.RiskEntry.Immediate != nil &&
+				after.Held != nil && (after.Held.Phase == HeldActivating || after.Held.Phase == HeldCancelRequested && !after.Held.CancelSent || after.Held.Phase == HeldUnknown) {
+				// A fill can be the first proof of a broker order.
+				if err := c.recordHeldAcceptance(ctx, after, after.Held.ChildBrokerID); err != nil {
+					c.syslog("exec.held", "persist child acceptance from fill "+id+": "+err.Error())
+				}
+			}
 			if before.Held != nil && (after.Status == StatusCanceled || after.Status == StatusRejected || after.Status == StatusExpired || after.Status == StatusFilled) {
 				c.releaseHeld(id)
 			}
@@ -1921,6 +1957,7 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 		c.state.ReconcileExternalOpenOrders(e.V, external)
 		for _, o := range local {
 			c.confirmSellSubmit(e.V, o.ID)
+			c.confirmImmediateWorking(ctx, o.ID)
 		}
 		c.setPositionsReady(e.V, true)
 		c.syncRiskVenue(ctx, e.V)
@@ -1963,6 +2000,7 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 		}
 		for _, o := range local {
 			c.confirmSellSubmit(v, o.ID)
+			c.confirmImmediateWorking(ctx, o.ID)
 			if e.observational {
 				c.emit(OrderUpdate{Order: c.order(o.ID)})
 			}

@@ -17,24 +17,25 @@ type LimitCushion struct {
 
 // RiskEntry retains per-entry sizing; adds link to the original protection owner.
 type RiskEntry struct {
-	MarketOnTriggerRTH        bool         `json:"marketOnTriggerRth,omitempty"`
-	EntryStopDistancePct      *float64     `json:"entryStopDistancePct,omitempty"`
-	ProtectionStopDistancePct *float64     `json:"protectionStopDistancePct,omitempty"`
-	Fractional                bool         `json:"fractional,omitempty"`
-	SharedEntryID             string       `json:"sharedEntryId,omitempty"`
-	AddStopPrice              float64      `json:"addStopPrice,omitempty"`
-	StopApplied               bool         `json:"stopApplied,omitempty"`
-	StopID                    string       `json:"stopId"`
-	Budget                    float64      `json:"budget"`
-	Mode                      string       `json:"mode"`
-	BuyCushion                LimitCushion `json:"buyCushion"`
-	SellCushion               LimitCushion `json:"sellCushion"`
-	Closing                   bool         `json:"closing,omitempty"`
-	ProtectionCanceled        bool         `json:"protectionCanceled,omitempty"`
-	Failure                   string       `json:"failure,omitempty"`
-	FlatConfirmedQty          float64      `json:"flatConfirmedQty,omitempty"`
-	Protection                *TrailConfig `json:"protection,omitempty"`
-	RetiredQty                float64      `json:"retiredQty,omitempty"`
+	Immediate                 *ImmediateRiskEntry `json:"immediate,omitempty"`
+	MarketOnTriggerRTH        bool                `json:"marketOnTriggerRth,omitempty"`
+	EntryStopDistancePct      *float64            `json:"entryStopDistancePct,omitempty"`
+	ProtectionStopDistancePct *float64            `json:"protectionStopDistancePct,omitempty"`
+	Fractional                bool                `json:"fractional,omitempty"`
+	SharedEntryID             string              `json:"sharedEntryId,omitempty"`
+	AddStopPrice              float64             `json:"addStopPrice,omitempty"`
+	StopApplied               bool                `json:"stopApplied,omitempty"`
+	StopID                    string              `json:"stopId"`
+	Budget                    float64             `json:"budget"`
+	Mode                      string              `json:"mode"`
+	BuyCushion                LimitCushion        `json:"buyCushion"`
+	SellCushion               LimitCushion        `json:"sellCushion"`
+	Closing                   bool                `json:"closing,omitempty"`
+	ProtectionCanceled        bool                `json:"protectionCanceled,omitempty"`
+	Failure                   string              `json:"failure,omitempty"`
+	FlatConfirmedQty          float64             `json:"flatConfirmedQty,omitempty"`
+	Protection                *TrailConfig        `json:"protection,omitempty"`
+	RetiredQty                float64             `json:"retiredQty,omitempty"`
 }
 
 type SubmitRiskEntry struct {
@@ -145,7 +146,7 @@ func tighterRiskStop(side Side, a, b float64) float64 {
 	return math.Max(a, b)
 }
 
-func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry) CmdAck {
+func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry, immediate *immediateRiskAdmission) CmdAck {
 	blocked := func(reason string) CmdAck { return CmdAck{Reason: reason} }
 	if cm.Side != SideBuy && cm.Side != SideShort {
 		return blocked("invalid risk entry side")
@@ -222,6 +223,9 @@ func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry) CmdAck {
 	cm.BuyCushion = resolveStockCushion(cm.BuyCushion, cm.EntryStopDistancePct, cm.BuyStop, cm.SellStop)
 	cm.SellCushion = resolveStockCushion(cm.SellCushion, cm.ProtectionStopDistancePct, cm.BuyStop, cm.SellStop)
 	buyLimit, err := riskLimit(cm.BuyStop, cm.BuyCushion, cm.Side == SideBuy)
+	if immediate != nil {
+		buyLimit, err = immediate.cmd.reviewedLimit(cm.BuyCushion)
+	}
 	if err != nil {
 		return blocked(err.Error())
 	}
@@ -241,10 +245,26 @@ func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry) CmdAck {
 	}
 	orderSession = route.Session
 	fractional := c.stockFractionalRouteReason(route) == ""
-	if cm.ExpectedSession != nil && (*cm.ExpectedSession != route.Session || !fractional) {
+	if cm.ExpectedSession != nil && (*cm.ExpectedSession != route.Session || immediate == nil && !fractional) {
 		return blocked("fractional session or eligibility changed; review and retry")
 	}
-	qty, reason := c.sizeStockRisk(ctx, cm.Venue, cm.Symbol, "", cm.Side, budget, buyLimit, sellLimit, cm.BuyStop, funds, cm.MaxQty, fractional)
+	var qty float64
+	_, remoteShort := c.brokers[cm.Venue].(stockShortBroker)
+	if immediate != nil && cm.Side == SideShort && remoteShort {
+		distance := math.Round((sellLimit-buyLimit)*10000) / 10000
+		if distance <= 0 {
+			return blocked("invalid short risk distance")
+		}
+		qty = math.Floor(math.Min(cm.MaxQty, budget/distance))
+		if immediate.ready {
+			if c.stockShortValuation(cm.Symbol, buyLimit, cm.BuyStop) > immediate.shortPricing {
+				return blocked("short valuation changed; review a new entry")
+			}
+			qty = math.Min(qty, immediate.shortLimit)
+		}
+	} else {
+		qty, reason = c.sizeStockRisk(ctx, cm.Venue, cm.Symbol, "", cm.Side, budget, buyLimit, sellLimit, cm.BuyStop, funds, cm.MaxQty, fractional)
+	}
 	if reason != "" {
 		return blocked(reason)
 	}
@@ -252,6 +272,15 @@ func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry) CmdAck {
 		return blocked("risk or funding budget rounds to zero shares")
 	}
 	req := OrderRequest{Venue: cm.Venue, Symbol: cm.Symbol, Side: cm.Side, Type: TypeStopLimit, TIF: TIFDay, Session: orderSession, Qty: qty, LimitPrice: buyLimit, StopPrice: cm.BuyStop, ClientOrderID: c.idgen.Next()}
+	if immediate != nil {
+		req.Type, req.StopPrice = TypeLimit, 0
+		if immediate.ready {
+			if immediate.session != orderSession {
+				return blocked("entry session changed; review a new entry")
+			}
+			req.ClientOrderID = immediate.entryID
+		}
+	}
 	if good, why := Evaluate(c.state, c.gate, req, c.marks); !good {
 		return blocked(why)
 	}
@@ -267,11 +296,15 @@ func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry) CmdAck {
 	}
 	entry := newOrderFromRequest(req, c.now())
 	stopReq := req
+	stopReq.Type = TypeStopLimit
 	stopReq.Side = riskExitSide(cm.Side)
 	stopReq.Qty = 0
 	stopReq.LimitPrice = sellLimit
 	stopReq.StopPrice = cm.SellStop
 	stopReq.ClientOrderID = c.idgen.Next()
+	if immediate != nil && immediate.ready && immediate.stopID != "" {
+		stopReq.ClientOrderID = immediate.stopID
+	}
 	stop := newOrderFromRequest(stopReq, c.now())
 	schedule := session.Schedule(c.clk.Now())
 	deadline := schedule.DataClose.UnixMilli()
@@ -307,6 +340,16 @@ func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry) CmdAck {
 		entry.RiskEntry.SharedEntryID = owner.ID
 		entry.RiskEntry.AddStopPrice = cm.SellStop
 		acquire = []Order{entry}
+	}
+	if immediate != nil {
+		if !immediate.ready {
+			c.preflightImmediateRisk(ctx, immediate, entry, acquire, cm.BuyStop)
+			return CmdAck{}
+		}
+		if deadline <= c.now() {
+			return blocked("risk entry session expired while acquiring ticker")
+		}
+		return c.dispatchImmediateRisk(ctx, immediate.cmd, entry, stop)
 	}
 	for _, o := range acquire {
 		if err := c.acquireHeldDemand(ctx, o); err != nil {
@@ -418,6 +461,26 @@ func (c *Core) syncRiskProtection(ctx context.Context, entry Order, reconciling 
 		stop.Qty = math.Max(0, normalizedStockQuantity(entry.Symbol, c.riskFilledQty(entry)-risk.RetiredQty))
 		stop.LeavesQty = stop.Qty
 		stop.UpdatedMs = c.now()
+		if risk.Immediate != nil && stop.Status == StatusCanceled && stop.Qty > 0 {
+			// A confirmed entry cancellation can precede its final fill report.
+			// Recover the same priced stop and acquire custody again.
+			h := *stop.Held
+			h.Phase, h.PausedReason = HeldWaiting, ""
+			if reconciling || !c.printHealthy || !c.state.PositionsReady(entry.Venue) {
+				h.Phase, h.PausedReason = HeldPaused, "late entry fill; reconcile and resume protection"
+			}
+			stop.Held, stop.Status = &h, StatusSubmitted
+			if err := c.acquireHeldDemand(ctx, stop); err != nil {
+				c.failRisk(ctx, entry, "late fill protection unavailable: "+err.Error())
+				return
+			}
+			if err := c.appendAndFold(RiskEntryChanged{Entry: entry, Stop: stop}, SrcLocal); err != nil {
+				c.releaseHeld(stop.ID)
+				c.failRisk(ctx, entry, "late fill protection persistence failed: "+err.Error())
+				return
+			}
+			c.requestProtectionBook(stop)
+		}
 		var ok bool
 		stop, ok = c.applyRiskAddStops(entry, stop)
 		if !ok {
@@ -556,8 +619,14 @@ func (c *Core) cancelRiskProtection(ctx context.Context, entry Order) error {
 }
 
 func (c *Core) replaceRisk(ctx context.Context, cm ReplaceOrder, o Order) CmdAck {
+	if o.RiskEntry != nil && o.RiskEntry.Immediate != nil {
+		return CmdAck{OrderID: o.ID, Reason: "immediate entry price and quantity are locked"}
+	}
 	blocked := func(reason string) CmdAck { return CmdAck{Reason: reason, OrderID: o.ID} }
 	entry := c.riskOwner(o)
+	if entry.RiskEntry != nil && entry.RiskEntry.Immediate != nil && o.RiskEntryID != "" && o.Qty == 0 {
+		return CmdAck{OrderID: o.ID, Reason: "protection editing requires a confirmed fill"}
+	}
 	if o.RiskEntry != nil {
 		entry = o
 	}

@@ -114,7 +114,7 @@ func (q *queries) handleAsync(ctx context.Context, name string, args json.RawMes
 
 func isAsyncQuery(name string) bool {
 	switch name {
-	case "QueryScannerHistorySources", "QueryScannerHistory", "QueryVolumeProfile", "QueryStopLimitRoute", "QueryPerpetualOpening", "QueryVenueInstrumentEligibility", "QueryTopBarEligibility", "QueryLocateEligibility", "QueryLocateQuotes", "QueryLocates", "QueryLocate", "QueryAlpacaStockMargin":
+	case "QueryScannerHistorySources", "QueryScannerHistory", "QueryVolumeProfile", "QueryStopLimitRoute", "QueryImmediateRiskMarket", "QueryPerpetualOpening", "QueryVenueInstrumentEligibility", "QueryTopBarEligibility", "QueryLocateEligibility", "QueryLocateQuotes", "QueryLocates", "QueryLocate", "QueryAlpacaStockMargin":
 		return true
 	default:
 		return false
@@ -178,6 +178,15 @@ func (q *queries) handleContext(ctx context.Context, name string, args json.RawM
 			out = append(out, fillRowToWire(r))
 		}
 		return out
+	case "QueryImmediateRiskMarket":
+		var a struct{ Symbol string }
+		reader, ok := q.preview.(interface {
+			PreviewImmediateRiskMarket(context.Context, string) exec.ImmediateRiskMarket
+		})
+		if json.Unmarshal(args, &a) != nil || a.Symbol == "" || !ok {
+			return wsmsg.ImmediateRiskMarket{Reason: "market preview unavailable"}
+		}
+		return wsmsg.ImmediateRiskMarket(reader.PreviewImmediateRiskMarket(ctx, a.Symbol))
 	case "QueryStopLimitRoute":
 		var a wsmsg.QueryStopLimitRouteArgs
 		if err := json.Unmarshal(args, &a); err != nil {

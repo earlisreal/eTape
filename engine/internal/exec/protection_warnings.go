@@ -49,10 +49,14 @@ func (c *Core) confirmFlatRiskEntries(v VenueID, symbol string) error {
 func (c *Core) protectionProblems(v VenueID) map[string]string {
 	vs := c.state.Venue(v)
 	exited := make(map[string]float64)
+	working := make(map[string]float64)
 	paused := make(map[string]bool)
 	for _, order := range vs.Orders {
 		if order.RiskEntryID != "" {
 			exited[order.RiskEntryID] += order.ExecutedQty
+			if order.Working() {
+				working[order.RiskEntryID] += order.LeavesQty
+			}
 			if order.Working() && order.Held != nil && (order.Held.Phase == HeldPaused || order.Held.Phase == HeldUnknown) {
 				paused[order.RiskEntryID] = true
 			}
@@ -80,6 +84,9 @@ func (c *Core) protectionProblems(v VenueID) map[string]string {
 				reason = "Protection unavailable"
 			case stop.Status == StatusExpired:
 				reason = "DAY protection ended"
+			case risk.Immediate != nil && risk.Immediate.Breached && risk.Closing &&
+				normalizedStockQuantity(entry.Symbol, c.riskFilledQty(entry)-risk.RetiredQty-exited[entry.ID]-working[entry.ID]) <= 0:
+				// A canceled stop can supply pricing for working late-fill exits.
 			case stop.Status == StatusCanceled || stop.Status == StatusRejected:
 				reason = "Protection interrupted"
 			}

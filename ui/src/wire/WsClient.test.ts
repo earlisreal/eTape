@@ -21,6 +21,17 @@ function makeClient(onEngineLifecycle?: (event: "stopped" | "restarting") => voi
 beforeEach(() => { vi.restoreAllMocks(); FakeSocket.reset(); });
 
 describe("WsClient", () => {
+  it("does not replay an immediate order click after reconnecting", async () => {
+    const { client, flushTimers } = makeClient();
+    client.start();
+    FakeSocket.last().open();
+    FakeSocket.last().dropFromServer();
+    await expect(client.sendCommandIfOpen("SubmitImmediateRiskEntry", {})).resolves.toMatchObject({ status: "blocked" });
+    flushTimers();
+    FakeSocket.last().open();
+    expect(FakeSocket.last().sent).toEqual([]);
+  });
+
   it("logs connection lifecycle with reconnect metadata", () => {
     const info = vi.spyOn(uiLog, "info").mockImplementation(() => {});
     const warn = vi.spyOn(uiLog, "warn").mockImplementation(() => {});
