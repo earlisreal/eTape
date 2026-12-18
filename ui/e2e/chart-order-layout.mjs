@@ -137,6 +137,25 @@ try {
     }
   }
 
+  await page.evaluate(() => window.repro.seedFilledRiskEntry());
+  const budgetStop = page.getByTestId("order-label-risk-stop");
+  // The drawing layer clones the controls to interleave them with the native chart labels.
+  const triangle = page.locator('[data-order-pill-visual="risk-stop"] button:first-child span:first-child');
+  await triangle.waitFor({state: "visible"});
+  assert.equal(await budgetStop.getAttribute("aria-description"), "Estimated risk 10% above budget");
+  assert.equal(await page.locator('[data-order-ids="risk-stop"] [data-order-status]').textContent(), "");
+  const {x: riskStopX, y: riskStopY} = await page.evaluate(() => window.repro.pointForPrice(4.80));
+  const inBudgetY = await page.evaluate(() => window.repro.pointForPrice(4.85).y);
+  await page.mouse.move(riskStopX, riskStopY);
+  await page.mouse.down();
+  await page.mouse.move(riskStopX, inBudgetY);
+  await triangle.waitFor({state: "hidden"});
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await triangle.waitFor({state: "visible"});
+  await page.evaluate(() => window.repro.finishOrder("risk-stop"));
+  await budgetStop.waitFor({state: "detached"});
+
   await page.evaluate(() => {
     window.repro.addOrder("layout-limit", "LIMIT", 4.7);
     window.repro.addOrder("layout-stop", "STOP_LIMIT", 5.1);

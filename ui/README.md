@@ -287,11 +287,13 @@ entry. BUY pairs with a lower SELL stop and SHORT pairs with a higher COVER stop
 Either pending cancel button cancels the setup before the limit is sent.
 At the trigger, the order uses ask plus cushion for BUY or bid minus cushion
 for SHORT. After a confirmed fill, the separate protective stop can be moved
-on its own. Its **Above Original Budget** warning compares the saved budget with
-the estimated loss based on the average entry fill, the protective exit price,
-and the remaining protected shares. A Book level stop uses the trigger for the
-estimate until the exit limit is resolved at activation. The warning clears
-when a proposed move brings estimated loss within budget.
+on its own. An amber triangle in the stock protective stop's price label
+appears after a confirmed fill when estimated loss exceeds the original risk
+budget. Hover over the label to see the percentage over budget. The estimate
+uses the average entry fill, the protective exit price, and the remaining
+protected shares. A Book level stop uses its trigger until activation resolves
+the exit limit. The triangle and percentage update during a stop drag and
+clear when the estimate comes within budget.
 On a fully protected Chart Risk Entry long position, the same two points create
 an add with its own risk budget and one shared stop. The SELL must keep or raise
 the current stop and remain below BUY. Preview shows existing + added = total

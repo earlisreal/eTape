@@ -217,6 +217,19 @@ function App() {
         status: "ACCEPTED", executedQty: 0, leavesQty: 1, avgFillPrice: 0, rejectReason: "", replacesId: "",
         createdMs: 1, updatedMs: 1, ...(type === "STOP_LIMIT" ? { held: { phase: "WAITING", deadlineMs: Date.now() + 3600000 } } : {}),
       } });
+    }, seedFilledRiskEntry() {
+      const held = { phase: "WORKING", childClientId: "risk-entry", deadlineMs: Date.now() + 3600000 };
+      const stock = { venue: "sim", symbol: "US.AAPL", type: "STOP_LIMIT", tif: "DAY", session: "EXTENDED", qty: 10,
+        rejectReason: "", replacesId: "", createdMs: 1, updatedMs: 1 };
+      const bookLevel = { value: 0, unit: "$", bookLevel: 8 };
+      for (const payload of [
+        { ...stock, id: "risk-entry", side: "BUY", stopPrice: 5, limitPrice: 5.10, avgFillPrice: 5.02,
+          status: "FILLED", executedQty: 10, leavesQty: 0, held,
+          riskEntry: { stopId: "risk-stop", budget: 2, mode: "Dollar", buyCushion: bookLevel, sellCushion: bookLevel } },
+        { ...stock, id: "risk-stop", side: "SELL", stopPrice: 4.80, limitPrice: 4.80, avgFillPrice: 0,
+          status: "ACCEPTED", executedQty: 0, leavesQty: 10, riskEntryId: "risk-entry",
+          held: { phase: "ARMED", deadlineMs: held.deadlineMs } },
+      ]) stores.exec.apply({ kind: "delta", topic: "exec.orders", payload });
     }, setNextCancelBehavior(behavior) { nextCancelBehavior = behavior; },
     resolvePendingCancel() { pendingCancelResolve?.(); },
     finishOrder(id) {

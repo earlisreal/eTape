@@ -43,7 +43,23 @@ interface Props {
 
 interface Group { key: string; price: number; kind: ChartOrderMarker["kind"]; markers: ChartOrderMarker[]; pending?: Pending }
 
-const ABOVE_ORIGINAL_BUDGET = "ABOVE ORIGINAL BUDGET";
+const budgetPercent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 0 });
+
+function budgetWarningText(overBudget: number): string {
+  if (!overBudget) return "";
+  const percent = overBudget < 0.01 ? "less than 1%" : budgetPercent.format(overBudget);
+  return `Estimated risk ${percent} above budget`;
+}
+
+function paintPriceLabel(label: HTMLElement, priceText: string, details: string, warning: string) {
+  const price = label.querySelector("[data-order-price-text]");
+  if (price) price.textContent = priceText;
+  const icon = label.querySelector<HTMLElement>("[data-order-budget-warning]");
+  if (icon) icon.style.display = warning ? "inline-block" : "none";
+  label.title = warning ? `${details}\n${warning}` : details;
+  if (warning) label.setAttribute("aria-description", warning);
+  else label.removeAttribute("aria-description");
+}
 
 function priceText(price: number): string { return price < 1 ? price.toFixed(4) : price.toFixed(2); }
 function markerPriceText(marker: ChartOrderMarker, price: number): string {
@@ -134,7 +150,7 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
     {o.held?.trail && !o.held.trail.retired && o.held.phase==="PAUSED" && <button type="button" aria-label="Resume trail" onClick={()=>void props.sendCommand("ResumeHeldOrder",{venue:o.venue,orderId:o.id}).then(a=>setAnnouncement(a.status==="accepted"?"Trail resumed; waiting for fresh data.":`Resume rejected: ${a.reason??"unknown"}`))}>Resume</button>}
   </>;
 
-  const riskProposal=(marker:ChartOrderMarker,price:number):{detail:string;qty:number;plannedQty?:number;aboveBudget?:boolean;limit?:number}=>{
+  const riskProposal=(marker:ChartOrderMarker,price:number):{detail:string;qty:number;plannedQty?:number;overBudget?:number;limit?:number}=>{
     const { order } = marker;
     if (marker.kind === "market") return {detail:"", qty:order.leavesQty};
     if (order.perpetualRisk && order.pendingProtectionPrice && !order.held?.childClientId) {
@@ -158,17 +174,14 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
     const entry=marker.order.riskEntry ? marker.order : all.find(o=>o.id===marker.order.riskEntryId);
     const risk=entry?.riskEntry,stop=risk && all.find(o=>o.id===risk.stopId);
     if(!entry || !risk || !stop)return {detail:"",qty:0};
-    let buy=entry.limitPrice,sell=stop.limitPrice;
     const trigger=marker.kind!=="limit";
     const isEntry = marker.order.id === entry.id;
     const short = entry.side === "SHORT";
     const cushion=isEntry?risk.buyCushion:risk.sellCushion;
     const limit=trigger && !cushion.bookLevel ? resolveLimitCushionPrice(marker.order.side,price,cushion.value,cushion.unit === "%"?"%":"$") : price;
-    if(isEntry)buy=limit;else sell=limit;
     if(!isEntry && all.some(o=>o.riskEntry?.sharedEntryId===entry.id))
       return {qty:stop.leavesQty,plannedQty:stop.qty,limit,detail:`${formatExecutionQuantity(stop.leavesQty)} shares · Shared protection`};
     const sellTrigger=risk.sharedEntryId?(short ? Math.min : Math.max)(stop.stopPrice,risk.addStopPrice??stop.stopPrice):marker.order.id!==entry.id && trigger?price:stop.stopPrice;
-    if(risk.sharedEntryId)sell=risk.sellCushion.bookLevel ? sellTrigger : resolveLimitCushionPrice(short ? "COVER" : "SELL",sellTrigger,risk.sellCushion.value,risk.sellCushion.unit === "%"?"%":"$");
     const locked=!!entry.held?.childClientId;
     const stopDistance = !locked && trigger && (risk.entryStopDistancePct !== undefined || risk.protectionStopDistancePct !== undefined);
     const entryTrigger = isEntry && trigger ? price : entry.stopPrice;
@@ -192,10 +205,18 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
       return {qty,plannedQty:entry.qty,limit:isEntry?sized.buyLimit:sized.sellLimit,
         detail:`${formatExecutionQuantity(qty)} shares · Entry limit ${priceText(sized.buyLimit)} · Protection limit ${priceText(sized.sellLimit)} · Est. risk ${money(qty * Math.abs(sized.buyLimit-sized.sellLimit))} · Loss at drawn prices ${money(qty * sized.gap)}`};
     }
-    const entryPrice = filledProtection && entry.avgFillPrice > 0 ? entry.avgFillPrice : buy;
-    const aboveBudget = qty * Math.max(0, short ? sell - entryPrice : entryPrice - sell) > risk.budget + 0.005;
-    return {qty,plannedQty:entry.qty,limit,aboveBudget,detail:`${qty} shares${aboveBudget ? ` · ${ABOVE_ORIGINAL_BUDGET}` : ""}`};
+    let overBudget = 0;
+    if (filledProtection && entry.avgFillPrice > 0 && risk.budget > 0) {
+      const trail = trigger ? order.held?.trail : undefined;
+      const exit = trail ? (trail.config.pricing === "QUOTE" ? price : trail.limit) : limit;
+      const loss = qty * Math.max(0, short ? exit - entry.avgFillPrice : entry.avgFillPrice - exit);
+      if (exit > 0 && loss > risk.budget + 0.005) overBudget = (loss - risk.budget) / risk.budget;
+    }
+    return {qty,plannedQty:entry.qty,limit,overBudget,detail:`${qty} shares`};
   };
+  const groupBudgetWarning = (group: Group) => budgetWarningText(Math.max(0, ...group.markers
+    .filter(marker => marker.order.riskEntryId)
+    .map(marker => riskProposal(marker, marker.price).overBudget ?? 0)));
   const sideText = (marker: ChartOrderMarker) => markerSide(marker) === "BUY" || markerSide(marker) === "COVER" ? "B" : "S";
   const tooltip = (marker: ChartOrderMarker, price = marker.price, proposed = false) => {
     if (marker.kind === "market") {
@@ -238,6 +259,13 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
     return `${quantity}\n${marker.order.side} ${type} · ${priceDetail}\n${held && marker.kind !== "limit" ? "Held by eTape · " : ""}${marker.order.riskEntry ? "Risk Entry · " : marker.order.riskEntryId ? "Linked Protection · " : ""}${phase}${add}${depthFeedback}`;
   };
 
+  const groupTooltip = (group: Group, warning: string) => group.markers.map(marker => {
+    const details = tooltip(marker, marker.price, !!group.pending);
+    const markerWarning = group.markers.length === 1 ? warning
+      : marker.order.riskEntryId ? budgetWarningText(riskProposal(marker, marker.price).overBudget ?? 0) : "";
+    return markerWarning ? `${details}\n${markerWarning}` : details;
+  }).join("\n\n");
+
   const layout = () => {
     const host = latest.current.hostRef.current;
     const facade = latest.current.facadeRef.current;
@@ -248,7 +276,13 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
       if(!live?.held?.trail || live.held.childClientId || live.held.trail.retired)continue;
       el.dataset.price=String(live.stopPrice);
       const label=el.querySelector<HTMLButtonElement>("[data-order-price]");
-      if(label){label.textContent=`${priceText(live.stopPrice)} ${trailModeLabel(live)} ${live.held.phase}`;label.title=trailDetails(live);label.setAttribute("aria-label",`${live.side} trail at ${priceText(live.stopPrice)}; edit parameters`);}
+      const group = groupsLatest.current.find(group => group.markers.length === 1 && markerId(group.markers[0]) === id);
+      if (label && group) {
+        const marker = { ...group.markers[0], order: live, price: live.stopPrice };
+        const warning = live.riskEntryId ? budgetWarningText(riskProposal(marker, marker.price).overBudget ?? 0) : "";
+        paintPriceLabel(label, `${priceText(live.stopPrice)} ${trailModeLabel(live)} ${live.held.phase}`, tooltip(marker), warning);
+        label.setAttribute("aria-label", `${live.side} trail at ${priceText(live.stopPrice)}; edit parameters`);
+      }
     }
     groupsLatest.current=groupsLatest.current.map(group=>{
       if(group.markers.length!==1 || !group.markers[0].order.held?.trail || group.kind==="limit" || group.kind==="market")return group;
@@ -324,20 +358,25 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
     const color = highlight ? "#fff29a" : "transparent";
     const chip = row.querySelector<HTMLElement>("[data-order-price]");
     if (chip && drag.current) {
-      chip.textContent = markerLabel(drag.current.marker, price);
-      chip.title = tooltip(drag.current.marker, price, highlight);
-      chip.style.borderColor = color;
-      const proposal = riskProposal(drag.current.marker, price);
-      drag.current.previewQty = proposal.qty;
-      const status = row.querySelector<HTMLElement>("[data-order-status]");
-      if (status) {
-        const confirmedStatus = status.dataset.status ?? "";
-        status.textContent = proposal.aboveBudget ? ABOVE_ORIGINAL_BUDGET : confirmedStatus === ABOVE_ORIGINAL_BUDGET ? "" : confirmedStatus;
-        status.style.display = status.textContent ? "block" : "none";
+      const group = groupsLatest.current.find(group => group.markers.some(item => markerId(item) === id));
+      const marker = group?.markers.find(item => markerId(item) === id) ?? drag.current.marker;
+      const proposal = riskProposal(marker, price);
+      if (!highlight && group && group.markers.length > 1) {
+        const labelText = `${markerLabel(group.markers[0], group.price)} (${group.markers.length})`;
+        const warning = groupBudgetWarning(group);
+        paintPriceLabel(chip, labelText, groupTooltip(group, warning), warning);
+      } else {
+        paintPriceLabel(chip, markerLabel(marker, price), tooltip(marker, price, highlight), budgetWarningText(proposal.overBudget ?? 0));
       }
+      chip.style.borderColor = color;
     }
     pillLayer.current?.sync();
   };
+
+  useEffect(() => {
+    const current = drag.current;
+    if (current?.moved) paintProposal(current.id, current.price, true);
+  });
 
   const cancelDrag = () => {
     const current = drag.current;
@@ -458,7 +497,7 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
       const current = drag.current;
       if (!current || event.pointerId !== current.pointerId) return;
       const distance = Math.hypot(event.clientX - current.startX, event.clientY - current.startY);
-      if (distance < 3) return;
+      if (!current.moved && distance < 3) return;
       const host = latest.current.hostRef.current;
       const rect = host?.getBoundingClientRect();
       const facade = latest.current.facadeRef.current;
@@ -468,6 +507,7 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
       const price = snapMarker(current.marker, raw);
       if (price <= 0) return;
       current.moved = true; current.price = price;
+      current.previewQty = riskProposal(current.marker, current.price).qty;
       paintProposal(current.id, current.price, true);
       if (host) host.title = tooltip(current.marker, current.price, true);
     };
@@ -568,7 +608,8 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
       const closeStatus = wholePositionCloseStatus(first.order);
       const status = action ? action.outcome === "unknown" ? "UNKNOWN — verify Orders" : action.kind === "cancel" ? "CANCEL REQUESTED" : "MODIFY REQUESTED"
         : first.phase === "WAITING_QUOTE" && first.order.perpetualRisk ? "WAITING FOR QUOTE"
-          : closeStatus ?? (phaseWarning || paused ? first.phase : riskProposal(first, first.price).aboveBudget ? ABOVE_ORIGINAL_BUDGET : "");
+          : closeStatus ?? (phaseWarning || paused ? first.phase : "");
+      const warning = groupBudgetWarning(group);
       const ids = group.markers.map(markerId);
       const id = markerId(first);
       const plannedStop = first.kind === "pending-protection";
@@ -587,10 +628,14 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
           <button type="button" data-testid={`order-label-${id}`} data-order-price="true" onPointerDown={(e) => group.markers.length === 1 && startDrag(e, first)}
             onClick={() => { if (group.markers.length > 1) { setLineChooser(null); setChooser(chosen ? null : group.key); } }}
             onKeyDown={(e) => group.markers.length === 1 && adjustByKey(e, first)}
-            title={`${group.markers.map(marker => tooltip(marker, marker.price, !!group.pending)).join("\n\n")}${status && status !== closeStatus ? `\n${status}` : ""}`}
+            title={[groupTooltip(group, warning), status !== closeStatus ? status : ""].filter(Boolean).join("\n")}
             aria-label={group.markers.length > 1 ? `${group.markers.length} ${markerSide(first)} orders at ${markerPriceText(first, group.price)}; choose an order` : `${orderTitle(first)} at ${markerPriceText(first, group.price)}${first.draggable ? "; drag or use arrow keys to adjust" : ""}`}
+            aria-description={warning || undefined}
             style={{ border:0, background:"transparent", color:"inherit", height:"100%", padding:"0 5px", cursor:first.draggable ? "ns-resize" : "pointer", font:"inherit" }}>
-            {markerLabel(first, group.price)}{first.order.held?.trail && first.kind!=="limit" && first.kind!=="market"?` ${trailModeLabel(first.order)} ${first.phase}`:""}{group.markers.length > 1 ? ` (${group.markers.length})` : ""}
+            <span data-order-budget-warning aria-hidden="true" style={{display:warning ? "inline-block" : "none",
+              width:0,height:0,borderLeft:"4px solid transparent",borderRight:"4px solid transparent",
+              borderBottom:"8px solid #ffbd51",marginRight:4,pointerEvents:"none"}} />
+            <span data-order-price-text style={{pointerEvents:"none"}}>{markerLabel(first, group.price)}{first.order.held?.trail && first.kind!=="limit" && first.kind!=="market"?` ${trailModeLabel(first.order)} ${first.phase}`:""}{group.markers.length > 1 ? ` (${group.markers.length})` : ""}</span>
           </button>
           {group.markers.length===1 && trailActions(first.order)}
           {group.markers.length === 1 && (!plannedStop || first.draggable) && <button type="button" disabled={action?.kind === "cancel"}

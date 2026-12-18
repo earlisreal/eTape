@@ -33,13 +33,14 @@ function mount(orders: Order[] = [base], config?: OrderConfig, withAlert=false) 
   document.body.append(host);
   const alertStore=new PriceAlertStore();
   alertStore.apply({kind:"snapshot",topic:"alerts.state",payload:{alerts:[{id:"a",symbol:"US.AAPL",price:100,state:"monitoring",condition:"at-or-above",label:"",sessions:{pre:true,rth:true,post:true},version:1,createdMs:1,updatedMs:1}],history:[],historyTotal:0,revision:1,error:""}});
-  const view = (symbol = "US.AAPL", venue = "sim") => <><ChartOrderMarkers chrome={getTvChrome("light")} orders={orders} execStore={execStore} venue={venue} symbol={symbol} pinned={false}
+  const view = (symbol = "US.AAPL", venue = "sim", orderList = orders) => <><ChartOrderMarkers chrome={getTvChrome("light")} orders={orderList} execStore={execStore} venue={venue} symbol={symbol} pinned={false}
     availableCash={100000} buyingPower={100000}
     sendCommand={sendCommand} hostRef={hostRef} facadeRef={facadeRef} rightAxisWidth={60}
     layoutRef={layoutRef} chooserOpenRef={chooserOpenRef} {...(config ? {config} : {})} />
     {withAlert&&<ChartPriceAlerts store={alertStore} commands={{sendCommand}} symbol="US.AAPL" hostRef={hostRef} facadeRef={facadeRef} layoutRef={{current:()=>{}}} rightAxisWidth={60} paneHeight={400} enabled={true}/>}</>;
   const utils = render(view(), { container:host });
-  return { ...utils, host, sendCommand, layoutRef,execStore, changeContext:(symbol:string,venue:string) => utils.rerender(view(symbol,venue)) };
+  return { ...utils, host, sendCommand, layoutRef,execStore, changeContext:(symbol:string,venue:string) => utils.rerender(view(symbol,venue)),
+    changeOrders: (orderList: Order[]) => utils.rerender(view(undefined, undefined, orderList)) };
 }
 
 beforeEach(() => { cleanup(); document.body.replaceChildren(); vi.spyOn(document, "hasFocus").mockReturnValue(true); });
@@ -146,18 +147,29 @@ describe("ChartOrderMarkers", () => {
         sellCushion: { value: 0, unit: "$", bookLevel: 8 } } };
     const stop: Order = { ...base, id: "protect", side: exitSide, type: "STOP_LIMIT", qty: 6, leavesQty: 6,
       limitPrice: initialStop, stopPrice: initialStop, riskEntryId: entry.id, held: { phase: "ARMED", deadlineMs: 9999999999999 } };
-    const { host, sendCommand, unmount } = mount([entry, stop]);
-    const status = host.querySelector("[data-order-status]");
-    expect(status?.textContent).toBe("ABOVE ORIGINAL BUDGET");
+    const { host, sendCommand, unmount, changeOrders } = mount([entry, stop]);
+    const label = screen.getByTestId("order-label-protect");
+    expect(label.title).toContain("Estimated risk 200% above budget");
+    expect(label.getAttribute("aria-description")).toBe("Estimated risk 200% above budget");
+    expect(host.querySelector("[data-order-status]")?.textContent).toBe("");
 
-    fireEvent.pointerDown(screen.getByTestId("order-label-protect"), { button: 0, pointerId: 1, clientX: 20, clientY: 300 - initialStop });
+    fireEvent.pointerDown(label, { button: 0, pointerId: 1, clientX: 20, clientY: 300 - initialStop });
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 20, clientY: 300 - tightenedStop });
-    expect(status?.textContent).toBe("");
+    expect(label.title).not.toContain("above budget");
+    expect(label.hasAttribute("aria-description")).toBe(false);
+    changeOrders([entry, { ...stop, leavesQty: 5 }]);
+    expect(label.title).not.toContain("above budget");
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 20, clientY: 300 - initialStop });
+    expect(label.title).toContain("Estimated risk 150% above budget");
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 20, clientY: 300 - tightenedStop });
+    expect(label.title).not.toContain("above budget");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(label.title).toContain("Estimated risk 150% above budget");
     expect(sendCommand).not.toHaveBeenCalled();
 
     unmount();
-    const { host: confirmedHost } = mount([entry, { ...stop, limitPrice: tightenedStop, stopPrice: tightenedStop }]);
-    expect(confirmedHost.querySelector("[data-order-status]")?.textContent).toBe("");
+    mount([entry, { ...stop, limitPrice: tightenedStop, stopPrice: tightenedStop }]);
+    expect(screen.getByTestId("order-label-protect").title).not.toContain("above budget");
   });
   it("uses the remaining protected shares and the cushioned stop limit after a partial exit", () => {
     const entry: Order = { ...base, type: "STOP_LIMIT", stopPrice: 100, limitPrice: 100,
@@ -166,12 +178,33 @@ describe("ChartOrderMarkers", () => {
       riskEntry: { stopId: "protect", budget: 20, mode: "Dollar", buyCushion: { value: 0, unit: "$" }, sellCushion: { value: 5, unit: "$" } } };
     const stop: Order = { ...base, id: "protect", side: "SELL", type: "STOP_LIMIT", qty: 3, leavesQty: 3,
       limitPrice: 94, stopPrice: 99, riskEntryId: entry.id, held: { phase: "ARMED", deadlineMs: 9999999999999 } };
-    const { host, unmount } = mount([entry, stop]);
-    expect(host.querySelector("[data-order-status]")?.textContent).toBe("");
+    const { unmount } = mount([entry, stop]);
+    expect(screen.getByTestId("order-label-protect").title).not.toContain("above budget");
 
     unmount();
-    const { host: widerStopHost } = mount([entry, { ...stop, stopPrice: 97, limitPrice: 92 }]);
-    expect(widerStopHost.querySelector("[data-order-status]")?.textContent).toBe("ABOVE ORIGINAL BUDGET");
+    mount([entry, { ...stop, stopPrice: 97, limitPrice: 92 }]);
+    expect(screen.getByTestId("order-label-protect").title).toContain("Estimated risk 20% above budget");
+  });
+  it("waits for a fill on a resting Ask 8 entry and warns on the stop after a partial fill", () => {
+    const deadlineMs = 9999999999999;
+    const entry: Order = { ...base, type: "STOP_LIMIT", stopPrice: 10, limitPrice: 10.10, qty: 500, leavesQty: 500,
+      held: { phase: "WORKING", childClientId: base.id, deadlineMs },
+      riskEntry: { stopId: "protect", budget: 100, mode: "Dollar", buyCushion: { value: 0, unit: "$", bookLevel: 8 },
+        sellCushion: { value: 0, unit: "$", bookLevel: 8 } } };
+    const stop: Order = { ...base, id: "protect", side: "SELL", type: "STOP_LIMIT", stopPrice: 9.80, limitPrice: 9.80,
+      qty: 0, leavesQty: 0, riskEntryId: entry.id, held: { phase: "WAITING", deadlineMs } };
+    const { host, unmount } = mount([entry, stop]);
+    expect(host.textContent).not.toMatch(/above (original )?budget/i);
+    expect(screen.getByTestId("order-label-o1").title).not.toContain("above budget");
+    expect(screen.getByTestId("order-label-protect").title).not.toContain("above budget");
+
+    unmount();
+    mount([
+      { ...entry, status: "PARTIALLY_FILLED", leavesQty: 100, executedQty: 400, avgFillPrice: 10.08 },
+      { ...stop, qty: 400, leavesQty: 400, held: { phase: "ARMED", deadlineMs } },
+    ]);
+    expect(screen.getByTestId("order-label-o1").title).not.toContain("above budget");
+    expect(screen.getByTestId("order-label-protect").title).toContain("Estimated risk 12% above budget");
   });
   it("renders a derived trail line, disables price dragging, and submits a scoped parameter edit",async()=>{
     const {host,sendCommand}=mount([{...base,type:"TRAILING_STOP",side:"SELL",stopPrice:99,held:{phase:"ARMED",deadlineMs:9999999999999,trail:{config:{mode:"PRICE",value:1,sessions:{pre:true,rth:true,post:true},pricing:"CUSHION",cushion:{value:0,unit:"$"},offset:{value:0,unit:"$"},buffer:{value:0,unit:"$"}},watermark:100,stop:99,limit:99}}}]);
