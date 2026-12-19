@@ -39,13 +39,15 @@ func (c *Core) checkAbsoluteTrailAttribution(ctx context.Context, event BrokerEv
 	default:
 		return
 	}
-	if c.trailPositionChecks[venue] != nil {
+	if !c.state.PositionsReady(venue) || c.trailPositionChecks[venue] != nil {
 		return
 	}
 	for _, o := range c.state.Venue(venue).Orders {
 		qty, present := positions[o.Symbol]
 		side := c.riskOwner(o).Side
-		if !present || riskPosition(side, qty) <= 0 || riskPosition(side, qty-c.state.VenuePositionShares(venue, o.Symbol)) >= 0 || o.RiskEntryID == "" || !o.Working() || o.Held == nil || o.Held.ChildClientID == "" {
+		if !present || riskPosition(side, c.state.VenuePositionShares(venue, o.Symbol)) <= 0 ||
+			riskPosition(side, qty-c.state.VenuePositionShares(venue, o.Symbol)) >= 0 ||
+			o.RiskEntryID == "" || !o.Working() || o.Held == nil || o.Held.ChildClientID == "" {
 			continue
 		}
 		anchor := make(map[string]ownedExposure)

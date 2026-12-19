@@ -1025,7 +1025,6 @@ func TestFlattenStaysPendingUntilSnapshotCoversLongShares(t *testing.T) {
 		t.Fatalf("flatten: %+v", ack)
 	}
 	waitFlattenPending(t, c, "v", true)
-	waitPositionReadiness(t, c, "v", true)
 	if ack := c.Do(SubmitOrder{Venue: "v", Symbol: "AAPL", Side: SideSell, Type: TypeLimit, TIF: TIFDay, Qty: 1, LimitPrice: 99}); ack.Accepted || ack.Reason != "venue flatten is awaiting authoritative reconciliation" {
 		t.Fatalf("SELL during unresolved flatten = %+v", ack)
 	}

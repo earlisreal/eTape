@@ -313,6 +313,9 @@ func (c *Core) activateHeldAt(ctx context.Context, o Order, trigger EligiblePrin
 	if o.Held == nil || !o.Working() || o.Held.Phase == HeldActivating || o.Held.Phase == HeldWorking || o.Held.CancelRequested || o.Held.Trail != nil && (o.Held.Trail.Retired || !o.Held.Trail.Config.Sessions.allows(c.clk.Now())) {
 		return
 	}
+	if (o.RiskEntry != nil || o.RiskEntryID != "" || o.Held.Trail != nil) && c.state.Venue(o.Venue).FlattenPending {
+		return
+	}
 	if o.Held.DeadlineMs <= c.now() {
 		if o.Held.Trail != nil {
 			c.retireTrail(ctx, o, "session deadline reached")
@@ -332,6 +335,9 @@ func (c *Core) activateHeldAt(ctx context.Context, o Order, trigger EligiblePrin
 		}
 	}
 	if o.RiskEntry != nil {
+		if o.RiskEntry.CycleClose != nil {
+			return
+		}
 		defer func() {
 			if !c.order(o.ID).Working() {
 				c.syncRiskProtection(ctx, c.order(o.ID), false)
@@ -352,6 +358,16 @@ func (c *Core) activateHeldAt(ctx context.Context, o Order, trigger EligiblePrin
 	if o.RiskEntryID != "" {
 		entry := c.riskOwner(o)
 		if entry.RiskEntry == nil || entry.RiskEntry.ProtectionCanceled || entry.RiskEntry.Failure != "" || o.Qty <= 0 {
+			return
+		}
+		if close := entry.RiskEntry.CycleClose; close != nil && o.ID == entry.RiskEntry.StopID {
+			return
+		}
+		// A close in flight can reserve all the shares we protect. Reevaluate
+		// on subsequent fills and prices while the held stop is still usable.
+		req := OrderRequest{Venue: o.Venue, Symbol: o.Symbol, Side: o.Side}
+		if _, reason := c.sellLeavesCheck(req, o.LeavesQty, o.ID); reason == sellLeavesShortfall &&
+			c.state.VenueReducingCommittedShares(o.Venue, o.Symbol, o.Side, o.ID) > 0 {
 			return
 		}
 		defer func() {
@@ -659,6 +675,11 @@ func (c *Core) requestHeldVenueCancel(ctx context.Context, o Order, reason strin
 func (c *Core) pauseHeldVenue(venue VenueID, reason string) {
 	for _, id := range c.heldOrderIDs() {
 		o := c.order(id)
+		if o.Venue == venue && c.isFilledFixedRiskStop(o) &&
+			(o.Held.Phase == HeldWaiting || o.Held.Phase == HeldArmed || o.Held.Phase == HeldPaused) {
+			c.changeHeld(o, HeldPaused, riskCycleUnverified, false)
+			continue
+		}
 		if o.Venue == venue && o.Held != nil && (o.Held.Phase == HeldWaiting || o.Held.Phase == HeldArmed ||
 			o.Perpetual != nil && o.Held.Phase == HeldWaitingQuote || stockRiskStopPausedForPrintGap(o)) {
 			c.changeHeld(o, HeldPaused, reason, false)
@@ -669,6 +690,9 @@ func (c *Core) pauseHeldVenue(venue VenueID, reason string) {
 func (c *Core) pauseHeldReducingVenue(venue VenueID, reason string) {
 	for _, id := range c.heldOrderIDs() {
 		o := c.order(id)
+		if o.RiskEntryID != "" || o.Held != nil && o.Held.Trail != nil {
+			continue
+		}
 		if o.Venue == venue && c.requiresReductionGuard(OrderRequest{Venue: o.Venue, Symbol: o.Symbol, Side: o.Side}) && o.Held != nil &&
 			(o.Held.Phase == HeldWaiting || o.Held.Phase == HeldArmed || stockRiskStopPausedForPrintGap(o)) {
 			c.changeHeld(o, HeldPaused, reason, false)
@@ -721,6 +745,9 @@ func (c *Core) handleResumeHeld(ctx context.Context, cm ResumeHeldOrder) CmdAck 
 	}
 	if o.Held.Phase != HeldPaused {
 		return CmdAck{Accepted: false, Reason: "held order is not paused", OrderID: o.ID}
+	}
+	if o.Held.PausedReason == riskCycleUnverified {
+		return CmdAck{Reason: riskCycleUnverified, OrderID: o.ID}
 	}
 	if o.Held.PerpetualArmPending {
 		return CmdAck{OrderID: o.ID, Reason: "wait for BingX arming to finish or review a new entry"}

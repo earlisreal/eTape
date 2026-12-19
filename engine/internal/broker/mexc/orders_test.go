@@ -94,6 +94,22 @@ func tradingRules() instrument.ContractRules {
 		Minimum: 1, Maximum: 1000, MinLeverage: 1, MaxLeverage: 10, TakerFee: "0.0005", TradingEnabled: true}
 }
 
+func TestSnapshotDistinguishesEmptyAndUnavailablePositions(t *testing.T) {
+	for _, payload := range []string{"[]", "null"} {
+		t.Run(payload, func(t *testing.T) {
+			c := fixture(t, func(w http.ResponseWriter, r *http.Request, _ []byte) {
+				if !snapshotFixture(w, r, payload, oneWay) {
+					t.Errorf("unexpected request %s %s", r.Method, r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			})
+			if _, err := c.snapshot(context.Background()); (err != nil) != (payload == "null") {
+				t.Fatalf("open positions %s: %v", payload, err)
+			}
+		})
+	}
+}
+
 func TestMEXCChartRiskLimitUsesCachedOpeningTerms(t *testing.T) {
 	c := fixture(t, func(w http.ResponseWriter, r *http.Request, body []byte) {
 		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/private/order/create" {

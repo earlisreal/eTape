@@ -275,10 +275,22 @@ a pending add before editing the shared trail's execution pricing/cushion so its
 reviewed sizing remains valid. Shared strategies must be closed/reconciled before downgrading
 to an engine that predates these ownership fields.
 
-Shared ownership aggregates confirmed entries and exits once when retiring
-coverage after manual sells or covers, including fixed-stop attribution checks when an
-absolute position push precedes an exit fill. A manual flat cancels pending adds
-and retires the old pretrigger stop, preventing an add from reopening that cycle.
+Stock risk ownership aggregates confirmed entries and exits once when
+reducing coverage after partial sells or covers. A confirmed flat or reversal
+retires protection for that symbol at its original Execution Venue and
+cancels the old entry remainder and pending adds. This applies to manual
+orders, 100% hotkeys, broker-side closes, and recovery. The engine records
+each linked entry's cumulative fill boundary before cleanup. Unsent stops
+cancel locally. Submitted exits remain visible while the broker confirms
+cancellation or fill. An absolute position update can retire old protection
+while attribution of a working exit is still being reconciled.
+
+After cycle closure, a proven late fill can receive a separate linked exit
+for the new exposure. Ambiguous exposure requires review in Account. Fixed
+protection recovered after a broker gap stays paused when the original
+Position Cycle cannot be verified. A venue-wide Flatten validates existing
+reducing commitments before submission and gates overlapping exits while
+it reconciles.
 
 The exit covers only this strategy's confirmed fills. Stop activation cancels the
 remaining entry quantity. Late fills receive separate durable exit children, including

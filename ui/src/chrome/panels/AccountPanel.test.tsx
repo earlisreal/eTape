@@ -1061,6 +1061,27 @@ describe("AccountPanel", () => {
       expect(screen.getByTestId("closed-orders-table").querySelectorAll("tbody tr")).toHaveLength(6);
     });
 
+    it("keeps a protective exit open until the broker confirms its cancellation", () => {
+      const { props, stores } = mkProps();
+      const stop = order("ET-stop", {
+        side: "SELL", type: "STOP_LIMIT", stopPrice: 3.6, riskEntryId: "ET-entry",
+        held: { phase: "CANCEL_REQUESTED", deadlineMs: 60_000, cancelRequested: true },
+      });
+      wrap(props);
+      act(() => {
+        stores.exec.apply({ kind: "snapshot", topic: "exec.status", payload: status(true) });
+        stores.exec.apply({ kind: "snapshot", topic: "exec.orders", payload: [stop] });
+      });
+      expect(screen.getByTestId("open-orders-tab").textContent).toBe("Open Orders (1)");
+      expect(screen.getByTestId("closed-orders-tab").textContent).toBe("Closed Orders (0)");
+      act(() => {
+        stores.exec.apply({ kind: "delta", topic: "exec.orders", payload: { ...stop, status: "CANCELED", updatedMs: 2 } });
+        stores.exec.apply({ kind: "delta", topic: "exec.closedOrders", payload: closed({ ...stop, status: "CANCELED", updatedMs: 2 }) });
+      });
+      expect(screen.getByTestId("open-orders-tab").textContent).toBe("Open Orders (0)");
+      expect(screen.getByTestId("closed-orders-tab").textContent).toBe("Closed Orders (1)");
+    });
+
     it("keeps the selected upper tab while a working order becomes terminal", () => {
       const { props, stores } = mkProps();
       wrap(props);

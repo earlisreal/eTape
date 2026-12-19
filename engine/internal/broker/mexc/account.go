@@ -113,6 +113,9 @@ func (c client) snapshot(ctx context.Context) (accountState, error) {
 	if err := c.get(ctx, "/api/v1/private/position/open_positions", nil, &s.Positions); err != nil {
 		return accountState{}, fmt.Errorf("read open positions: %w", err)
 	}
+	if s.Positions == nil {
+		return accountState{}, errors.New("MEXC Futures positions unavailable")
+	}
 	if err := c.get(ctx, "/api/v1/private/stoporder/open_orders", nil, &s.Stops); err != nil {
 		return accountState{}, fmt.Errorf("read TP/SL orders: %w", err)
 	}

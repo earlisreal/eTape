@@ -550,14 +550,22 @@ func TestRiskStopDragKeepsOldTriggerWhenSharesAreCommitted(t *testing.T) {
 	}
 	clk.Advance(time.Millisecond)
 	feedCorroboratedPrint(t, c, ctx, eligible(3, clk.Now(), 9.9))
-	rejected := waitOrder(t, c, stopID, func(o Order) bool { return o.Status == StatusRejected })
-	if rejected.StopPrice != 9.9 || rejected.RejectReason != "trigger gate: sell quantity exceeds uncommitted long position" {
-		t.Fatalf("original trigger did not recheck share availability: %+v", rejected)
-	}
+	broker.ev <- OrderCanceled{V: "v", OID: sell.OrderID, Ts: clk.Now().UnixMilli()}
+	waitOrder(t, c, sell.OrderID, func(o Order) bool { return o.Status == StatusCanceled })
 	select {
 	case req := <-broker.submits:
 		t.Fatalf("overlapping protective order reached broker: %+v", req)
 	default:
+	}
+	clk.Advance(time.Millisecond)
+	feedCorroboratedPrint(t, c, ctx, eligible(4, clk.Now(), 9.9))
+	select {
+	case req := <-broker.submits:
+		if req.ClientOrderID != stopID || req.Qty != 5 || req.LimitPrice != 9.9 {
+			t.Fatalf("wrong protective order after sell canceled: %+v", req)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("protection was lost while the sell was working")
 	}
 }
 

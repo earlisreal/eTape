@@ -71,6 +71,14 @@ func (c *Core) protectionProblems(v VenueID) map[string]string {
 		}
 		stop := vs.Orders[risk.StopID]
 		reason := risk.Failure
+		if risk.CycleClose != nil && reason == "" {
+			exitedAfterClose := max(0, exited[entry.ID]-risk.CycleClose.ExitedQty)
+			uncovered := normalizedStockQuantity(entry.Symbol, c.riskFilledQty(entry)-risk.FlatConfirmedQty-exitedAfterClose-working[entry.ID])
+			if uncovered <= 0 && !paused[entry.ID] {
+				continue
+			}
+			reason = "Late entry fill needs review in Orders and Positions"
+		}
 		if strings.HasPrefix(reason, "protection interrupted;") {
 			reason = "Protection interrupted"
 		}
@@ -225,4 +233,19 @@ func (c *Core) finishProtectionCheck(ctx context.Context, result protectionCheck
 	}
 	check.verified, check.failed = true, false
 	check.revision = c.protectionRevision[result.venue]
+	if !c.state.PositionsReady(result.venue) || c.trailPositionChecks[result.venue] != nil {
+		return
+	}
+	// An observational read can discover a close. Obtain an ordinary baseline
+	// before acting on it, without using warning reads to restore readiness.
+	vs := c.state.Venue(result.venue)
+	for _, order := range vs.Orders {
+		entry := c.riskOwner(order)
+		if order.Working() && entry.RiskEntry != nil && c.riskFilledQty(entry) > 0 &&
+			riskPosition(entry.Side, vs.Positions[entry.Symbol].Qty) <= 0 {
+			c.trailPositionChecks[result.venue] = &trailPositionCheck{}
+			c.startTrailPositionCheck(ctx, result.venue)
+			break
+		}
+	}
 }

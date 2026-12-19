@@ -473,9 +473,6 @@ func (c *Core) Recover(ctx context.Context) error {
 			}
 		}
 		c.state.ReconcileExternalOpenOrders(v, externalOrders)
-		if err := c.confirmFlatRiskEntries(v, ""); err != nil {
-			return err
-		}
 		c.maybeClearFlattenPending(v)
 	}
 	if hs, ok := c.store.(orderHistoryByIDStore); ok {
@@ -558,10 +555,13 @@ func (c *Core) Recover(ctx context.Context) error {
 		}
 		switch h.Phase {
 		case HeldWaiting, HeldArmed, HeldWaitingQuote, HeldPaused:
-			if h.Phase == HeldPaused && !stockRiskStopPausedForPrintGap(o) {
+			if c.isFilledFixedRiskStop(o) {
+				h.Phase, h.PausedReason = HeldPaused, riskCycleUnverified
+			} else if h.Phase == HeldPaused && !stockRiskStopPausedForPrintGap(o) {
 				continue
+			} else {
+				h.Phase, h.PausedReason = HeldPaused, "engine restarted; resume manually"
 			}
-			h.Phase, h.PausedReason = HeldPaused, "engine restarted; resume manually"
 		case HeldActivating:
 			if foundBrokerOrders[id] {
 				h.Phase, h.PausedReason = HeldWorking, ""
@@ -627,6 +627,14 @@ func (c *Core) Recover(ctx context.Context) error {
 					}
 				}
 			}
+		}
+	}
+	for _, v := range c.venues {
+		if c.state.PositionsReady(v) {
+			if err := c.retireFlatRiskProtection(ctx, v, ""); err != nil {
+				return err
+			}
+			c.syncPerpetualProtection(ctx, v)
 		}
 	}
 	c.syncRiskVenue(ctx, "")
@@ -1589,7 +1597,6 @@ func (c *Core) startVenueAction(ctx context.Context, b Broker, venue VenueID, or
 }
 
 func (c *Core) handleFlatten(ctx context.Context, cm Flatten) CmdAck {
-	c.disarmRiskEntries(ctx, cm.Venue, true)
 	b := c.brokers[cm.Venue]
 	if b == nil {
 		return CmdAck{Accepted: false, Reason: "unknown venue"}
@@ -1607,12 +1614,10 @@ func (c *Core) handleFlatten(ctx context.Context, cm Flatten) CmdAck {
 	if c.state.VenueHasReducingCommitments(cm.Venue) {
 		return CmdAck{Accepted: false, Reason: "cancel or resolve working SELL/COVER orders before flattening"}
 	}
-	c.pauseHeldReducingVenue(cm.Venue, "venue flatten requested; resume manually after reconciliation")
 	if err := c.appendAndFold(FlattenPendingChanged{V: cm.Venue, Pending: true, Ts: c.now()}, SrcLocal); err != nil {
 		return CmdAck{Accepted: false, Reason: "event append failed: " + err.Error()}
 	}
-	c.setPositionsReady(cm.Venue, false)
-	c.checkTrailPositions(ctx)
+	c.pauseHeldReducingVenue(cm.Venue, "venue flatten requested; resume manually after reconciliation")
 	go func() {
 		if err := b.Flatten(ctx); err != nil {
 			slog.Warn("exec: flatten failed", "venue", cm.Venue, "err", err)
@@ -1824,6 +1829,11 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 		}
 	case Event: // order-lifecycle or StreamGap — persist + fold + emit
 		before := c.order(e.OrderID())
+		fill, filled := e.(OrderFilled)
+		var beforeQty float64
+		if filled {
+			beforeQty = c.state.VenuePositionShares(fill.F.Venue, fill.F.Symbol)
+		}
 		if _, accepted := e.(OrderAccepted); accepted && before.isPerpetualRiskStop() && before.Perpetual.WholePosition &&
 			(!before.Working() || before.Venue != e.Venue() || before.Held.ChildClientID != before.ID || before.Held.ChildBrokerID != "") {
 			return // The close can reconcile before its acknowledgement reaches the core.
@@ -1863,6 +1873,13 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 				c.releaseHeld(id)
 			}
 		}
+		if filled && c.state.PositionsReady(fill.F.Venue) && !fill.PositionFromSnapshot {
+			afterQty := c.state.VenuePositionShares(fill.F.Venue, fill.F.Symbol)
+			if beforeQty != afterQty && (afterQty == 0 || beforeQty*afterQty < 0) {
+				c.checkFlatRiskProtection(ctx, fill.F.Venue, fill.F.Symbol)
+			}
+			c.handleClosedCycleFill(ctx, fill, before, beforeQty)
+		}
 		c.maybeClearFlattenPending(e.Venue())
 	case BrokerAccount:
 		if b := c.brokers[e.Account.Venue]; b != nil && b.Capabilities().CalculatedDayPnL && e.Account.DayPnLSource == "" {
@@ -1895,8 +1912,8 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 		}
 		c.positionOpens.reconcilePositions(e.V, e.Positions)
 		c.state.ReconcilePositions(e.V, e.Positions)
-		if err := c.confirmFlatRiskEntries(e.V, ""); err != nil {
-			c.syslog("exec.protection", err.Error())
+		if c.state.PositionsReady(e.V) {
+			c.checkFlatRiskProtection(ctx, e.V, "")
 		}
 		seen := make(map[string]bool, len(e.Positions))
 		for _, p := range e.Positions {
@@ -1916,9 +1933,7 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 		}
 		c.state.ReconcilePosition(p)
 		c.protectionRevision[p.Venue]++
-		if err := c.confirmFlatRiskEntries(p.Venue, p.Symbol); err != nil {
-			c.syslog("exec.protection", err.Error())
-		}
+		c.checkFlatRiskProtection(ctx, p.Venue, p.Symbol)
 		c.emitProjectedPosition(p)
 		c.maybeClearFlattenPending(p.Venue)
 	case BrokerPositionEffect:
@@ -1927,6 +1942,7 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 			position := c.state.Venue(e.Venue).Positions[e.Symbol]
 			position.Venue, position.Symbol = e.Venue, e.Symbol
 			c.emitProjectedPosition(position)
+			c.checkFlatRiskProtection(ctx, e.Venue, e.Symbol)
 		}
 	case BrokerExternalOrder:
 		if e.Order.ID == "" {
@@ -1960,6 +1976,7 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 			c.confirmImmediateWorking(ctx, o.ID)
 		}
 		c.setPositionsReady(e.V, true)
+		c.checkFlatRiskProtection(ctx, e.V, "")
 		c.syncRiskVenue(ctx, e.V)
 		c.maybeClearFlattenPending(e.V)
 	case BrokerSnapshot:
@@ -1992,7 +2009,7 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 		}
 		c.state.ReconcileOpenOrders(v, local)
 		c.state.ReconcileExternalOpenOrders(v, external)
-		if check := c.trailPositionChecks[v]; check != nil {
+		if check := c.trailPositionChecks[v]; check != nil && !e.observational {
 			delete(c.trailPositionChecks, v)
 			beforeExposure = nil
 			c.retireReducedOwnership(ctx, check.before)
@@ -2018,9 +2035,7 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 			c.setPositionsReady(v, true)
 			c.syncPerpetualProtection(ctx, v)
 			c.checkPerpetualRiskStops(ctx, "")
-			if err := c.confirmFlatRiskEntries(v, ""); err != nil {
-				c.syslog("exec.protection", err.Error())
-			}
+			c.checkFlatRiskProtection(ctx, v, "")
 			c.syncRiskVenue(ctx, v)
 		}
 		c.maybeClearFlattenPending(v)

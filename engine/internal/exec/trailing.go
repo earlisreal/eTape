@@ -335,6 +335,9 @@ func (c *Core) advanceTrail(ctx context.Context, o Order, p EligiblePrint, delib
 }
 
 func (c *Core) advanceTrailPrice(ctx context.Context, o Order, p EligiblePrint, deliberate bool, confirmation string) {
+	if c.state.Venue(o.Venue).FlattenPending {
+		return
+	}
 	adverse := confirmation != ""
 	t := *o.Held.Trail
 	if o.RiskEntryID != "" && o.Qty <= 0 {
@@ -425,6 +428,9 @@ func (c *Core) advanceTrailPrice(ctx context.Context, o Order, p EligiblePrint, 
 			return
 		}
 		if ok, why := c.checkSellLeaves(OrderRequest{Venue: o.Venue, Symbol: o.Symbol, Side: o.Side}, t.ReservedQty, o.ID); !ok {
+			if why == sellLeavesShortfall && c.state.VenueReducingCommittedShares(o.Venue, o.Symbol, o.Side, o.ID) > 0 {
+				return
+			}
 			c.rejectTrail(ctx, o, why)
 			return
 		}

@@ -70,12 +70,24 @@ func (c *Core) syncPerpetualProtection(ctx context.Context, v VenueID) {
 		}
 	}
 	for _, stop := range vs.Orders {
-		if !stop.isPerpetualRiskStop() || !stop.Working() || stop.Held.ChildClientID != "" {
+		if !stop.isPerpetualRiskStop() || !stop.Working() {
 			continue
 		}
 		p := vs.Positions[stop.Symbol]
 		if !c.ownsPerpetualPosition(stop, p) {
-			_ = c.handleCancel(ctx, CancelOrder{Venue: v, OrderID: stop.ID})
+			switch {
+			case stop.Held.ChildClientID == "":
+				_ = c.handleCancel(ctx, CancelOrder{Venue: v, OrderID: stop.ID})
+			case stop.Perpetual.AccountIdentity == c.perpetualRiskIdentity(v):
+				c.cancelPerpetualRiskEntries(ctx, stop)
+				if !stop.Perpetual.WholePosition {
+					c.requestHeldVenueCancel(ctx, stop, riskCycleClosed)
+				}
+				// BingX whole-position closes reconcile by position and order ID.
+			}
+			continue
+		}
+		if stop.Held.ChildClientID != "" {
 			continue
 		}
 		qty := math.Abs(p.Qty)

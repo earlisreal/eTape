@@ -131,3 +131,12 @@ accounts** so each live account can be acknowledged separately. STOP_LIMIT and
 LIT acknowledgements are independent; account enablement applies across all
 order-entry methods and appears enabled only after ExecStore receives
 authoritative venue status. Paper/sim routes do not require acknowledgement.
+
+## Full position exits
+
+A manual SELL or COVER, a 100% position hotkey or Deck Button, and the Account
+row's **Flatten** all use the same protection cleanup. Partial fills keep
+protection for the remaining owned exposure. Confirmed flatness or reversal
+retires the old Position Cycle's protection and linked opening remainders
+at that symbol's Execution Venue. The chart and Working Orders follow each
+order's terminal update. Pending cancellations remain visible in Account.

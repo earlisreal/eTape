@@ -9,6 +9,7 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Retire protective stops when a Position Cycle closes](2026-12-19-retire-protective-stops-at-flat.md)
 - [Size Immediate Chart Risk Entry from the last eligible trade](2026-12-19-immediate-chart-risk-last-price-sizing.md)
 - [Immediate Chart Risk Entry](2026-12-18-immediate-chart-risk-entry.md)
 - [Refresh Alpaca eligibility in the Top Bar](2026-12-18-alpaca-top-bar-eligibility.md)

@@ -57,6 +57,9 @@ func (c *Core) retireReducedOwnership(ctx context.Context, before map[string]own
 	ids := make([]string, 0, len(exposure))
 	groupSizes := make(map[string]int)
 	for id, after := range exposure {
+		if c.order(id).RiskEntry.CycleClose != nil {
+			continue
+		}
 		ids = append(ids, id)
 		groupSizes[after.group]++
 	}
@@ -103,21 +106,6 @@ func (c *Core) retireReducedOwnership(ctx context.Context, before map[string]own
 			continue
 		}
 		retired[after.group] += reduction
-		if after.position <= 0 && len(c.riskMembers(entry)) > 1 {
-			if !c.beginRiskExit(ctx, c.order(id)) {
-				continue
-			}
-			stop := c.order(risk.StopID)
-			if stop.Working() && stop.Held != nil && stop.Held.ChildClientID == "" {
-				if err := c.appendAndFold(OrderCanceled{V: stop.Venue, OID: stop.ID, Ts: c.now()}, SrcLocal); err != nil {
-					c.syslog("exec.risk", err.Error())
-					continue
-				}
-				c.releaseHeld(stop.ID)
-			}
-			c.syncRiskProtection(ctx, c.order(id), true)
-			continue
-		}
 		c.syncRiskProtection(ctx, c.order(id), false)
 	}
 }

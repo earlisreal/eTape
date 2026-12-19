@@ -180,6 +180,9 @@ func (a *apiClient) account(ctx context.Context) (accountState, error) {
 	if err := a.request(ctx, read, "/openApi/swap/v2/user/positions", nil, true, &state.Positions); err != nil {
 		return state, err
 	}
+	if state.Positions == nil {
+		return state, errors.New("BingX positions unavailable")
+	}
 	orders := list[order]{Key: "orders"}
 	if err := a.request(ctx, read, "/openApi/swap/v2/trade/openOrders", nil, true, &orders); err != nil {
 		return state, err

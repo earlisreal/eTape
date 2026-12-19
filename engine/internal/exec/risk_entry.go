@@ -17,6 +17,7 @@ type LimitCushion struct {
 
 // RiskEntry retains per-entry sizing; adds link to the original protection owner.
 type RiskEntry struct {
+	CycleClose                *riskCycleClose     `json:"cycleClose,omitempty"`
 	Immediate                 *ImmediateRiskEntry `json:"immediate,omitempty"`
 	MarketOnTriggerRTH        bool                `json:"marketOnTriggerRth,omitempty"`
 	EntryStopDistancePct      *float64            `json:"entryStopDistancePct,omitempty"`
@@ -446,7 +447,7 @@ func (c *Core) syncRiskProtection(ctx context.Context, entry Order, reconciling 
 	if c.trailPositionChecks[entry.Venue] != nil {
 		return
 	}
-	if entry.RiskEntry == nil {
+	if entry.RiskEntry == nil || entry.RiskEntry.CycleClose != nil {
 		return
 	}
 	risk := *entry.RiskEntry
@@ -530,6 +531,10 @@ func (c *Core) syncRiskProtection(ctx context.Context, entry Order, reconciling 
 	if qty <= 0 || risk.Failure != "" {
 		return
 	}
+	c.submitRiskLateExit(ctx, entry, stop, qty, reconciling)
+}
+
+func (c *Core) submitRiskLateExit(ctx context.Context, entry, stop Order, qty float64, reconciling bool) {
 	// Late fills get their own durable child; never resize an uncertain/working exit.
 	late := newOrderFromRequest(OrderRequest{Venue: entry.Venue, Symbol: entry.Symbol, Side: stop.Side, Type: TypeStopLimit, TIF: TIFDay, Session: stop.Session,
 		Qty: qty, LimitPrice: stop.LimitPrice, StopPrice: stop.StopPrice, ClientOrderID: c.idgen.Next()}, c.now())
@@ -537,6 +542,10 @@ func (c *Core) syncRiskProtection(ctx context.Context, entry Order, reconciling 
 	late.Held = &HeldOrder{Phase: HeldWaiting, DeadlineMs: stop.Held.DeadlineMs, BookPrice: stop.Held.BookPrice}
 	if stop.Held.Trail != nil {
 		trail := *stop.Held.Trail
+		if entry.RiskEntry.CycleClose != nil {
+			trail.PositionCycle = c.trailPositionCycle(entry.Venue, entry.Symbol)
+			trail.Triggered, trail.Retired = true, false
+		}
 		trail.ReservedQty = qty
 		late.Held.Trail = &trail
 		late.Held.ResolvedQty = qty
@@ -593,7 +602,8 @@ func (c *Core) riskBrokerEvent(ctx context.Context, id string) {
 	if entry.RiskEntry == nil {
 		return
 	}
-	if o.RiskEntryID != "" && (o.Status == StatusRejected || o.Status == StatusCanceled && !entry.RiskEntry.ProtectionCanceled || o.Held != nil && o.Held.Phase == HeldUnknown || o.Action != nil && (o.Action.Phase == ActionUnknown || o.Action.Phase == ActionFailed)) {
+	cycleCancel := entry.RiskEntry.CycleClose != nil && o.Held != nil && o.Held.CancelRequested
+	if o.RiskEntryID != "" && !cycleCancel && (o.Status == StatusRejected || o.Status == StatusCanceled && !entry.RiskEntry.ProtectionCanceled || o.Held != nil && o.Held.Phase == HeldUnknown || o.Action != nil && (o.Action.Phase == ActionUnknown || o.Action.Phase == ActionFailed)) {
 		c.failRisk(ctx, entry, "protection interrupted; verify "+o.ID)
 	}
 	c.syncRiskProtection(ctx, c.order(entry.ID), false)
