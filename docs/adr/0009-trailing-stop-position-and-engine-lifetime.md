@@ -14,6 +14,7 @@ cancellation of submitted LIMIT children, but restart must still reconcile
 unconfirmed broker outcomes because a crash cannot guarantee cancellation.
 
 Trailing-preset intent and its initial fixed fallback share that run-bound
-lifetime; ordinary Fixed-mode Chart Risk Entry keeps its existing lifecycle.
+lifetime. Ordinary Fixed-mode Chart Risk Entry retires at confirmed closure
+and stays paused for review when the original Position Cycle is unverified.
 
 See the [approved specification](../../.scratch/engine-trailing-stops/spec.md).

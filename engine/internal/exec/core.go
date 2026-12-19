@@ -144,34 +144,35 @@ type Core struct {
 	state *State
 	marks markState
 
-	trades              *RoundTripAggregator
-	positionOpens       *RoundTripAggregator
-	cycles              *cycleProjection
-	closed              *closedOrders
-	heldDemand          HeldDemandController
-	printHealthy        bool
-	lastPrintGapMs      int64
-	lastPrintSeq        map[string]int64
-	lastPrintDay        map[string]int64
-	lastEligible        map[string]EligiblePrint
-	perpetualBooks      map[string]TrailBook
-	perpetualQuoteWait  map[string]bool
-	protectionPrices    map[string]*protectionPrice
-	protectionPending   map[string]pendingProtection
-	protectionBooks     map[string]bool
-	trailBooks          map[string]TrailBook
-	trailCycles         map[trailCycleKey]trailCycle
-	trailCandles        map[string]TrailCandle
-	trailBookGeneration uint64
-	heldLiveIdentity    map[VenueID]string
-	heldLiveAck         map[VenueID]string
-	heldLiveLITAck      map[VenueID]string
-	shutdownHeld        HeldShutdownSummary
-	positionExecIDs     map[string]bool
-	protectionChecks    map[VenueID]*protectionCheck
-	protectionRevision  map[VenueID]uint64
-	trailPositionChecks map[VenueID]*trailPositionCheck
-	recoveredWholeRisk  map[string]bool
+	trades               *RoundTripAggregator
+	positionOpens        *RoundTripAggregator
+	cycles               *cycleProjection
+	closed               *closedOrders
+	heldDemand           HeldDemandController
+	printHealthy         bool
+	lastPrintGapMs       int64
+	lastPrintSeq         map[string]int64
+	lastPrintDay         map[string]int64
+	lastEligible         map[string]EligiblePrint
+	perpetualBooks       map[string]TrailBook
+	perpetualQuoteWait   map[string]bool
+	protectionPrices     map[string]*protectionPrice
+	protectionPending    map[string]pendingProtection
+	protectionBooks      map[string]bool
+	trailBooks           map[string]TrailBook
+	trailCycles          map[trailCycleKey]trailCycle
+	trailCandles         map[string]TrailCandle
+	trailBookGeneration  uint64
+	heldLiveIdentity     map[VenueID]string
+	heldLiveAck          map[VenueID]string
+	heldLiveLITAck       map[VenueID]string
+	shutdownHeld         HeldShutdownSummary
+	positionExecIDs      map[string]bool
+	protectionChecks     map[VenueID]*protectionCheck
+	pendingRiskLateExits map[string]riskLateExit
+	protectionRevision   map[VenueID]uint64
+	trailPositionChecks  map[VenueID]*trailPositionCheck
+	recoveredWholeRisk   map[string]bool
 }
 
 // CoreConfig configures NewCore.
@@ -1618,20 +1619,10 @@ func (c *Core) handleFlatten(ctx context.Context, cm Flatten) CmdAck {
 		return CmdAck{Accepted: false, Reason: "event append failed: " + err.Error()}
 	}
 	c.pauseHeldReducingVenue(cm.Venue, "venue flatten requested; resume manually after reconciliation")
+	vs.flattenInFlight = true
 	go func() {
-		if err := b.Flatten(ctx); err != nil {
-			slog.Warn("exec: flatten failed", "venue", cm.Venue, "err", err)
-		}
-		reconcileCtx, cancel := context.WithTimeout(ctx, c.recoverSnapshotTimeout)
-		defer cancel()
-		account, positions, orders, err := b.Snapshot(reconcileCtx)
-		if err != nil {
-			slog.Warn("exec: flatten reconciliation failed", "venue", cm.Venue, "err", err)
-			return
-		}
-		account.Venue = cm.Venue
 		select {
-		case c.bevents <- BrokerSnapshot{V: cm.Venue, Account: account, Positions: positions, Orders: orders}:
+		case c.bevents <- flattenOutcome{venue: cm.Venue, err: b.Flatten(ctx)}:
 		case <-ctx.Done():
 		}
 	}()
@@ -1721,6 +1712,18 @@ func (c *Core) emitStatus() {
 }
 
 func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
+	switch result := be.(type) {
+	case flattenOutcome:
+		c.state.Venue(result.venue).flattenInFlight = false
+		if result.err != nil {
+			slog.Warn("exec: flatten failed", "venue", result.venue, "err", result.err)
+		}
+		c.readFlattenSnapshot(ctx, result.venue, errors.Is(result.err, ErrFlattenRejected), 1)
+		return
+	case flattenReconcileResult:
+		c.finishFlattenSnapshot(ctx, result)
+		return
+	}
 	if observed, ok := be.(PerpetualObservation); ok {
 		err := c.foldPerpetualObservation(observed)
 		if err == nil {
@@ -1766,6 +1769,9 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 			c.riskBrokerEvent(ctx, e.OID)
 		case BrokerActionOutcome:
 			c.riskBrokerEvent(ctx, e.OID)
+		}
+		if snapshot, ok := be.(BrokerSnapshot); !ok || !snapshot.observational {
+			c.checkPendingRiskLateExits(ctx)
 		}
 		c.refreshProtectionWarnings(ctx)
 	}()
@@ -1833,6 +1839,14 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 		var beforeQty float64
 		if filled {
 			beforeQty = c.state.VenuePositionShares(fill.F.Venue, fill.F.Symbol)
+			if before.RiskEntryID != "" && c.isRetiredRiskOrder(before) {
+				// The closing position update may already include this exit.
+				fill.PositionFromSnapshot = true
+				e = fill
+				if fill.CumQty > before.ExecutedQty {
+					delete(c.pendingRiskLateExits, before.RiskEntryID)
+				}
+			}
 		}
 		if _, accepted := e.(OrderAccepted); accepted && before.isPerpetualRiskStop() && before.Perpetual.WholePosition &&
 			(!before.Working() || before.Venue != e.Venue() || before.Held.ChildClientID != before.ID || before.Held.ChildBrokerID != "") {
@@ -2064,7 +2078,11 @@ func (c *Core) setPositionsReady(v VenueID, ready bool) {
 }
 
 func (c *Core) maybeClearFlattenPending(v VenueID) {
-	if !c.state.Venue(v).FlattenPending || !c.state.FlattenReconciled(v) {
+	vs := c.state.Venue(v)
+	if !vs.FlattenPending || vs.flattenInFlight || !vs.PositionsReady {
+		return
+	}
+	if !c.state.FlattenReconciled(v) && (!vs.flattenAllowResidual || c.state.VenueHasReducingCommitments(v)) {
 		return
 	}
 	if err := c.appendAndFold(FlattenPendingChanged{V: v, Pending: false, Ts: c.now()}, SrcReconcile); err != nil {

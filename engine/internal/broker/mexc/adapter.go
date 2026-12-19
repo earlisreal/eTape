@@ -211,7 +211,7 @@ func (a *liveAPI) Snapshot(ctx context.Context) (exec.AccountSnapshot, []exec.Po
 			continue
 		}
 		qty, valid := quantity(p.Volume)
-		if !valid || qty != 0 && (p.Side != longPosition && p.Side != shortPosition || seen[p.Symbol]) {
+		if !valid || qty != 0 && (!validExchangeID(p.ID) || p.Side != longPosition && p.Side != shortPosition || seen[p.Symbol]) {
 			return account, nil, nil, errors.New("invalid or duplicate MEXC one-way position")
 		}
 		if qty == 0 {

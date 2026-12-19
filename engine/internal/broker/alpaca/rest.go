@@ -767,9 +767,39 @@ func (rc *restClient) flatten(ctx context.Context) error {
 		return fmt.Errorf("alpaca: read flatten response: %w", err)
 	}
 	if resp.StatusCode >= 400 {
-		return apiError(resp.StatusCode, body)
+		err := apiError(resp.StatusCode, body)
+		if definitiveFlattenRejection(resp.StatusCode) {
+			return fmt.Errorf("%w: %w", exec.ErrFlattenRejected, err)
+		}
+		return err
 	}
-	return checkBatchItems(body)
+	err = checkBatchItems(body)
+	if err != nil && knownFlattenBatch(body) {
+		return fmt.Errorf("%w: %w", exec.ErrFlattenRejected, err)
+	}
+	return err
+}
+
+func definitiveFlattenRejection(status int) bool {
+	switch status {
+	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound, http.StatusUnprocessableEntity:
+		return true
+	default:
+		return false
+	}
+}
+
+func knownFlattenBatch(body []byte) bool {
+	var items []alpacaBatchItem
+	if json.Unmarshal(body, &items) != nil || len(items) == 0 {
+		return false
+	}
+	for _, item := range items {
+		if item.Status == nil || (*item.Status < 200 || *item.Status >= 300) && !definitiveFlattenRejection(*item.Status) {
+			return false
+		}
+	}
+	return true
 }
 
 // alpacaAccount is GET /v2/account's response shape. Every numeric field

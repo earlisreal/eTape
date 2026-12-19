@@ -45,8 +45,7 @@ func (c *Core) checkAbsoluteTrailAttribution(ctx context.Context, event BrokerEv
 	for _, o := range c.state.Venue(venue).Orders {
 		qty, present := positions[o.Symbol]
 		side := c.riskOwner(o).Side
-		if !present || riskPosition(side, c.state.VenuePositionShares(venue, o.Symbol)) <= 0 ||
-			riskPosition(side, qty-c.state.VenuePositionShares(venue, o.Symbol)) >= 0 ||
+		if !present || riskPosition(side, qty) <= 0 || riskPosition(side, qty-c.state.VenuePositionShares(venue, o.Symbol)) >= 0 ||
 			o.RiskEntryID == "" || !o.Working() || o.Held == nil || o.Held.ChildClientID == "" {
 			continue
 		}
@@ -71,7 +70,8 @@ func (c *Core) checkAbsoluteTrailAttribution(ctx context.Context, event BrokerEv
 
 func (c *Core) trailAttributionReason(venue VenueID, reason string) {
 	for _, o := range c.state.Venue(venue).Orders {
-		if o.RiskEntryID == "" || o.Held == nil || !o.Working() || o.Held.Trail != nil && o.Held.Trail.Retired {
+		if o.RiskEntryID == "" || o.Held == nil || !o.Working() || o.Held.PausedReason == riskCycleUnverified ||
+			o.Held.Trail != nil && o.Held.Trail.Retired {
 			continue
 		}
 		if reason == "" && o.Held.PausedReason != trailAttributionPending {

@@ -1,8 +1,11 @@
 package exec
 
 import (
+	"context"
 	"testing"
 	"time"
+
+	"github.com/earlisreal/eTape/engine/internal/clock"
 )
 
 func TestFixedRiskStopRetiresAfterManualFullClose(t *testing.T) {
@@ -60,6 +63,7 @@ func TestStockRiskFlatCancelsPartialEntryAndClosesProvenLateFill(t *testing.T) {
 	fill.PositionExecID = "late-fill"
 	b.ev <- fill
 	b.ev <- fill
+	waitOrder(t, c, entry.ID, func(o Order) bool { return o.Status == StatusCanceled && o.ExecutedQty == 45 })
 	select {
 	case exit := <-b.submits:
 		if exit.Side != SideSell || exit.Qty != 5 || exit.ClientOrderID == stop.ID {
@@ -73,6 +77,27 @@ func TestStockRiskFlatCancelsPartialEntryAndClosesProvenLateFill(t *testing.T) {
 	if b.cancelCount() != 1 || len(b.submits) != 0 {
 		t.Fatal("cleanup repeated a broker action")
 	}
+}
+
+func TestRecoveryFinishesRetirementAfterSameSideReentry(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 10, 6, 14, 0, 0, 0, time.UTC))
+	store := &heldTestStore{}
+	broker := newHeldTestBroker()
+	broker.setPositions([]Position{{Venue: "v", Symbol: "AAPL", Qty: 20, AvgPrice: 11}})
+	entry := Order{ID: "old-entry", Venue: "v", Symbol: "AAPL", Side: SideBuy, Status: StatusFilled, ExecutedQty: 100,
+		UpdatedMs: clk.Now().UnixMilli(), RiskEntry: &RiskEntry{StopID: "old-stop", Closing: true, FlatConfirmedQty: 100,
+			CycleClose: &riskCycleClose{Fills: map[string]float64{"old-entry": 100}, CancelIDs: []string{"old-stop"}}}}
+	stop := Order{ID: "old-stop", Venue: "v", Symbol: "AAPL", Side: SideSell, Status: StatusSubmitted,
+		Qty: 100, LeavesQty: 100, RiskEntryID: entry.ID,
+		Held: &HeldOrder{Phase: HeldWaiting, DeadlineMs: clk.Now().Add(time.Hour).UnixMilli()}}
+	if _, err := store.AppendExecEvent(EnvelopeOf(RiskEntryChanged{Entry: entry, Stop: stop}, SrcLocal, 0), nil); err != nil {
+		t.Fatal(err)
+	}
+	c := NewCore(CoreConfig{Venues: []VenueID{"v"}, Brokers: map[VenueID]Broker{"v": broker}, Store: store, Clock: clk})
+	if err := c.Recover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	waitOrder(t, c, stop.ID, func(o Order) bool { return o.Status == StatusCanceled })
 }
 
 func TestFixedProtectionWaitsForReconciliationAfterBrokerDisconnect(t *testing.T) {
@@ -100,4 +125,28 @@ func TestRejectedVenueFlattenKeepsFixedProtection(t *testing.T) {
 	b.ev <- OrderFilled{F: Fill{Venue: "v", OrderID: close.OrderID, Symbol: "AAPL", Side: SideSell, Qty: 40, Price: 10},
 		CumQty: 40, AvgPrice: 10}
 	waitOrder(t, c, stop.ID, func(o Order) bool { return o.Working() && o.LeavesQty == 60 })
+}
+
+func TestDefinitivelyFailedVenueFlattenReleasesResidualProtection(t *testing.T) {
+	c, clk, b, ctx, entry, stop := filledRiskPosition(t, nil)
+	b.setPositions([]Position{{Venue: "v", Symbol: "AAPL", Qty: 100, AvgPrice: 10}})
+	b.mu.Lock()
+	delete(b.orders, entry.ID)
+	b.flattenErr = ErrFlattenRejected
+	b.mu.Unlock()
+	if ack := c.Do(Flatten{Venue: "v"}); !ack.Accepted {
+		t.Fatal(ack)
+	}
+	waitFlattenPending(t, c, "v", true)
+	waitFlattenPending(t, c, "v", false)
+	clk.Advance(time.Millisecond)
+	feedCorroboratedPrint(t, c, ctx, eligible(3, clk.Now(), 9.5))
+	select {
+	case exit := <-b.submits:
+		if exit.ClientOrderID != stop.ID || exit.Qty != 100 {
+			t.Fatalf("wrong protective exit: %+v", exit)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("residual position lost its stop after rejected flatten")
+	}
 }

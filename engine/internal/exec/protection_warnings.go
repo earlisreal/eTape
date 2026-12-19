@@ -12,12 +12,13 @@ import (
 const protectionCheckInterval = 15 * time.Second
 
 type protectionCheck struct {
-	inFlight bool
-	verified bool
-	failed   bool
-	revision uint64
-	nextMs   int64
-	warnings []ProtectionWarning
+	inFlight      bool
+	verified      bool
+	failed        bool
+	revision      uint64
+	nextMs        int64
+	reconcileFlat bool
+	warnings      []ProtectionWarning
 }
 
 type protectionCheckResult struct {
@@ -49,13 +50,22 @@ func (c *Core) confirmFlatRiskEntries(v VenueID, symbol string) error {
 func (c *Core) protectionProblems(v VenueID) map[string]string {
 	vs := c.state.Venue(v)
 	exited := make(map[string]float64)
+	lateExited := make(map[string]float64)
 	working := make(map[string]float64)
+	lateWorking := make(map[string]float64)
 	paused := make(map[string]bool)
 	for _, order := range vs.Orders {
 		if order.RiskEntryID != "" {
 			exited[order.RiskEntryID] += order.ExecutedQty
+			retired := c.isRetiredRiskOrder(order)
+			if !retired {
+				lateExited[order.RiskEntryID] += order.ExecutedQty
+			}
 			if order.Working() {
 				working[order.RiskEntryID] += order.LeavesQty
+				if !retired && order.Held != nil && !order.Held.CancelRequested {
+					lateWorking[order.RiskEntryID] += order.LeavesQty
+				}
 			}
 			if order.Working() && order.Held != nil && (order.Held.Phase == HeldPaused || order.Held.Phase == HeldUnknown) {
 				paused[order.RiskEntryID] = true
@@ -66,14 +76,14 @@ func (c *Core) protectionProblems(v VenueID) map[string]string {
 	latest := make(map[string]Order)
 	for _, entry := range vs.Orders {
 		risk := entry.RiskEntry
-		if risk == nil || risk.SharedEntryID != "" || c.riskFilledQty(entry) <= risk.FlatConfirmedQty || normalizedStockQuantity(entry.Symbol, c.riskFilledQty(entry)-exited[entry.ID]) <= 0 {
+		if risk == nil || risk.SharedEntryID != "" || c.riskFilledQty(entry) <= risk.FlatConfirmedQty ||
+			risk.CycleClose == nil && normalizedStockQuantity(entry.Symbol, c.riskFilledQty(entry)-exited[entry.ID]) <= 0 {
 			continue
 		}
 		stop := vs.Orders[risk.StopID]
 		reason := risk.Failure
 		if risk.CycleClose != nil && reason == "" {
-			exitedAfterClose := max(0, exited[entry.ID]-risk.CycleClose.ExitedQty)
-			uncovered := normalizedStockQuantity(entry.Symbol, c.riskFilledQty(entry)-risk.FlatConfirmedQty-exitedAfterClose-working[entry.ID])
+			uncovered := normalizedStockQuantity(entry.Symbol, c.riskFilledQty(entry)-risk.FlatConfirmedQty-lateExited[entry.ID]-lateWorking[entry.ID])
 			if uncovered <= 0 && !paused[entry.ID] {
 				continue
 			}
@@ -119,7 +129,7 @@ func (c *Core) refreshProtectionWarnings(ctx context.Context) {
 			warnings = c.perpetualProtectionWarnings(v, b)
 		} else {
 			problems := c.protectionProblems(v)
-			if len(problems) > 0 && !check.inFlight && c.now() >= check.nextMs {
+			if (len(problems) > 0 || check.reconcileFlat) && !check.inFlight && c.now() >= check.nextMs {
 				c.startProtectionCheck(ctx, v, check)
 			}
 			for symbol, reason := range problems {
@@ -154,7 +164,15 @@ func (c *Core) perpetualProtectionWarnings(v VenueID, b PerpetualBroker) []Prote
 			continue
 		}
 		p := vs.Positions[entry.Symbol]
-		if id := entry.perpetualPositionID(); p.Qty == 0 || id != "" && p.BrokerPositionID != id {
+		if p.Qty == 0 {
+			continue
+		}
+		if id := entry.perpetualPositionID(); id != "" && p.BrokerPositionID != id {
+			if entry.Working() && entry.Held != nil && entry.Held.CancelRequested &&
+				o.AccountIdentity == c.perpetualRiskIdentity(v) {
+				bySymbol[entry.Symbol] = ProtectionWarning{Symbol: entry.Symbol, Qty: math.Abs(p.Qty), State: "unverified",
+					Reason: "Position changed while an entry cancellation was pending. Review Orders and Positions"}
+			}
 			continue
 		}
 		w := ProtectionWarning{Symbol: entry.Symbol, Qty: math.Abs(p.Qty), State: "open"}
@@ -203,12 +221,13 @@ func (c *Core) startProtectionCheck(ctx context.Context, v VenueID, check *prote
 	}
 	check.inFlight = true
 	revision := c.protectionRevision[v]
+	observational := !check.reconcileFlat || !c.state.PositionsReady(v)
 	go func() {
 		queryCtx, cancel := context.WithTimeout(ctx, defaultRecoverSnapshotTimeout)
 		defer cancel()
 		account, positions, orders, err := broker.Snapshot(queryCtx)
 		result := protectionCheckResult{venue: v, revision: revision, err: err,
-			snapshot: BrokerSnapshot{V: v, Account: account, Positions: positions, Orders: orders, observational: true}}
+			snapshot: BrokerSnapshot{V: v, Account: account, Positions: positions, Orders: orders, observational: observational}}
 		select {
 		case c.bevents <- result:
 		case <-ctx.Done():
@@ -224,6 +243,15 @@ func (c *Core) finishProtectionCheck(ctx context.Context, result protectionCheck
 		check.verified, check.failed = false, result.err != nil
 		return
 	}
+	if result.snapshot.observational && c.state.PositionsReady(result.venue) && c.observedProtectedCycleClosed(result.snapshot) {
+		// Keep an observational read from retiring orders or trailing state.
+		check.verified, check.reconcileFlat = false, true
+		c.startProtectionCheck(ctx, result.venue, check)
+		return
+	}
+	if !result.snapshot.observational {
+		check.reconcileFlat = false
+	}
 	// Reuse snapshot projection without the risk synchronization/activation path.
 	c.handleBrokerEvent(ctx, result.snapshot)
 	if err := c.confirmFlatRiskEntries(result.venue, ""); err != nil {
@@ -233,19 +261,27 @@ func (c *Core) finishProtectionCheck(ctx context.Context, result protectionCheck
 	}
 	check.verified, check.failed = true, false
 	check.revision = c.protectionRevision[result.venue]
-	if !c.state.PositionsReady(result.venue) || c.trailPositionChecks[result.venue] != nil {
-		return
+}
+
+func (c *Core) observedProtectedCycleClosed(snapshot BrokerSnapshot) bool {
+	positions := make(map[string]float64, len(snapshot.Positions))
+	for _, p := range snapshot.Positions {
+		positions[p.Symbol] = p.Qty
 	}
-	// An observational read can discover a close. Obtain an ordinary baseline
-	// before acting on it, without using warning reads to restore readiness.
-	vs := c.state.Venue(result.venue)
+	vs := c.state.Venue(snapshot.V)
 	for _, order := range vs.Orders {
+		if !order.Working() {
+			continue
+		}
 		entry := c.riskOwner(order)
-		if order.Working() && entry.RiskEntry != nil && c.riskFilledQty(entry) > 0 &&
-			riskPosition(entry.Side, vs.Positions[entry.Symbol].Qty) <= 0 {
-			c.trailPositionChecks[result.venue] = &trailPositionCheck{}
-			c.startTrailPositionCheck(ctx, result.venue)
-			break
+		if entry.RiskEntry != nil && c.riskFilledQty(entry) > 0 &&
+			riskPosition(entry.Side, positions[entry.Symbol]) <= 0 {
+			return true
+		}
+		if order.Held != nil && order.Held.Trail != nil && order.RiskEntryID == "" &&
+			(!longward(order.Side) && positions[order.Symbol] <= 0 || longward(order.Side) && positions[order.Symbol] >= 0) {
+			return true
 		}
 	}
+	return false
 }

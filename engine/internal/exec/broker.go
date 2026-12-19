@@ -2,9 +2,14 @@ package exec
 
 import (
 	"context"
+	"errors"
 
 	"github.com/earlisreal/eTape/engine/internal/instrument"
 )
+
+// ErrFlattenRejected marks a definitive rejected close or batch with
+// known per-position replies. A partial result can leave reducing orders.
+var ErrFlattenRejected = errors.New("venue rejected all or part of flatten")
 
 // Capabilities advertises what a venue's adapter supports natively so the Core
 // and gate can adapt (e.g. TZ emulates replace; only Alpaca flattens).

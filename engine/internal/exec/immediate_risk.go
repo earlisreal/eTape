@@ -278,6 +278,7 @@ func (c *Core) confirmImmediateWorking(ctx context.Context, id string) {
 
 func (c *Core) watchesImmediateStop(o Order) bool {
 	return o.RiskEntry != nil && o.RiskEntry.Immediate != nil && !o.RiskEntry.Immediate.Breached &&
+		!c.isRetiredRiskOrder(o) &&
 		o.Held != nil && o.Held.ChildClientID != "" && !o.RiskEntry.StopApplied &&
 		(o.Working() && o.ExecutedQty == 0 || c.protectionPending[o.ID].print.Seq != 0)
 }

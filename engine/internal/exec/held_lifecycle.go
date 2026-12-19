@@ -634,7 +634,7 @@ func (c *Core) releaseHeld(orderID string) {
 
 func (c *Core) requestHeldVenueCancel(ctx context.Context, o Order, reason string) {
 	if o.Held == nil || o.Action != nil && o.Action.Kind == ActionCancel &&
-		(o.Action.Phase == ActionRequested || o.Action.Phase == ActionUnknown) {
+		(o.Action.Phase == ActionRequested || o.Action.Phase == ActionUnknown) && o.Held.CancelRequested {
 		return
 	}
 	action := OrderAction{Kind: ActionCancel, Phase: ActionRequested, PreviousLimitPrice: o.LimitPrice, PreviousStopPrice: o.StopPrice}
@@ -650,14 +650,9 @@ func (c *Core) requestHeldVenueCancel(ctx context.Context, o Order, reason strin
 			c.syslog("exec.held", "persist immediate cancellation "+o.ID+": "+err.Error())
 			return
 		}
-	} else {
-		if err := c.appendAndFold(OrderActionChanged{V: o.Venue, OID: o.ID, Action: action, Ts: c.now()}, SrcLocal); err != nil {
-			c.syslog("exec.held", "persist cancel request "+o.ID+": "+err.Error())
-			return
-		}
-		if err := c.appendAndFold(HeldOrderChanged{V: o.Venue, OID: o.ID, Held: h, Ts: c.now()}, SrcLocal); err != nil {
-			c.syslog("exec.held", "persist cancel intent "+o.ID+": "+err.Error())
-		}
+	} else if err := c.appendAndFold(HeldOrderChanged{V: o.Venue, OID: o.ID, Held: h, Ts: c.now(), Action: &action}, SrcLocal); err != nil {
+		c.syslog("exec.held", "persist cancel intent "+o.ID+": "+err.Error())
+		return
 	}
 	if o.Held.Phase == HeldActivating {
 		return // the accepted-child event dispatches the cancel after the submit race settles.

@@ -1,6 +1,7 @@
 # Retire protective stops when a Position Cycle closes
 
-Approved for implementation.
+Implemented. See the [execution guide](../../engine/internal/exec/README.md)
+and [order workflow guide](../../ui/src/chrome/exec/README.md).
 
 ## Trading workflow
 

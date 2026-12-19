@@ -4,13 +4,15 @@ package exec
 // (this file); Positions + Account are broker-reconciled (reconcile.go). Arming
 // is master-only now (State.MasterArmed) — no per-venue arm switch.
 type VenueState struct {
-	Orders         map[string]Order
-	ExternalOrders map[string]Order
-	Fills          []Fill
-	Positions      map[string]Position
-	PositionsReady bool
-	FlattenPending bool
-	Account        AccountSnapshot
+	Orders               map[string]Order
+	ExternalOrders       map[string]Order
+	Fills                []Fill
+	Positions            map[string]Position
+	PositionsReady       bool
+	FlattenPending       bool
+	flattenInFlight      bool
+	flattenAllowResidual bool
+	Account              AccountSnapshot
 }
 
 func newVenueState() *VenueState {
@@ -163,6 +165,9 @@ func (s *State) Apply(ev Event) {
 		})
 	case HeldOrderChanged:
 		s.mutate(e.V, e.OID, e.Ts, func(o *Order) {
+			if e.Action != nil {
+				o.Action = e.Action
+			}
 			held := e.Held
 			newBookChild := held.BookLimitPrice > 0 && (o.Held == nil || o.Held.ChildClientID != held.ChildClientID)
 			if held.Trail != nil && held.Trail.ReservedQty > 0 {
@@ -192,6 +197,7 @@ func (s *State) Apply(ev Event) {
 		// The fold records nothing here; the marker exists for audit + replay.
 	case FlattenPendingChanged:
 		s.SetFlattenPending(e.V, e.Pending)
+		s.Venue(e.V).flattenAllowResidual = e.AllowResidual
 	}
 }
 
@@ -220,7 +226,8 @@ func (s *State) applyFill(e OrderFilled) {
 	o.LeavesQty = e.LeavesQty
 	o.AvgFillPrice = e.AvgPrice
 	confirmSubmitAction(&o)
-	if o.RiskEntry != nil && o.RiskEntry.Immediate != nil && o.Status == StatusCanceled && e.CumQty < o.Qty {
+	if o.Status == StatusCanceled && e.CumQty < o.Qty &&
+		(o.RiskEntry != nil && o.RiskEntry.Immediate != nil || o.Held != nil && o.Held.CancelRequested) {
 		// A fill report can carry the remaining quantity from before an
 		// authoritative cancellation. The fill updates exposure only.
 		o.LeavesQty = 0

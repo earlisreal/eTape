@@ -89,10 +89,11 @@ type OrderReplaced struct {
 	Ts       int64
 }
 type HeldOrderChanged struct {
-	V    VenueID
-	OID  string
-	Held HeldOrder
-	Ts   int64
+	V      VenueID
+	OID    string
+	Held   HeldOrder
+	Ts     int64
+	Action *OrderAction `json:",omitempty"`
 }
 type OrderActionChanged struct {
 	V      VenueID
@@ -105,9 +106,10 @@ type StreamGap struct {
 	Ts int64
 }
 type FlattenPendingChanged struct {
-	V       VenueID
-	Pending bool
-	Ts      int64
+	V             VenueID
+	Pending       bool
+	Ts            int64
+	AllowResidual bool `json:",omitempty"`
 }
 
 func (OrderSubmitted) isExecEvent()        {}
