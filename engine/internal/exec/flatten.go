@@ -48,7 +48,11 @@ func (c *Core) handleFlattenOutcome(ctx context.Context, result flattenOutcome) 
 			check.nextMs = c.now() + protectionCheckInterval.Milliseconds()
 		}
 	}
-	c.readFlattenSnapshot(ctx, result.venue, result.attemptID, 1)
+	// A position update can confirm flat while the close request is in flight.
+	c.maybeClearFlattenPending(result.venue)
+	if vs.FlattenPending {
+		c.readFlattenSnapshot(ctx, result.venue, result.attemptID, 1)
+	}
 }
 
 func (c *Core) readFlattenSnapshot(ctx context.Context, venue VenueID, attemptID string, attempt int) {

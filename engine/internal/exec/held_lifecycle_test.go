@@ -62,6 +62,7 @@ type heldTestBroker struct {
 	orders          map[string]Order
 	positions       []Position
 	flattenErr      error
+	flattenRelease  <-chan struct{}
 	submitErr       error
 	submitBlockID   string
 	submitRelease   <-chan struct{}
@@ -130,10 +131,18 @@ func (b *heldTestBroker) CancelOrder(_ context.Context, id string) error {
 	return nil
 }
 func (*heldTestBroker) CancelAll(context.Context, string) error { return nil }
-func (b *heldTestBroker) Flatten(context.Context) error {
+func (b *heldTestBroker) Flatten(ctx context.Context) error {
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.flattenErr
+	release, err := b.flattenRelease, b.flattenErr
+	b.mu.Unlock()
+	if release != nil {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return err
 }
 func (*heldTestBroker) ResetBalance(context.Context, float64) error { return nil }
 func (b *heldTestBroker) Snapshot(ctx context.Context) (AccountSnapshot, []Position, []Order, error) {
@@ -1018,6 +1027,10 @@ func TestDeferredPositionStopPausesUntilReconcileAndManualResume(t *testing.T) {
 func TestFlattenStaysPendingUntilSnapshotCoversLongShares(t *testing.T) {
 	now := time.Date(2026, 9, 30, 10, 0, 0, 0, session.Loc())
 	c, _, broker, _ := newHeldCore(t, now)
+	release := make(chan struct{})
+	broker.mu.Lock()
+	broker.flattenRelease = release
+	broker.mu.Unlock()
 	broker.setPositions([]Position{{Venue: "v", Symbol: "AAPL", Qty: 40, AvgPrice: 100}})
 	broker.ev <- BrokerPositions{V: "v", Positions: []Position{{Venue: "v", Symbol: "AAPL", Qty: 40, AvgPrice: 100}}}
 	waitPosition(t, c, "AAPL", 40)
@@ -1034,6 +1047,7 @@ func TestFlattenStaysPendingUntilSnapshotCoversLongShares(t *testing.T) {
 	broker.ev <- BrokerPositions{V: "v"}
 	broker.ev <- BrokerOpenOrders{V: "v"}
 	waitPosition(t, c, "AAPL", 0)
+	close(release)
 	waitFlattenPending(t, c, "v", false)
 }
 
