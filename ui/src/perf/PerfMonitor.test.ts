@@ -29,13 +29,30 @@ describe("PerfMonitor — disabled (default) behavior", () => {
     expect(snap.enabled).toBe(false);
     expect(snap.paint).toEqual({});
     expect(snap.scan).toEqual({});
-    expect(snap.frame).toEqual({ intervalMs: null, droppedFrames: 0 });
+    expect(snap.frame).toMatchObject({ intervalMs: null, droppedFrames: 0 });
     expect(snap.wsMsgsPerSec).toBe(0);
     expect(snap.ticksPerSec).toBe(0);
   });
 });
 
 describe("PerfMonitor — enabled behavior", () => {
+  it.each([5, 1000 / 144, 1000 / 60])("detects a missed refresh at a %f ms cadence and clears on disable", (interval) => {
+    const clock = fakeClock();
+    const p = new PerfMonitor(clock.now);
+    p.enable();
+    p.frameTick();
+    for (let i = 0; i < 40; i++) {
+      clock.advance(interval);
+      p.frameTick();
+    }
+    clock.advance(interval * 2);
+    p.frameTick();
+    expect(p.snapshot().frame).toMatchObject({ droppedFrames: 1 });
+    expect(p.snapshot().frame.cadenceMs).toBeCloseTo(interval);
+    p.disable();
+    p.enable();
+    expect(p.snapshot().frame.cadenceMs).toBeNull();
+  });
   it("enable()/disable() toggle the enabled flag", () => {
     const p = new PerfMonitor();
     expect(p.enabled).toBe(false);
@@ -86,8 +103,10 @@ describe("PerfMonitor — enabled behavior", () => {
     const p = new PerfMonitor(clock.now);
     p.enable();
     p.frameTick();
-    clock.advance(16); // well under threshold
-    p.frameTick();
+    for (let i = 0; i < 25; i++) {
+      clock.advance(16);
+      p.frameTick();
+    }
     expect(p.snapshot().frame.droppedFrames).toBe(0);
     clock.advance(40); // > 1.5 * 16.7 (~25.05ms)
     p.frameTick();

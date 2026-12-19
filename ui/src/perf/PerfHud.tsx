@@ -1,9 +1,4 @@
-// Diagnostic overlay for Task 0 of the UI perf plan. Only ever mounted by
-// App.tsx when perf.enabled — polls perf.snapshot() on a fixed ~250ms
-// interval (well below rAF rate) rather than every frame, so the HUD itself
-// never becomes part of the hot path it's measuring. No persistence, no
-// export, no charting — just a text readout for a manual before/after
-// comparison against Tasks 1-4's per-symbol scoping fix.
+// Sample the local measurements at a lower rate than the window renders.
 import { useEffect, useState } from "react";
 import { perf, type PerfSnapshot } from "./PerfMonitor";
 
@@ -14,7 +9,18 @@ export function PerfHud(): JSX.Element {
 
   useEffect(() => {
     const id = window.setInterval(() => setSnap(perf.snapshot()), POLL_MS);
-    return () => window.clearInterval(id);
+    const measure = (event: Event): void => {
+      if (!document.hidden) perf.recordInput(event.timeStamp);
+    };
+    const events = ["pointermove", "pointerdown", "wheel", "keydown"] as const;
+    for (const event of events) window.addEventListener(event, measure, { capture: true, passive: true });
+    const visibility = (): void => perf.interruptFrameSequence();
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.clearInterval(id);
+      for (const event of events) window.removeEventListener(event, measure, true);
+      document.removeEventListener("visibilitychange", visibility);
+    };
   }, []);
 
   return (
@@ -36,11 +42,14 @@ export function PerfHud(): JSX.Element {
 function formatSnapshot(s: PerfSnapshot): string {
   if (!s.enabled) return "perf HUD (disabled)";
   const lines: string[] = [];
-  lines.push("perf HUD");
+  const fmt = (ms: number | null) => ms === null ? "—" : ms.toFixed(1);
+  lines.push("Window performance");
   lines.push(`ws ${s.wsMsgsPerSec}/s  ticks ${s.ticksPerSec}/s`);
-  lines.push(
-    `frame ${s.frame.intervalMs !== null ? s.frame.intervalMs.toFixed(1) : "-"}ms  dropped ${s.frame.droppedFrames}`,
-  );
+  lines.push(`Callback gaps ${fmt(s.frame.p95)}/${fmt(s.frame.max)} ms (p95/max)`);
+  lines.push(`Cadence ${fmt(s.frame.cadenceMs)} ms  Gaps over 1.5×: ${s.frame.droppedFrames}`);
+  lines.push(`Input dispatch / next frame (p95) ${fmt(s.dispatch.p95)} / ${fmt(s.nextFrame.p95)} ms`);
+  lines.push(`Panel checks (p95) ${fmt(s.checks.p95)} ms`);
+  lines.push(`Series reloads ${s.seriesReloads}  Unchanged updates ${s.unchangedUpdates}`);
   const ids = [...new Set([...Object.keys(s.paint), ...Object.keys(s.scan)])].sort();
   for (const id of ids) {
     const p = s.paint[id];
@@ -48,7 +57,7 @@ function formatSnapshot(s: PerfSnapshot): string {
     const parts: string[] = [];
     if (p) parts.push(`paint ${p.last.toFixed(1)}/${p.max.toFixed(1)}/${p.ewma.toFixed(1)}ms (last/max/ewma)`);
     if (sc) parts.push(`scan ${sc.last}/${sc.max} (last/max)`);
-    lines.push(`${id}: ${parts.join("  ")}`);
+    lines.push(`${p?.label ?? id}  ${parts.join("  ")}`);
   }
   return lines.join("\n");
 }

@@ -130,7 +130,7 @@ describe("Scheduler", () => {
     sched.start();
 
     raf.tick(); // perfMon.enabled is false (the default) — must be a complete no-op
-    expect(perfMon.snapshot()).toEqual({
+    expect(perfMon.snapshot()).toMatchObject({
       enabled: false, paint: {}, scan: {},
       frame: { intervalMs: null, droppedFrames: 0 }, wsMsgsPerSec: 0, ticksPerSec: 0,
     });

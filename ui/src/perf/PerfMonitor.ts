@@ -1,22 +1,12 @@
-// Diagnostic-only performance instrumentation (Task 0 of the UI perf plan).
-// Purpose: measure the symbol-scoped-tick root cause (single global ring +
-// dirty counter → every tape/ladder panel repaints and rescans on every
-// tick, regardless of the displayed symbol) before Tasks 1-4 fix it, then
-// re-measure after. This is a temporary measurement tool, not a shipped
-// feature — no persistence, no export, no charting.
-//
-// Hard requirement: zero overhead when disabled. `enabled` defaults to
-// false, and every recording method's very first line is `if (!this.enabled)
-// return;` — no allocation, no Map writes, no clock reads happen before that
-// check. Callers (Scheduler, WsClient, registry, TapePanel) call these
-// methods unconditionally on the hot path; the no-op cost is a single
-// boolean field read.
+// Optional in-memory measurements for one window. When disabled, recording
+// avoids timestamp reads, allocations and store mutations.
 
 /** Per-surface paint-duration stats: last sample, running max, and a smoothed EWMA trend. */
 export interface PaintStat {
   last: number;
   max: number;
   ewma: number;
+  label?: string;
 }
 
 /** Per-surface buildTapeRows scan-length stats (temporary — Tasks 1-4 remove the need for this). */
@@ -29,23 +19,57 @@ export interface PerfSnapshot {
   enabled: boolean;
   paint: Record<string, PaintStat>;
   scan: Record<string, ScanStat>;
-  frame: { intervalMs: number | null; droppedFrames: number };
+  frame: TimingSummary & { intervalMs: number | null; cadenceMs: number | null; droppedFrames: number };
+  dispatch: TimingSummary;
+  nextFrame: TimingSummary;
+  checks: TimingSummary;
   wsMsgsPerSec: number;
   ticksPerSec: number;
+  unchangedUpdates: number;
+  seriesReloads: number;
 }
 
+interface TimingSummary { p95: number | null; max: number | null }
+
 const EWMA_ALPHA = 0.2;
-const FRAME_BUDGET_MS = 16.7;
-const DROPPED_FRAME_THRESHOLD_MS = FRAME_BUDGET_MS * 1.5;
 const ROLLING_WINDOW_MS = 1000;
+const SAMPLE_LIMIT = 1200;
+const EMPTY_TIMING = { p95: null, max: null };
+
+class TimingSamples {
+  private values: number[] = [];
+  private next = 0;
+
+  add(ms: number): void {
+    this.values[this.next] = ms;
+    this.next = (this.next + 1) % SAMPLE_LIMIT;
+  }
+
+  clear(): void { this.values = []; this.next = 0; }
+
+  sorted(): number[] { return this.values.slice().sort((a, b) => a - b); }
+}
+
+function percentile(sorted: number[], portion: number): number | null {
+  return sorted[Math.ceil(sorted.length * portion) - 1] ?? null;
+}
+
+function summarize(sorted: number[]): TimingSummary {
+  return { p95: percentile(sorted, 0.95), max: sorted.at(-1) ?? null };
+}
 
 const EMPTY_SNAPSHOT: PerfSnapshot = {
   enabled: false,
   paint: {},
   scan: {},
-  frame: { intervalMs: null, droppedFrames: 0 },
+  frame: { ...EMPTY_TIMING, intervalMs: null, cadenceMs: null, droppedFrames: 0 },
+  dispatch: EMPTY_TIMING,
+  nextFrame: EMPTY_TIMING,
+  checks: EMPTY_TIMING,
   wsMsgsPerSec: 0,
   ticksPerSec: 0,
+  unchangedUpdates: 0,
+  seriesReloads: 0,
 };
 
 export class PerfMonitor {
@@ -56,7 +80,11 @@ export class PerfMonitor {
 
   private lastFrameTime: number | null = null;
   private lastFrameInterval: number | null = null;
-  private droppedFrames = 0;
+  private readonly frameGaps = new TimingSamples();
+  private readonly dispatch = new TimingSamples();
+  private readonly nextFrame = new TimingSamples();
+  private readonly checks = new TimingSamples();
+  private pendingInputTime: number | null = null;
 
   // Rolling one-second windows for message/tick throughput. Rolled lazily —
   // on the next record() past the window boundary, or on snapshot() itself
@@ -68,6 +96,8 @@ export class PerfMonitor {
   private tickWindowStart = 0;
   private tickWindowCount = 0;
   private ticksPerSec = 0;
+  private unchangedUpdates = 0;
+  private seriesReloads = 0;
 
   constructor(private readonly now: () => number = () => performance.now()) {}
 
@@ -80,6 +110,7 @@ export class PerfMonitor {
 
   disable(): void {
     this.enabled = false;
+    this.reset();
   }
 
   private reset(): void {
@@ -87,23 +118,60 @@ export class PerfMonitor {
     this.scanStats.clear();
     this.lastFrameTime = null;
     this.lastFrameInterval = null;
-    this.droppedFrames = 0;
+    this.frameGaps.clear();
+    this.dispatch.clear();
+    this.nextFrame.clear();
+    this.checks.clear();
+    this.pendingInputTime = null;
     this.msgWindowStart = this.now();
     this.msgWindowCount = 0;
     this.msgsPerSec = 0;
     this.tickWindowStart = this.msgWindowStart;
     this.tickWindowCount = 0;
     this.ticksPerSec = 0;
+    this.unchangedUpdates = 0;
+    this.seriesReloads = 0;
+  }
+
+  countUnchanged(): void {
+    if (this.enabled) this.unchangedUpdates++;
+  }
+
+  countSeriesReload(): void {
+    if (this.enabled) this.seriesReloads++;
+  }
+
+  recordInput(timeStamp: number): void {
+    if (!this.enabled) return;
+    const now = this.now();
+    if (!Number.isFinite(timeStamp) || timeStamp < 0 || timeStamp > now) return;
+    this.dispatch.add(now - timeStamp);
+    this.pendingInputTime = Math.min(this.pendingInputTime ?? timeStamp, timeStamp);
+  }
+
+  recordChecks(durationMs: number): void {
+    if (this.enabled) this.checks.add(durationMs);
+  }
+
+  interruptFrameSequence(): void {
+    if (!this.enabled) return;
+    this.lastFrameTime = this.lastFrameInterval = this.pendingInputTime = null;
+  }
+
+  forgetSurface(id: string): void {
+    this.paintStats.delete(id);
+    this.scanStats.delete(id);
   }
 
   /** Record how long one surface's paint() call took, in ms. */
-  recordPaint(id: string, durationMs: number): void {
+  recordPaint(id: string, durationMs: number, label?: string): void {
     if (!this.enabled) return;
     const existing = this.paintStats.get(id);
     if (!existing) {
-      this.paintStats.set(id, { last: durationMs, max: durationMs, ewma: durationMs });
+      this.paintStats.set(id, { last: durationMs, max: durationMs, ewma: durationMs, ...(label ? { label } : {}) });
       return;
     }
+    if (label) existing.label = label;
     existing.last = durationMs;
     if (durationMs > existing.max) existing.max = durationMs;
     existing.ewma += EWMA_ALPHA * (durationMs - existing.ewma);
@@ -116,9 +184,13 @@ export class PerfMonitor {
     if (this.lastFrameTime !== null) {
       const interval = now - this.lastFrameTime;
       this.lastFrameInterval = interval;
-      if (interval > DROPPED_FRAME_THRESHOLD_MS) this.droppedFrames++;
+      this.frameGaps.add(interval);
     }
     this.lastFrameTime = now;
+    if (this.pendingInputTime !== null) {
+      this.nextFrame.add(now - this.pendingInputTime);
+      this.pendingInputTime = null;
+    }
   }
 
   /** Count one inbound WS snapshot/delta message (topic currently unused — aggregate rate only). */
@@ -154,13 +226,24 @@ export class PerfMonitor {
     const now = this.now();
     this.rollMsgWindow(now);
     this.rollTickWindow(now);
+    const gaps = this.frameGaps.sorted();
+    const cadenceMs = gaps.length >= 20 ? percentile(gaps, 0.2) : null;
     return {
       enabled: true,
       paint: mapToObject(this.paintStats),
       scan: mapToObject(this.scanStats),
-      frame: { intervalMs: this.lastFrameInterval, droppedFrames: this.droppedFrames },
+      frame: {
+        ...summarize(gaps),
+        intervalMs: this.lastFrameInterval, cadenceMs,
+        droppedFrames: cadenceMs === null ? 0 : gaps.filter((ms) => ms > cadenceMs * 1.5).length,
+      },
+      dispatch: summarize(this.dispatch.sorted()),
+      nextFrame: summarize(this.nextFrame.sorted()),
+      checks: summarize(this.checks.sorted()),
       wsMsgsPerSec: this.msgsPerSec,
       ticksPerSec: this.ticksPerSec,
+      unchangedUpdates: this.unchangedUpdates,
+      seriesReloads: this.seriesReloads,
     };
   }
 

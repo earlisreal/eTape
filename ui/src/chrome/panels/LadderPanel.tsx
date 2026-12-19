@@ -121,6 +121,7 @@ export function LadderPanel({ config, stores, scheduler, width, height, linkGrou
     let lastForce = -1;
     let lastAccessibleText = "";
     const off = scheduler.register({
+      perfLabel: () => "Level 2",
       id: `ladder:${config.id}`,
       isDirty: () => {
         const bookRev = stores.book.getRev(symbol);

@@ -2,6 +2,7 @@
 // in practice; kept as a minimal interface so the render layer never imports data.
 export interface Surface {
   id: string;
+  perfLabel?(): string;
   isDirty(): boolean;
   paint(): void;
 }

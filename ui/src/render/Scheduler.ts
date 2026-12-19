@@ -32,7 +32,7 @@ export class Scheduler {
   register(s: Surface): () => void {
     this.surfaces.set(s.id, s);
     this.failures.delete(s.id);
-    return () => { this.surfaces.delete(s.id); this.failures.delete(s.id); };
+    return () => { this.surfaces.delete(s.id); this.failures.delete(s.id); this.perf.forgetSurface(s.id); };
   }
 
   start(): void {
@@ -55,18 +55,18 @@ export class Scheduler {
   }
 
   private paintFrame(): void {
-    this.perf.frameTick(); // no-op while perf is disabled (the default)
+    const timed = this.perf.enabled && !globalThis.document?.hidden;
+    if (timed) this.perf.frameTick();
+    let checkMs = 0;
     for (const s of [...this.surfaces.values()]) {
-      if (!s.isDirty()) continue;
-      // Reading `perf.enabled` (a plain boolean field) and branching on it
-      // here — rather than always calling performance.now() and letting
-      // recordPaint() decide — is what keeps the disabled path allocation-
-      // and clock-read-free: `start` is just `0` when off.
-      const timed = this.perf.enabled;
+      const checkStart = timed ? performance.now() : 0;
+      const dirty = s.isDirty();
+      if (timed) checkMs += performance.now() - checkStart;
+      if (!dirty) continue;
       const start = timed ? performance.now() : 0;
       try {
         s.paint();
-        if (timed) this.perf.recordPaint(s.id, performance.now() - start);
+        if (timed) this.perf.recordPaint(s.id, performance.now() - start, s.perfLabel?.());
         this.failures.delete(s.id);
       } catch (err) {
         const count = (this.failures.get(s.id) ?? 0) + 1;
@@ -79,5 +79,6 @@ export class Scheduler {
         }
       }
     }
+    if (timed) this.perf.recordChecks(checkMs);
   }
 }

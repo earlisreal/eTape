@@ -170,6 +170,7 @@ export function TapePanel({ config, stores, scheduler, width, height, linkGroups
     let lastTapeRev = -1;
     let lastForce = -1;
     const off = scheduler.register({
+      perfLabel: () => "Time & Sales",
       id: `tape:${config.id}`,
       isDirty: () => {
         const rev = stores.tape.getRev(symbolRef.current);

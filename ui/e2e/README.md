@@ -1,5 +1,18 @@
 # End-to-End Tests
 
+Run `npm run build` and then `node e2e/rth-performance.mjs` from `ui/`
+to measure regular-hours performance with three workspaces and a local
+synthetic WebSocket feed. Each scenario runs three times for 60 seconds.
+The script reports JSON lines per window, drives the crosshair, pan, zoom
+and click, and checks that every chart shows the final test candle.
+Use `--dist path/to/build` for a baseline bundle, `--scenario steady`
+or `--seconds 8 --repeats 1` for a shorter run, and `--hud` to measure
+with the performance overlay active. `--history-scale` and `--size-scale`
+vary history depth and shares per print independently of the feed rate.
+Use `--headed` to run Chromium with visible windows. In that mode, keep
+all windows visible and interpret the reported quiet cadence for each one.
+The default headless run measures Chromium's callback cadence.
+
 `settings-redesign.spec.ts` covers the data-settings save/reopen path against
 the demo engine. `serve.mjs` creates a temporary config so Settings tests do
 not write the user's `~/.eTape/config.toml`.
