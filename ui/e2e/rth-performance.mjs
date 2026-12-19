@@ -127,6 +127,8 @@ const connections = new Map();
 const watchSymbols = Array.from({ length: 7 }, (_, i) => stock(i));
 let marketTime = start;
 let opening = false;
+// The hub's event sequence survives WebSocket reconnects.
+let eventSequence = 0;
 const latest = new Map();
 function lastBars(symbol, tf) {
   const bars = history(symbol, tf);
@@ -140,12 +142,11 @@ wss.on("connection", (socket, request) => {
   const topics = new Set();
   const studies = new Map();
   let workspaceName = name;
-  let seq = 0;
   const send = (msg) => {
     if (socket.readyState === socket.OPEN) socket.send(JSON.stringify(msg));
   };
   const delta = (topic, payload, key) => { if (topics.has(topic)) send({ kind: "delta", topic, key, payload }); };
-  const ready = (kind, detail) => delta("sys.events", { kind, detail, seq: ++seq, ts: iso(start) });
+  const ready = (kind, detail) => delta("sys.events", { kind, detail, seq: ++eventSequence, ts: iso(start) });
   const client = { delta, studies, socket };
   if (names.includes(workspaceName)) connections.set(workspaceName, client);
   socket.on("close", () => {
