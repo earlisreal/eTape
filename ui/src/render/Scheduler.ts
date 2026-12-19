@@ -17,6 +17,7 @@ export class Scheduler {
   private readonly failures = new Map<string, number>();
   private running = false;
   private frame: number | null = null;
+  private paintedLastFrame = false;
 
   // perf defaults to the shared singleton so every real Scheduler instance
   // reports into the same PerfMonitor without callers threading it through;
@@ -56,13 +57,15 @@ export class Scheduler {
 
   private paintFrame(): void {
     const timed = this.perf.enabled && !globalThis.document?.hidden;
-    if (timed) this.perf.frameTick();
+    if (timed) this.perf.frameTick(this.paintedLastFrame);
+    this.paintedLastFrame = false;
     let checkMs = 0;
     for (const s of [...this.surfaces.values()]) {
       const checkStart = timed ? performance.now() : 0;
       const dirty = s.isDirty();
       if (timed) checkMs += performance.now() - checkStart;
       if (!dirty) continue;
+      this.paintedLastFrame = timed;
       const start = timed ? performance.now() : 0;
       try {
         s.paint();

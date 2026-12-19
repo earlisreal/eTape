@@ -245,7 +245,7 @@ export class ChartController {
       if (previous && !historyChanged) {
         for (let i = unchangedPrefix; i < Math.min(this.lastAppliedCount - 1, displayBars.length); i++) {
           const old = this.displayedBars[i];
-          if (displayBars[i] !== old && keyOf(displayBars[i]) !== keyOf(old)) {
+          if (!old || (displayBars[i] !== old && keyOf(displayBars[i]) !== keyOf(old))) {
             correctedPrefix = true;
             break;
           }
@@ -255,7 +255,9 @@ export class ChartController {
     this.applyBars(displayBars, bars, nowMs, historyChanged || correctedPrefix, unchangedPrefix);
     this.syncPostMarketLine(nowMs, bars.length > 0);
     this.reconcilePendingBoundaryFollow(nowMs);
-    this.displayedBars = displayBars;
+    // A store can mutate its tail before the next paint. Drawing and
+    // crosshair hit tests must still use the candles currently on screen.
+    this.displayedBars = displayBars === bars ? bars.slice() : displayBars;
     this.refreshBarCaches(displayBars);
     this.barHistoryRev = revision;
     this.tenSecondDisplay = tenSecond && revision !== undefined ? { rawCount: bars.length, bucket, suspend } : undefined;

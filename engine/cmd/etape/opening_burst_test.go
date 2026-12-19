@@ -32,7 +32,8 @@ func TestOpeningBurstDelivery(t *testing.T) {
 		t.Skip("three-client opening workload")
 	}
 	const symbols, rounds, printsPerBatch = 13, 48, 24
-	const total = symbols * rounds * printsPerBatch
+	const perSymbol = rounds*printsPerBatch + 1
+	const total = symbols * perSymbol
 	open := time.Date(2026, 12, 18, 14, 30, 0, 0, time.UTC)
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	var workers sync.WaitGroup
@@ -127,7 +128,7 @@ func TestOpeningBurstDelivery(t *testing.T) {
 					return
 				}
 			}
-			results <- readOpeningBurst(ctx, conn, study[i], total, rounds*printsPerBatch)
+			results <- readOpeningBurst(ctx, conn, study[i], open, total, perSymbol)
 		})
 	}
 
@@ -153,6 +154,15 @@ func TestOpeningBurstDelivery(t *testing.T) {
 		}
 		peak = max(peak, len(core.Updates()))
 	}
+	next := open.Add(time.Minute).UnixMilli()
+	for i := range symbols {
+		sym := symbol(i)
+		core.FeedContext(ctx, feed.Bars1mEvent{Bars: []feed.Bar{{Symbol: sym, BucketMs: next,
+			O: 102, H: 102, L: 102, C: 102, Volume: 1000}}})
+		core.FeedContext(ctx, feed.TicksEvent{Ticks: []feed.Tick{{Symbol: sym, Seq: perSymbol, TsMs: next,
+			Price: 100 + float64(perSymbol)/1000, Volume: 100, Type: feed.TransactionRegular,
+			Condition: feed.TradeConditionAutomaticMatch}}})
+	}
 	t.Logf("submitted %d prints in %s, sampled outgoing queue peak %d", total, time.Since(started).Round(time.Millisecond), peak)
 	for range clients {
 		if err := <-results; err != nil {
@@ -166,21 +176,26 @@ func TestOpeningBurstDelivery(t *testing.T) {
 	}
 }
 
-func readOpeningBurst(ctx context.Context, conn *websocket.Conn, symbol string, total, perSymbol int) error {
-	// 570 same-day history minutes at 100 and one opening minute at 101,
-	// each with 1,000 shares. Midnight ET is the existing VWAP reset.
-	const expectedVWAP = 100 + 1.0/571
+func readOpeningBurst(ctx context.Context, conn *websocket.Conn, symbol string, open time.Time, total, perSymbol int) error {
+	// 570 same-day history minutes at 100 followed by 101 and 102, each
+	// with 1,000 shares. Midnight ET is the existing VWAP reset.
+	const expectedVWAP = 100 + 3.0/572
 	seen := make(map[string]int)
 	received := 0
-	latest := make(map[string]wsmsg.Bar)
+	opening := make(map[string]wsmsg.Bar)
+	afterOpen := make(map[string]wsmsg.Bar)
+	openBucket := open.Format("2006-01-02T15:04:05.000Z")
+	nextBucket := open.Add(time.Minute).Format("2006-01-02T15:04:05.000Z")
 	book := false
 	var vwap float64
 	for received < total || !book || math.Abs(vwap-expectedVWAP) > 1e-9 ||
-		latest["10s"].V != float64(perSymbol*100) || latest["1m"].V != 1000 {
+		opening["10s"].V != float64((perSymbol-1)*100) || opening["10s"].InProgress ||
+		opening["1m"].V != 1000 || opening["1m"].InProgress ||
+		afterOpen["10s"].V != 100 || afterOpen["1m"].C != 102 {
 		var frame openingFrame
 		if err := wsjson.Read(ctx, conn, &frame); err != nil {
-			return fmt.Errorf("%s received %d/%d prints, book=%t, 10s=%v, 1m=%v, VWAP=%v: %w",
-				symbol, received, total, book, latest["10s"].V, latest["1m"].V, vwap, err)
+			return fmt.Errorf("%s received %d/%d prints, book=%t, opening=%v, next=%v, VWAP=%v: %w",
+				symbol, received, total, book, opening, afterOpen, vwap, err)
 		}
 		if frame.Kind != "delta" {
 			continue
@@ -204,8 +219,11 @@ func readOpeningBurst(ctx context.Context, conn *websocket.Conn, symbol string, 
 			if err := json.Unmarshal(frame.Payload, &bar); err != nil {
 				return err
 			}
-			if bar.Symbol == symbol {
-				latest[bar.Timeframe] = bar
+			if bar.Symbol == symbol && bar.BucketStart == openBucket {
+				opening[bar.Timeframe] = bar
+			}
+			if bar.Symbol == symbol && bar.BucketStart == nextBucket {
+				afterOpen[bar.Timeframe] = bar
 			}
 		case wsmsg.TopicBook:
 			var value wsmsg.Book
@@ -221,9 +239,9 @@ func readOpeningBurst(ctx context.Context, conn *websocket.Conn, symbol string, 
 			vwap = point.Value
 		}
 	}
-	bar := latest["10s"]
-	wantClose := 100 + float64(perSymbol)/1000
-	if !bar.InProgress || bar.O != 100.001 || bar.L != bar.O || math.Abs(bar.C-wantClose) > 1e-9 || bar.H != bar.C {
+	bar := opening["10s"]
+	wantClose := 100 + float64(perSymbol-1)/1000
+	if bar.O != 100.001 || bar.L != bar.O || math.Abs(bar.C-wantClose) > 1e-9 || bar.H != bar.C {
 		return fmt.Errorf("%s unexpected opening 10-second candle %+v", symbol, bar)
 	}
 	return nil

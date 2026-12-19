@@ -2,6 +2,50 @@
 
 Measurements describe Earl's network, entitlements, symbols, and market sessions; they are evidence, not service guarantees. Raw scripts and captures remain under [prototypes](../prototypes/README.md).
 
+## Regular-hours workspaces (2026-12-19)
+
+The [browser workload](../ui/e2e/README.md) uses a production build and
+three synthetic 1920 × 969 workspaces. Main has four charts, Time & Sales and
+Level 2. Watchlist has seven 1m charts. Scanner Monitoring has six 1m charts
+and the Scanner. The script sends repeated forming values and real price
+changes, rotates mouse focus, and verifies the last displayed candle in
+every chart. Headless Chromium ran near 60 Hz. The absolute and relative
+frame gaps on the physical 200/200/144 Hz displays remain unmeasured.
+
+Three runs per scenario used 60 seconds of scripted interaction with all
+windows streaming. The table gives the range of 95th-percentile callback gaps
+across runs, in milliseconds. Every updated window met the 25 ms target.
+
+| Workload | Window | Baseline | Updated |
+| --- | --- | ---: | ---: |
+| Steady RTH rates | Main | 54.3–66.0 | 19.1–21.4 |
+| Steady RTH rates | Watchlist | 58.6–64.9 | 19.0–20.6 |
+| Steady RTH rates | Scanner | 24.4–30.6 | 18.8–20.9 |
+| Aligned minute updates | Main | 50.7–54.1 | 19.5–20.2 |
+| Aligned minute updates | Watchlist | 44.9–59.6 | 22.7–24.2 |
+| Aligned minute updates | Scanner | 22.7–25.6 | 19.7–20.4 |
+
+In steady RTH the updated p99 was 21.6–26.0 ms across all windows and runs,
+with one Main gap of 86.8 ms. The updated 95th-percentile input-to-next-callback
+was 18.4–31.9 ms for Main and Watchlist. One Scanner run reached 72.1 ms on
+that input metric while rendering maintained a 20.9 ms p95 callback gap.
+These are browser measurements, with automated tests also running for some
+intervals. In additional short pre-market and opening probes with the
+overlay on, all charts showed the final fixture price within 20 ms and
+the reconnecting workspace recovered the updated history.
+
+The [Go opening workload](../engine/cmd/etape/opening_burst_test.go) sends
+14,989 ordered prints for 13 symbols, alongside books and one-minute
+candles, through the core, production forwarder and UI hub. With the
+initial 14,976-print version, the original engine recorded 55,796 outgoing
+drops and the readers detected missing tape rows. The updated engine
+had zero drops and delivered all prints in 375–440 ms. The expanded test
+adds a minute and 10-second rollover. Five runs of that test delivered
+every print in 369–385 ms, including to a client that started reading
+250 ms late. The fixture checks forming and completed candle values and VWAP.
+The producer enqueued the expanded burst over 1–4 ms. The historical live
+feed was unavailable for replay.
+
 ## Market data and quotas
 
 - **2026-10-09 tick recording fixture (Windows):** 50 symbols, 500 Reported

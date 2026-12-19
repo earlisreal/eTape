@@ -34,6 +34,7 @@ interface TimingSummary { p95: number | null; max: number | null }
 const EWMA_ALPHA = 0.2;
 const ROLLING_WINDOW_MS = 1000;
 const SAMPLE_LIMIT = 1200;
+const CALIBRATION_SAMPLES = 20;
 const EMPTY_TIMING = { p95: null, max: null };
 
 class TimingSamples {
@@ -80,6 +81,8 @@ export class PerfMonitor {
 
   private lastFrameTime: number | null = null;
   private lastFrameInterval: number | null = null;
+  private quietIntervals: number[] = [];
+  private cadenceMs: number | null = null;
   private readonly frameGaps = new TimingSamples();
   private readonly dispatch = new TimingSamples();
   private readonly nextFrame = new TimingSamples();
@@ -118,6 +121,8 @@ export class PerfMonitor {
     this.scanStats.clear();
     this.lastFrameTime = null;
     this.lastFrameInterval = null;
+    this.quietIntervals = [];
+    this.cadenceMs = null;
     this.frameGaps.clear();
     this.dispatch.clear();
     this.nextFrame.clear();
@@ -178,13 +183,20 @@ export class PerfMonitor {
   }
 
   /** Called once per Scheduler frame: records the gap since the previous frame and flags drops. */
-  frameTick(): void {
+  frameTick(paintedLastFrame = false): void {
     if (!this.enabled) return;
     const now = this.now();
     if (this.lastFrameTime !== null) {
       const interval = now - this.lastFrameTime;
       this.lastFrameInterval = interval;
       this.frameGaps.add(interval);
+      if (this.cadenceMs === null && !paintedLastFrame && this.pendingInputTime === null && interval > 0) {
+        this.quietIntervals.push(interval);
+        if (this.quietIntervals.length === CALIBRATION_SAMPLES) {
+          this.cadenceMs = percentile(this.quietIntervals.sort((a, b) => a - b), 0.2);
+          this.quietIntervals = [];
+        }
+      }
     }
     this.lastFrameTime = now;
     if (this.pendingInputTime !== null) {
@@ -227,7 +239,7 @@ export class PerfMonitor {
     this.rollMsgWindow(now);
     this.rollTickWindow(now);
     const gaps = this.frameGaps.sorted();
-    const cadenceMs = gaps.length >= 20 ? percentile(gaps, 0.2) : null;
+    const cadenceMs = this.cadenceMs;
     return {
       enabled: true,
       paint: mapToObject(this.paintStats),

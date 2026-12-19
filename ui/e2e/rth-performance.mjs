@@ -136,7 +136,7 @@ function lastBars(symbol, tf) {
   return bars.concat(current);
 }
 wss.on("connection", (socket, request) => {
-  const name = new URL(request.headers.referer ?? "/", "http://localhost").searchParams.get("workspace");
+  const name = new URL(request.url, "http://localhost").searchParams.get("workspace");
   const topics = new Set();
   const studies = new Map();
   let workspaceName = name;
@@ -147,6 +147,7 @@ wss.on("connection", (socket, request) => {
   const delta = (topic, payload, key) => { if (topics.has(topic)) send({ kind: "delta", topic, key, payload }); };
   const ready = (kind, detail) => delta("sys.events", { kind, detail, seq: ++seq, ts: iso(start) });
   const client = { delta, studies, socket };
+  if (names.includes(workspaceName)) connections.set(workspaceName, client);
   socket.on("close", () => {
     if (connections.get(workspaceName) === client) connections.delete(workspaceName);
   });
@@ -294,6 +295,25 @@ function runAt(hz, work) {
   return () => clearTimeout(timer);
 }
 
+function publishMarker(price) {
+  for (let i = 0; i < 13; i++) {
+    const symbol = stock(i);
+    for (const tf of Object.keys(span)) {
+      const bar = buildBar(symbol, tf, barTime(marketTime, tf), 0, price, true);
+      const key = slot(symbol, tf);
+      latest.set(key, bar);
+      for (const client of connections.values()) client.delta("md.bars", bar, key);
+    }
+  }
+}
+
+async function waitForClosePrice(page, price) {
+  await page.waitForFunction((expected) => {
+    const items = [...document.querySelectorAll('[data-testid="legend-c"]')];
+    return items.length > 0 && items.every((legend) => legend.textContent === expected);
+  }, price.toFixed(2), { timeout: 5000 });
+}
+
 async function compare(browser, url, scenario, run) {
   marketTime = start;
   const wallStarted = Date.now();
@@ -310,6 +330,16 @@ async function compare(browser, url, scenario, run) {
       const page = await context.newPage();
       page.on("pageerror", (error) => errors.push(`${name}: ${error.message}`));
       await page.addInitScript(() => localStorage.setItem("etape.venueSetupHidden", "1"));
+      await page.addInitScript((workspace) => {
+        const NativeSocket = WebSocket;
+        window.WebSocket = class extends NativeSocket {
+          constructor(url, protocols) {
+            const endpoint = new URL(url, location.href);
+            if (endpoint.host === location.host && endpoint.pathname === "/ws") endpoint.searchParams.set("workspace", workspace);
+            super(endpoint, protocols);
+          }
+        };
+      }, name);
       await page.addInitScript(({ start, wallStarted }) => {
         const WallDate = Date;
         const now = () => start + WallDate.now() - wallStarted;
@@ -361,25 +391,32 @@ async function compare(browser, url, scenario, run) {
     } finally {
       stopFeed();
     }
-    // Send a known final bar to all charts and check the legend with the mouse
-    // cleared. A window that stayed fast by skipping data fails here.
-    for (const symbol of Array.from({ length: 13 }, (_, i) => stock(i))) for (const tf of Object.keys(span)) {
-      const bar = buildBar(symbol, tf, barTime(marketTime, tf), 0, 149.99, true);
-      for (const client of connections.values()) client.delta("md.bars", bar, slot(symbol, tf));
-    }
+    const samples = await Promise.all(pages.map(({ page }) => page.evaluate(() => window.samples)));
+    for (const { page } of pages) await page.mouse.move(0, 0);
+    const freshStart = performance.now();
+    publishMarker(149.99);
+    const freshness = await Promise.all(pages.map(async ({ page }) => {
+      await waitForClosePrice(page, 149.99);
+      return Math.round(performance.now() - freshStart);
+    }));
     for (const [i, { name, page }] of pages.entries()) {
-      const sample = await page.evaluate(() => window.samples);
+      const sample = samples[i];
       assert(sample.hits > 0, `${name} received no input`);
-      await page.mouse.move(0, 0);
-      await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="legend-c"]')]
-        .every((legend) => legend.textContent === "149.99"));
       const baseline = summarize(quiet[i]).p50;
       const gaps = summarize(sample.gaps);
       const late = sample.gaps.filter((ms) => ms > baseline * 1.5).length;
       console.log(JSON.stringify({ scenario, run: run + 1, window: name, quietMs: baseline, gaps,
         overCadence: late, dispatch: summarize(sample.dispatch), next: summarize(sample.next),
-        visible: await page.evaluate(() => !document.hidden), hits: sample.hits, hud: args.hud || false }));
+        chartCatchUpMs: freshness[i], visible: await page.evaluate(() => !document.hidden), hits: sample.hits, hud: args.hud || false }));
     }
+    // Reconnect one of the workspaces after measuring the steady interval.
+    // Updating the mock snapshot while it is offline exercises rehydration.
+    const target = pages[run % pages.length];
+    const previous = connections.get(target.name);
+    previous.socket.close(1012, "fixture reconnect");
+    publishMarker(149.97);
+    await waitForClosePrice(target.page, 149.97);
+    assert(connections.get(target.name) !== previous, `${target.name} did not reconnect`);
     assert.deepEqual(errors, []);
   } finally {
     await Promise.all(contexts.map((context) => context.close()));

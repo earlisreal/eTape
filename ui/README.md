@@ -4,10 +4,12 @@ Press **Ctrl+Alt+P** in a workspace to show its local performance measurements.
 The overlay reports recent animation callback gaps, estimated cadence,
 input dispatch and next-frame timing, time spent checking panels for changes,
 panel paint times, message and print rates, and chart reload counts. It counts
-gaps above 1.5 times the estimated cadence, which adjusts as new samples
-replace older ones. Visible high-refresh windows can be compared using both
-milliseconds and cadence. Press the shortcut again to clear the measurements
-and close the overlay. Samples stay in memory and the overlay starts off.
+gaps above 1.5 times the estimated cadence from quiet frames. That reference
+stays fixed while the window is busy. Visible high-refresh windows can be
+compared using milliseconds and cadence. Press the shortcut again to clear
+the measurements and close the overlay. Toggle it off and back on after a
+display change to measure the new cadence. Samples stay in memory and the
+overlay starts off.
 
 Settings -> General -> Charts -> Overlap volume controls the application-wide
 default (off initially). Each Chart settings dialog offers Follow app default,

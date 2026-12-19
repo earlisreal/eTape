@@ -46,7 +46,8 @@ function formatSnapshot(s: PerfSnapshot): string {
   lines.push("Window performance");
   lines.push(`ws ${s.wsMsgsPerSec}/s  ticks ${s.ticksPerSec}/s`);
   lines.push(`Callback gaps ${fmt(s.frame.p95)}/${fmt(s.frame.max)} ms (p95/max)`);
-  lines.push(`Cadence ${fmt(s.frame.cadenceMs)} ms  Gaps over 1.5×: ${s.frame.droppedFrames}`);
+  lines.push(s.frame.cadenceMs === null ? "Cadence · waiting for quiet frames"
+    : `Quiet cadence ${fmt(s.frame.cadenceMs)} ms  Gaps over 1.5×: ${s.frame.droppedFrames}`);
   lines.push(`Input dispatch / next frame (p95) ${fmt(s.dispatch.p95)} / ${fmt(s.nextFrame.p95)} ms`);
   lines.push(`Panel checks (p95) ${fmt(s.checks.p95)} ms`);
   lines.push(`Series reloads ${s.seriesReloads}  Unchanged updates ${s.unchangedUpdates}`);
@@ -57,7 +58,7 @@ function formatSnapshot(s: PerfSnapshot): string {
     const parts: string[] = [];
     if (p) parts.push(`paint ${p.last.toFixed(1)}/${p.max.toFixed(1)}/${p.ewma.toFixed(1)}ms (last/max/ewma)`);
     if (sc) parts.push(`scan ${sc.last}/${sc.max} (last/max)`);
-    lines.push(`${p?.label ?? id}  ${parts.join("  ")}`);
+    lines.push(`${p?.label ?? id.split(":")[0]}  ${parts.join("  ")}`);
   }
   return lines.join("\n");
 }

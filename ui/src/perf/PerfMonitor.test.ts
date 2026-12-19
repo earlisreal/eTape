@@ -53,6 +53,22 @@ describe("PerfMonitor — enabled behavior", () => {
     p.enable();
     expect(p.snapshot().frame.cadenceMs).toBeNull();
   });
+
+  it("keeps the idle cadence during sustained rendering overload", () => {
+    const clock = fakeClock();
+    const p = new PerfMonitor(clock.now);
+    p.enable();
+    p.frameTick();
+    for (let i = 0; i < 40; i++) {
+      clock.advance(5);
+      p.frameTick();
+    }
+    for (let i = 0; i < 1300; i++) {
+      clock.advance(10);
+      p.frameTick(true);
+    }
+    expect(p.snapshot().frame).toMatchObject({ cadenceMs: 5, p95: 10, droppedFrames: 1200 });
+  });
   it("enable()/disable() toggle the enabled flag", () => {
     const p = new PerfMonitor();
     expect(p.enabled).toBe(false);

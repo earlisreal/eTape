@@ -4,7 +4,9 @@ Run `npm run build` and then `node e2e/rth-performance.mjs` from `ui/`
 to measure regular-hours performance with three workspaces and a local
 synthetic WebSocket feed. Each scenario runs three times for 60 seconds.
 The script reports JSON lines per window, drives the crosshair, pan, zoom
-and click, and checks that every chart shows the final test candle.
+and click, and measures how long every chart takes to show the final test
+candle. It also reconnects a workspace and verifies recovery from a fresh
+history snapshot.
 Use `--dist path/to/build` for a baseline bundle, `--scenario steady`
 or `--seconds 8 --repeats 1` for a shorter run, and `--hud` to measure
 with the performance overlay active. `--history-scale` and `--size-scale`

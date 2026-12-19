@@ -220,6 +220,36 @@ it("matches a fresh 10-second projection through a boundary, outage, and late re
   push(60_000, 105, { gap: true, inProgress: true });
   check(60_000);
 });
+
+it("restores the 10-second projection after a clock correction temporarily hides all candles", () => {
+  const store = new BarStore();
+  const now = Date.parse("2026-12-18T15:00:00Z");
+  const bars = [-20_000, -10_000, 0].map((offset) => tenSecondBar(new Date(now + offset).toISOString(), 100));
+  store.apply({ kind: "snapshot", topic: "md.bars", payload: bars });
+  const { ctrl } = make10s(store);
+  ctrl.sync(now);
+  ctrl.sync(now - 30_000);
+  expect(ctrl.displayBars()).toEqual([]);
+  ctrl.sync(now);
+  expect(ctrl.displayBars()).toEqual(bars);
+});
+
+it("keeps the drawn 1-minute series stable between market data and the next paint", () => {
+  const store = new BarStore();
+  const from = Date.parse("2026-12-18T15:00:00Z");
+  const first = bar(new Date(from).toISOString(), 100);
+  const next = bar(new Date(from + 120_000).toISOString(), 101);
+  store.mergeWindow("US.AAPL", "1m", [first], from, from + 1);
+  store.expandWindow("US.AAPL", "1m", from, Infinity);
+  const { ctrl } = make(store);
+  ctrl.sync(from);
+  store.apply({ kind: "delta", topic: "md.bars", payload: next });
+  expect(ctrl.displayBars()).toEqual([first]);
+  expect(ctrl.barsMs()).toEqual([from]);
+  ctrl.sync(from + 120_000);
+  expect(ctrl.displayBars()).toEqual([first, next]);
+  expect(ctrl.barsMs()).toEqual([from, from + 120_000]);
+});
 const make10sWithViewport = (reader: BarReader, openDDown = () => false) => {
   const facade = fakeFacade();
   const ctrl = new ChartController(facade, LIGHT, { symbol: "US.AAPL", timeframe: "10s" },

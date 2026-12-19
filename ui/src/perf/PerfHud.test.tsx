@@ -22,12 +22,13 @@ describe("PerfHud", () => {
 
   it("renders the current snapshot's numbers once perf is enabled", () => {
     perf.enable();
-    perf.recordPaint("tape:t1", 4.2);
+    perf.recordPaint("tape:t1", 4.2, "Time & Sales");
     perf.countMessage("md.tape");
     render(<PerfHud />);
     const text = screen.getByTestId("perf-hud").textContent!;
     expect(text).toMatch(/ws \d+\/s/);
-    expect(text).toContain("tape:t1");
+    expect(text).toContain("Time & Sales");
+    expect(text).not.toContain("tape:t1");
   });
 
   it("polls snapshot() on a ~250ms interval, not every frame", () => {
