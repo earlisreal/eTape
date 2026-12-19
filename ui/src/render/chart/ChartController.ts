@@ -22,10 +22,12 @@ import type { Timeframe } from "./barBucket";
 import { timeframeToMs } from "./drawings/geometry";
 import { isIntradayTimeframe } from "./barClose";
 import { uiLog } from "../../logging/logger";
+import { perf } from "../../perf/PerfMonitor";
 
 export interface BarReader {
   series(symbol: string, timeframe: string): Bar[];
   latestBar?(symbol: string, timeframe: string): Bar | undefined;
+  getHistoryRev?(symbol: string, timeframe: string): number;
 }
 // Display-only extension. This never enters BarStore or engine-facing paths.
 export type DisplayBar = Bar & { synthetic?: true; dataGap?: true };
@@ -42,6 +44,7 @@ export interface IndicatorReader { series(instanceId: string): { timeMs: number;
 export interface IndicatorController extends IndicatorReader {
   reset(instanceId: string): void;
   getRev(instanceId: string): number;
+  getHistoryRev?(instanceId: string): number;
 }
 export interface CommandSender {
   sendCommand(name: string, args: unknown): Promise<{ status: string; value?: unknown }>;
@@ -105,6 +108,8 @@ export class ChartController {
   private lastRawTailBucket = "";
   private lastRawTailKey = "";
   private displayedBars: DisplayBar[] = [];
+  private barHistoryRev: number | undefined;
+  private tenSecondDisplay: { rawCount: number; bucket: number; suspend: boolean } | undefined;
   private noTradeSuspended = false;
   private suspendedRawCount = 0;
   private suspendedRawTailBucket = "";
@@ -195,9 +200,10 @@ export class ChartController {
     this.setVolumeGeometry(false);
   }
 
-  sync(nowMs = Date.now()): void {
+  sync(nowMs = Date.now(), bars = this.deps.bars.series(this.config.symbol, this.config.timeframe)): void {
     this.daySegmentBuildsThisSync = 0;
-    const bars = this.deps.bars.series(this.config.symbol, this.config.timeframe);
+    const revision = this.deps.bars.getHistoryRev?.(this.config.symbol, this.config.timeframe);
+    const historyChanged = this.barHistoryRev !== undefined && revision !== this.barHistoryRev;
     this.applyPriceFormat(marketPriceDecimals(this.config.symbol, latestValidClose(bars)));
     const perpetual = this.config.symbol.startsWith("PERP.");
     const openDDown = !perpetual && this.deps.isOpenDDown?.() === true;
@@ -214,14 +220,45 @@ export class ChartController {
         this.noTradeSuspended = false;
       }
     }
-    const displayBars = this.config.timeframe === "10s"
-      ? fillEmptyTenSecondSlots(bars, nowMs, perpetual || openDDown || this.noTradeSuspended)
-      : bars;
-    this.applyBars(displayBars, bars, nowMs);
+    const suspend = perpetual || openDDown || this.noTradeSuspended;
+    const previous = this.tenSecondDisplay;
+    const tenSecond = this.config.timeframe === "10s";
+    const bucket = tenSecond ? Math.floor(nowMs / 10_000) * 10_000 : 0;
+    let displayBars: DisplayBar[] = bars;
+    let unchangedPrefix = 0;
+    let correctedPrefix = false;
+    if (tenSecond) {
+      // A tail replacement can also change the gap immediately before it.
+      // Recompute from the preceding raw candle, including any hidden future
+      // buckets. The store revision rules out inserts or edits before that.
+      const from = previous ? previous.rawCount - 2 : -1;
+      if (revision !== undefined && !historyChanged && previous && previous.suspend === suspend
+        && bucket >= previous.bucket && from > 0 && bars.length >= previous.rawCount) {
+        const anchor = Date.parse(bars[from].bucketStart);
+        const index = lowerBoundMs(this.barsMsCache, anchor);
+        if (this.barsMsCache[index] === anchor && this.displayedBars[index]?.bucketStart === bars[from].bucketStart) {
+          unchangedPrefix = index;
+          displayBars = this.displayedBars.slice(0, index).concat(fillEmptyTenSecondSlots(bars.slice(from), nowMs, suspend));
+        }
+      }
+      if (displayBars === bars) displayBars = fillEmptyTenSecondSlots(bars, nowMs, suspend);
+      if (previous && !historyChanged) {
+        for (let i = unchangedPrefix; i < Math.min(this.lastAppliedCount - 1, displayBars.length); i++) {
+          const old = this.displayedBars[i];
+          if (displayBars[i] !== old && keyOf(displayBars[i]) !== keyOf(old)) {
+            correctedPrefix = true;
+            break;
+          }
+        }
+      }
+    }
+    this.applyBars(displayBars, bars, nowMs, historyChanged || correctedPrefix, unchangedPrefix);
     this.syncPostMarketLine(nowMs, bars.length > 0);
     this.reconcilePendingBoundaryFollow(nowMs);
     this.displayedBars = displayBars;
     this.refreshBarCaches(displayBars);
+    this.barHistoryRev = revision;
+    this.tenSecondDisplay = tenSecond && revision !== undefined ? { rawCount: bars.length, bucket, suspend } : undefined;
     this.applyIndicators();
     this.applySessions(displayBars);
   }
@@ -274,9 +311,9 @@ export class ChartController {
     } };
   };
 
-  private applyBars(bars: DisplayBar[], rawBars: Bar[], nowMs: number): void {
+  private applyBars(bars: DisplayBar[], rawBars: Bar[], nowMs: number, historyChanged: boolean, unchangedPrefix: number): void {
     if (bars.length === 0) return; // cold symbol — panel shows the hint, not an error
-    if (!this.backfilled) {
+    if (!this.backfilled || historyChanged) {
       this.setAllBars(bars, rawBars, nowMs);
       return;
     }
@@ -288,7 +325,7 @@ export class ChartController {
       return;
     }
     if (this.config.timeframe === "10s") {
-      if (bars.length === this.lastAppliedCount && !sameDataGapSlots(this.displayedBars, bars)) {
+      if (bars.length === this.lastAppliedCount && !sameDataGapSlots(this.displayedBars, bars, unchangedPrefix)) {
         this.setAllBars(bars, rawBars, nowMs);
         return;
       }
@@ -407,6 +444,7 @@ export class ChartController {
       && beforeLogical.to >= oldLastLogical;
     const startedAt = performance.now();
     this.candle.setData(bars.map((b) => this.mainPoint(b)));
+    perf.countSeriesReload();
     this.volume?.setData(bars.map((b) => this.toVolume(b)));
     uiLog.debug("chart setData complete", {
       symbol: this.config.symbol,
@@ -812,12 +850,14 @@ export class ChartController {
         if (!s) continue;
         // For MACD's multi-series the engine streams each sub-series under its own
         // instanceId suffix; single-series indicators use the base instanceId.
+        const revision = this.deps.indicators.getRev(d.key);
+        const historyRevision = this.deps.indicators.getHistoryRev?.(d.key);
+        const appliedRevision = this.indicatorLastRevision.get(d.key);
+        if (historyRevision !== undefined && appliedRevision === revision) continue;
         const points = this.deps.indicators.series(d.key);
         const applied = this.indicatorApplied.get(d.key) ?? 0;
         const last = points[points.length - 1];
         const lastKey = last ? `${last.timeMs}|${last.value}` : "";
-        const appliedRevision = this.indicatorLastRevision.get(d.key);
-        const revision = this.deps.indicators.getRev(d.key);
         // The store is keyed purely by instanceId, not (instanceId, symbol, timeframe)
         // — a rapid re-subscribe (e.g. clicking 1m/5m repeatedly) can land a snapshot
         // for a whole different bucket grid while `applied` still reflects the
@@ -832,17 +872,18 @@ export class ChartController {
         // session used to eventually lose the candles too.
         const continues = applied > 0 && points.length >= applied
           && points[applied - 1]?.timeMs === this.indicatorLastAppliedTimeMs.get(d.key);
-        // A late correction can leave both the length and tail timestamp unchanged.
-        // The store revision is the cheap signal for that case; setData is the only
-        // safe way to reconcile an already-applied historical point.
-        const historicalCorrection = appliedRevision !== undefined && revision !== appliedRevision
-          && points.length === applied && continues
-          && lastKey === this.indicatorLastKey.get(d.key);
+        // Reconcile a correction even if another delta also changed the tail
+        // before this chart's next paint.
+        const historicalCorrection = appliedRevision !== undefined && (historyRevision !== undefined
+          ? historyRevision > appliedRevision
+          : revision !== appliedRevision && points.length === applied && continues
+            && lastKey === this.indicatorLastKey.get(d.key));
         if (applied === 0 || points.length < applied || !continues || historicalCorrection) {
           // First application, the series shrank (e.g. a full recompute produced
           // fewer points), or the store handed back a different generation —
           // only setData() is safe.
           s.setData(points.map((p) => ({ time: toLwcTimeMs(p.timeMs), value: p.value })));
+          perf.countSeriesReload();
         } else if (points.length > applied) {
           // Re-flush from one index before `applied`: that point was `last` as of the
           // previous applied state and may have been revised (in-progress-bar upsert)
@@ -1095,6 +1136,8 @@ export class ChartController {
     this.pendingBoundaryFollowMs = null;
     this.viewportInteractionActive = false;
     this.displayedBars = [];
+    this.barHistoryRev = undefined;
+    this.tenSecondDisplay = undefined;
     this.barsMsCache = [];
     this.bandsCache = [];
     this.cachedBarCount = 0;
@@ -1198,6 +1241,8 @@ export class ChartController {
     this.pendingBoundaryFollowMs = null;
     this.viewportInteractionActive = false;
     this.displayedBars = [];
+    this.barHistoryRev = undefined;
+    this.tenSecondDisplay = undefined;
     this.barsMsCache = [];
     this.bandsCache = [];
     this.cachedBarCount = 0;
@@ -1293,9 +1338,22 @@ function findBucketIndex(bars: readonly DisplayBar[], bucketStart: string): numb
 function sameBucketSlots(previous: readonly DisplayBar[], next: readonly DisplayBar[]): boolean {
   return previous.length === next.length && previous.every((bar, i) => Date.parse(bar.bucketStart) === Date.parse(next[i].bucketStart));
 }
-function sameDataGapSlots(previous: readonly DisplayBar[], next: readonly DisplayBar[]): boolean {
-  return previous.length === next.length && previous.every((bar, i) =>
-    Date.parse(bar.bucketStart) === Date.parse(next[i].bucketStart) && bar.dataGap === next[i].dataGap);
+function sameDataGapSlots(previous: readonly DisplayBar[], next: readonly DisplayBar[], from: number): boolean {
+  if (previous.length !== next.length) return false;
+  for (let i = from; i < next.length; i++) {
+    if (Date.parse(previous[i].bucketStart) !== Date.parse(next[i].bucketStart) || previous[i].dataGap !== next[i].dataGap) return false;
+  }
+  return true;
+}
+function lowerBoundMs(times: readonly number[], target: number): number {
+  let from = 0;
+  let to = times.length;
+  while (from < to) {
+    const mid = (from + to) >>> 1;
+    if (times[mid] < target) from = mid + 1;
+    else to = mid;
+  }
+  return from;
 }
 function logicalSlotVisible(index: number, range: { from: number; to: number }): boolean {
   return range.from <= index + 0.5 && range.to >= index - 0.5;

@@ -1,5 +1,11 @@
 import { PaintStore } from "./store";
 import type { Bar, SnapshotMsg, DeltaMsg } from "../wire/contract";
+import { perf } from "../perf/PerfMonitor";
+
+function sameBar(a: Bar, b: Bar): boolean {
+  return a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
+    && a.inProgress === b.inProgress && !!a.gap === !!b.gap && !!a.volumeOnly === !!b.volumeOnly;
+}
 
 // One ordered series per (symbol, timeframe). The last bar may be in-progress
 // (updates in place on every push); it finalizes only when a bar with the same
@@ -14,10 +20,20 @@ export class BarStore extends PaintStore {
   // own rev counter (bumped via markDirty()) still backs the no-arg getRev()
   // global fallback, unchanged.
   private readonly revs = new Map<string, number>();
+  private readonly historyRevs = new Map<string, number>();
 
   private key(symbol: string, timeframe: string): string { return `${symbol}:${timeframe}`; }
 
-  private bumpRev(k: string): void { this.revs.set(k, (this.revs.get(k) ?? 0) + 1); }
+  private bumpRev(k: string, historyChanged = false): void {
+    const rev = (this.revs.get(k) ?? 0) + 1;
+    this.revs.set(k, rev);
+    if (historyChanged) this.historyRevs.set(k, rev);
+    this.markDirty();
+  }
+
+  getHistoryRev(symbol: string, timeframe: string): number {
+    return this.historyRevs.get(this.key(symbol, timeframe)) ?? 0;
+  }
 
   apply(m: SnapshotMsg | DeltaMsg): void {
     if (m.kind === "snapshot") {
@@ -25,9 +41,8 @@ export class BarStore extends PaintStore {
       if (bars.length > 0) {
         const k = this.key(bars[0].symbol, bars[0].timeframe);
         this.series_.set(k, bars);
-        this.bumpRev(k);
+        this.bumpRev(k, true);
       }
-      this.markDirty();
       return;
     }
     if (Array.isArray(m.payload)) {
@@ -36,11 +51,15 @@ export class BarStore extends PaintStore {
     }
     const b = m.payload as Bar;
     const k = this.key(b.symbol, b.timeframe);
-    const arr = this.series_.get(k) ?? [];
+    let arr = this.series_.get(k) ?? [];
     const last = arr[arr.length - 1];
     if (!last || b.bucketStart > last.bucketStart) {
       arr.push(b); // common case: new bucket at the tail (or first bar ever)
     } else if (b.bucketStart === last.bucketStart) {
+      if (sameBar(last, b)) {
+        perf.countUnchanged();
+        return;
+      }
       arr[arr.length - 1] = b; // upsert in place (in-progress update or finalize)
     } else {
       // Out-of-order delta (reconnect replay, a late tick belonging to an earlier
@@ -49,24 +68,31 @@ export class BarStore extends PaintStore {
       // time) never sees bucketStart go backwards.
       const idx = arr.findIndex((x) => x.bucketStart === b.bucketStart);
       if (idx >= 0) {
+        if (sameBar(arr[idx], b)) {
+          perf.countUnchanged();
+          return;
+        }
+        arr = arr.slice();
         arr[idx] = b; // late revision to an already-recorded earlier bucket
       } else {
+        arr = arr.slice();
         let i = arr.length - 1;
         while (i >= 0 && arr[i].bucketStart > b.bucketStart) i--;
         arr.splice(i + 1, 0, b);
       }
     }
     this.series_.set(k, arr);
-    this.bumpRev(k);
-    this.markDirty();
+    this.bumpRev(k, last !== undefined && b.bucketStart < last.bucketStart);
   }
 
   series(symbol: string, timeframe: string): Bar[] {
     const k = this.key(symbol, timeframe);
     const all = this.series_.get(k) ?? [];
     const range = this.visible.get(k);
-    if (!range) return all;
-    return all.filter((b) => { const ms = Date.parse(b.bucketStart); return ms >= range.fromMs && ms < range.toMs; });
+    if (!range || all.length === 0) return all;
+    const from = Date.parse(all[0].bucketStart) >= range.fromMs ? 0 : this.countBefore(symbol, timeframe, range.fromMs);
+    const to = Date.parse(all[all.length - 1].bucketStart) < range.toMs ? all.length : this.countBefore(symbol, timeframe, range.toMs);
+    return from === 0 && to === all.length ? all : all.slice(from, to);
   }
 
   latestBar(symbol: string, timeframe: string): Bar | undefined {
@@ -92,11 +118,13 @@ export class BarStore extends PaintStore {
         ? { fromMs: Math.min(current.fromMs, fromMs), toMs: Math.max(current.toMs, toMs) }
         : { fromMs, toMs });
     }
-    this.bumpRev(k); this.markDirty();
+    this.bumpRev(k, true);
   }
 
   selectWindow(symbol: string, timeframe: string, fromMs: number, toMs: number): void {
-    const k = this.key(symbol, timeframe); this.visible.set(k, { fromMs, toMs }); this.bumpRev(k); this.markDirty();
+    const k = this.key(symbol, timeframe);
+    this.visible.set(k, { fromMs, toMs });
+    this.bumpRev(k, true);
   }
 
   expandWindow(symbol: string, timeframe: string, fromMs: number, toMs: number): void {
@@ -105,10 +133,13 @@ export class BarStore extends PaintStore {
     this.visible.set(k, current
       ? { fromMs: Math.min(current.fromMs, fromMs), toMs: Math.max(current.toMs, toMs) }
       : { fromMs, toMs });
-    this.bumpRev(k); this.markDirty();
+    this.bumpRev(k, true);
   }
 
-  clearSelection(symbol: string, timeframe: string): void { this.visible.delete(this.key(symbol, timeframe)); }
+  clearSelection(symbol: string, timeframe: string): void {
+    const k = this.key(symbol, timeframe);
+    if (this.visible.delete(k)) this.bumpRev(k, true);
+  }
 
   countBefore(symbol: string, timeframe: string, timeMs: number): number {
     const all = this.series_.get(this.key(symbol, timeframe)) ?? [];
@@ -163,7 +194,6 @@ export class BarStore extends PaintStore {
     if (fresh.length === 0) return;
     fresh.sort((a, b) => (a.bucketStart < b.bucketStart ? -1 : a.bucketStart > b.bucketStart ? 1 : 0));
     this.series_.set(k, [...fresh, ...arr]);
-    this.bumpRev(k);
-    this.markDirty();
+    this.bumpRev(k, true);
   }
 }

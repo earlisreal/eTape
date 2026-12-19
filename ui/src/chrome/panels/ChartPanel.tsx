@@ -865,6 +865,10 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     let lastIndicatorsRev = -1;
     let lastFillsRev = -1;
     let lastDrawingsRev = -1;
+    let overlaySymbol = "";
+    let overlayTimeframe = "";
+    let paintedFillsRev = -1;
+    let paintedDrawingsRev = -1;
     let lastWallBucket = -1;
     let lastOpenDStatus = "";
     let lastBoundaryTraceKey = "";
@@ -880,6 +884,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     let lastPaneSig = "";
     const off = scheduler.register({
       id: `chart:${config.id}`,
+      perfLabel: () => `Chart ${tfRef.current}`,
       isDirty: () => {
         const barsRev = stores.bars.getRev(currentSymbol, tfRef.current)
           + (tfRef.current === "D" ? stores.bars.getRev(currentSymbol, "1m") : 0);
@@ -923,11 +928,11 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       paint: () => {
         const browserNowMs = Date.now();
         const nowMs = currentSymbol.startsWith("PERP.") ? browserNowMs : stores.marketClock.nowMs();
-        if (chartSnapshotLoaded) controller.sync(nowMs);
+        const rawBars = chartSnapshotLoaded ? stores.bars.series(currentSymbol, tfRef.current) : [];
+        if (chartSnapshotLoaded) controller.sync(nowMs, rawBars);
         refreshProfile();
         refreshExtremaRef.current?.();
-        const paintedBars = chartSnapshotLoaded ? stores.bars.series(currentSymbol, tfRef.current) : [];
-        if (pendingFirstPaint && pendingFirstPaint.symbol === currentSymbol && pendingFirstPaint.timeframe === tfRef.current && paintedBars.length > 0) {
+        if (pendingFirstPaint && pendingFirstPaint.symbol === currentSymbol && pendingFirstPaint.timeframe === tfRef.current && rawBars.length > 0) {
           const timing = pendingFirstPaint;
           pendingFirstPaint = null;
           firstPaintLogFrame = requestAnimationFrame(() => {
@@ -935,7 +940,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
             uiLog.debug("chart first bars painted", {
               symbol: timing.symbol,
               timeframe: timing.timeframe,
-              bars: paintedBars.length,
+              bars: rawBars.length,
               elapsedMs: Math.round((performance.now() - timing.startedAt) * 10) / 10,
             });
           });
@@ -951,7 +956,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
           const marketBoundaryMs = bucketStartMs(nowMs, timeframe, currentSymbol);
           const traceKey = `${currentSymbol}|${timeframe}|${marketBoundaryMs}`;
           if (traceKey !== lastBoundaryTraceKey) {
-            const rawTail = stores.bars.series(currentSymbol, timeframe).at(-1);
+            const rawTail = rawBars.at(-1);
             const rawTailMs = rawTail ? Date.parse(rawTail.bucketStart) : NaN;
             const browserBoundaryMs = bucketStartMs(browserNowMs, timeframe, currentSymbol);
             const clock = stores.marketClock.snapshot();
@@ -978,11 +983,24 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
             lastBoundaryTraceKey = traceKey;
           }
         }
-        controller.setFills(aggregateFillMarkers(stores.fills.forSymbolFills(currentSymbol), tfRef.current as Timeframe));
-        drawings.setDrawings(stores.drawings.forSymbol(currentSymbol));
+        const symbolChanged = currentSymbol !== overlaySymbol;
+        if (symbolChanged || overlayTimeframe !== tfRef.current || paintedFillsRev !== lastFillsRev) {
+          controller.setFills(aggregateFillMarkers(stores.fills.forSymbolFills(currentSymbol), tfRef.current as Timeframe));
+          paintedFillsRev = lastFillsRev;
+        }
+        if (symbolChanged || paintedDrawingsRev !== lastDrawingsRev) {
+          drawings.setDrawings(stores.drawings.forSymbol(currentSymbol));
+          paintedDrawingsRev = lastDrawingsRev;
+        }
+        overlaySymbol = currentSymbol;
+        overlayTimeframe = tfRef.current;
         drawings.setBars(controller.barsMs(), timeframeToMs(tfRef.current as Timeframe));
         drawings.requestUpdate();
         if (remoteCursor) renderRemoteCrosshair(remoteCursor);
+        if (legendFrame !== null) {
+          cancelAnimationFrame(legendFrame);
+          legendFrame = null;
+        }
         updateLegend();
         refreshSelRef.current?.();
         const heights = facade.paneHeights();
@@ -996,7 +1014,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         // Anchor on the newest eligible raw exchange bar, not only an
         // in-progress tail. Quiet/delayed buckets retain the last confirmed
         // same-day price while the active ET session remains open.
-        const rawBars = chartSnapshotLoaded ? stores.bars.series(currentSymbol, tfRef.current) : [];
         const candidate = latestEligibleCountdownBar(rawBars, tfRef.current as Timeframe, nowMs);
         const y = candidate ? facade.priceToCoordinate(candidate.c) : null;
         const next = candidate && y != null && Number.isFinite(y) ? { y, up: candidate.c >= candidate.o, price: candidate.c } : null;

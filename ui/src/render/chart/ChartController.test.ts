@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   ChartController, LEFT_PAD_BARS, bandsFromBars, fillEmptyTenSecondSlots,
   type BarReader, type IndicatorController, type CommandSender,
@@ -10,6 +10,7 @@ import type { Bar } from "../../wire/contract";
 import { defaultVolumeIndicator, withDefaultParams } from "./indicatorSeries";
 import type { Band } from "./sessions";
 import { IndicatorStore } from "../../data/IndicatorStore";
+import { BarStore } from "../../data/BarStore";
 
 function fakeSeries(onAppend?: () => void): LwcSeries & { calls: string[]; updates: unknown[]; setDataCalls: unknown[][]; orderCalls: number[]; optionCalls: unknown[];
   priceLines: Array<{ options: Record<string, unknown>; removed: boolean }> } {
@@ -166,6 +167,59 @@ const make10s = (reader: BarReader, cmd = commandSpy()) => {
   addVolume(ctrl);
   return { facade, ctrl, cmd };
 };
+
+it("updates the forming 10-second candle without reclassifying completed candles", () => {
+  const store = new BarStore();
+  const now = Date.parse("2026-12-18T16:15:02Z");
+  const bars = Array.from({ length: 1_000 }, (_, i) =>
+    tenSecondBar(new Date(now - 2_000 - (999 - i) * 10_000).toISOString(), 10, i === 999));
+  store.apply({ kind: "snapshot", topic: "md.bars", payload: bars });
+  const { ctrl } = make10s(store);
+  ctrl.sync(now);
+  const latest = { ...bars[999], c: 11, h: 11, v: 120 };
+  store.apply({ kind: "delta", topic: "md.bars", payload: latest });
+  const format = vi.spyOn(Intl.DateTimeFormat.prototype, "formatToParts");
+  try {
+    ctrl.sync(now + 1000);
+    expect(ctrl.displayBars().at(-1)).toEqual(latest);
+    expect(format.mock.calls.length).toBeLessThan(20);
+  } finally {
+    format.mockRestore();
+  }
+});
+
+it("matches a fresh 10-second projection through a boundary, outage, and late real candle", () => {
+  const store = new BarStore();
+  const now = Date.parse("2026-11-02T14:30:00Z"); // the first open after the fall clock change
+  const makeBar = (offset: number, price: number, extra?: Partial<Bar>) =>
+    ({ ...tenSecondBar(new Date(now + offset).toISOString(), price), ...extra });
+  store.apply({ kind: "snapshot", topic: "md.bars", payload: [
+    makeBar(-40_000, 100), makeBar(-20_000, 101), makeBar(-10_000, 101),
+  ] });
+  let down = false;
+  const { ctrl } = make10sWithViewport(store, () => down);
+  function check(ms: number, suspend = false) {
+    ctrl.sync(now + ms);
+    expect(ctrl.displayBars()).toEqual(fillEmptyTenSecondSlots(store.series("US.AAPL", "10s"), now + ms, suspend));
+  }
+  function push(offset: number, price: number, extra?: Partial<Bar>) {
+    store.apply({ kind: "delta", topic: "md.bars", payload: makeBar(offset, price, extra) });
+  }
+  check(0);
+  push(0, 102);
+  push(30_000, 102, { volumeOnly: true });
+  check(10_000);
+  check(35_000);
+  push(10_000, 103);
+  push(30_000, 104, { volumeOnly: true });
+  check(35_000);
+  down = true;
+  check(55_000, true);
+  down = false;
+  check(55_000, true);
+  push(60_000, 105, { gap: true, inProgress: true });
+  check(60_000);
+});
 const make10sWithViewport = (reader: BarReader, openDDown = () => false) => {
   const facade = fakeFacade();
   const ctrl = new ChartController(facade, LIGHT, { symbol: "US.AAPL", timeframe: "10s" },
@@ -1444,6 +1498,41 @@ describe("ChartController", () => {
 
     expect(ind.calls.filter((c) => c === "update")).toHaveLength(1); // revision pushed via update()
     expect(ind.calls.filter((c) => c === "setData")).toHaveLength(1); // not a redundant full setData
+  });
+
+  it("keeps an unchanged VWAP point on screen without loading the series again", () => {
+    const indicators = new IndicatorStore();
+    const key = "vwap-1";
+    const point = { timeMs: 2_000, value: 2 };
+    indicators.apply({ kind: "snapshot", topic: "md.indicator", key, payload: [{ timeMs: 1_000, value: 1 }, point] });
+    const { facade, ctrl } = make(barReaderOf([]), commandSpy(), indicators);
+    ctrl.addIndicator({ instanceId: key, type: "VWAP", params: {} });
+    ctrl.sync();
+    indicators.apply({ kind: "delta", topic: "md.indicator", key, payload: { ...point } });
+    ctrl.sync();
+    expect(facade.created.find((entry) => entry.kind === "line")!.series.calls).toEqual(["setData"]);
+  });
+
+  it("shows a historical correction and newer VWAP value in both chart readers", () => {
+    const indicators = new IndicatorStore();
+    const key = "vwap-1";
+    const addPoint = (timeMs: number, value: number) =>
+      indicators.apply({ kind: "delta", topic: "md.indicator", key, payload: { timeMs, value } });
+    addPoint(1_000, 1);
+    addPoint(2_000, 2);
+    const charts = [1, 2].map(() => make(barReaderOf([]), commandSpy(), indicators));
+    for (const { ctrl } of charts) {
+      ctrl.addIndicator({ instanceId: key, type: "VWAP", params: {} });
+      ctrl.sync();
+    }
+    addPoint(1_000, 3);
+    addPoint(2_000, 4);
+    for (const { ctrl, facade } of charts) {
+      ctrl.sync();
+      expect(facade.created.find((entry) => entry.kind === "line")!.series.setDataCalls.at(-1)).toEqual([
+        { time: 1, value: 3 }, { time: 2, value: 4 },
+      ]);
+    }
   });
 
   it("growth that also revises the previously-last point (two deltas in one missed window) re-flushes both", () => {

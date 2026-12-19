@@ -1,5 +1,6 @@
 import { PaintStore } from "./store";
 import type { SnapshotMsg, DeltaMsg } from "../wire/contract";
+import { perf } from "../perf/PerfMonitor";
 
 export interface IndicatorPoint { timeMs: number; value: number }
 
@@ -13,9 +14,17 @@ export class IndicatorStore extends PaintStore {
   // rev counter (bumped via markDirty()) still backs the no-arg getRev()
   // global fallback, unchanged.
   private readonly revs = new Map<string, number>();
+  private readonly historyRevs = new Map<string, number>();
   private readonly visible = new Map<string, { fromMs: number; toMs: number }>();
 
-  private bumpRev(id: string): void { this.revs.set(id, (this.revs.get(id) ?? 0) + 1); }
+  private bumpRev(id: string, historyChanged = false): void {
+    const rev = (this.revs.get(id) ?? 0) + 1;
+    this.revs.set(id, rev);
+    if (historyChanged) this.historyRevs.set(id, rev);
+    this.markDirty();
+  }
+
+  getHistoryRev(id: string): number { return this.historyRevs.get(id) ?? 0; }
 
   apply(m: SnapshotMsg | DeltaMsg): void {
     const id = m.key ?? "";
@@ -24,8 +33,7 @@ export class IndicatorStore extends PaintStore {
       for (const point of m.payload as IndicatorPoint[]) byTime.set(point.timeMs, point);
       const pts = [...byTime.values()].sort((a, b) => a.timeMs - b.timeMs);
       this.byInstance.set(id, pts);
-      this.bumpRev(id);
-      this.markDirty();
+      this.bumpRev(id, true);
       return;
     }
     const pt = m.payload as IndicatorPoint;
@@ -36,18 +44,26 @@ export class IndicatorStore extends PaintStore {
     } else {
       let i = arr.length - 1;
       while (i >= 0 && arr[i].timeMs > pt.timeMs) i--;
-      if (i >= 0 && arr[i].timeMs === pt.timeMs) arr[i] = pt;
-      else arr.splice(i + 1, 0, pt);
+      if (i >= 0 && arr[i].timeMs === pt.timeMs) {
+        if (arr[i].value === pt.value) {
+          perf.countUnchanged();
+          return;
+        }
+        arr[i] = pt;
+      } else {
+        arr.splice(i + 1, 0, pt);
+      }
     }
     this.byInstance.set(id, arr);
-    this.bumpRev(id);
-    this.markDirty();
+    this.bumpRev(id, last !== undefined && pt.timeMs < last.timeMs);
   }
 
   series(instanceId: string): IndicatorPoint[] {
     const all = this.byInstance.get(instanceId) ?? [];
     const range = this.visible.get(instanceId);
-    return range ? all.filter((p) => p.timeMs >= range.fromMs && p.timeMs < range.toMs) : all;
+    if (!range || all.length === 0) return all;
+    if (all[0].timeMs >= range.fromMs && all[all.length - 1].timeMs < range.toMs) return all;
+    return all.filter((p) => p.timeMs >= range.fromMs && p.timeMs < range.toMs);
   }
 
   mergeWindow(instanceId: string, points: IndicatorPoint[], fromMs: number, toMs: number, select = true): void {
@@ -55,7 +71,7 @@ export class IndicatorStore extends PaintStore {
     for (const point of points) byTime.set(point.timeMs, point);
     this.byInstance.set(instanceId, [...byTime.values()].sort((a, b) => a.timeMs - b.timeMs));
     if (select) this.visible.set(instanceId, { fromMs, toMs });
-    this.bumpRev(instanceId); this.markDirty();
+    this.bumpRev(instanceId, true);
   }
 
   expandWindow(instanceId: string, fromMs: number, toMs: number): void {
@@ -63,7 +79,7 @@ export class IndicatorStore extends PaintStore {
     this.visible.set(instanceId, current
       ? { fromMs: Math.min(current.fromMs, fromMs), toMs: Math.max(current.toMs, toMs) }
       : { fromMs, toMs });
-    this.bumpRev(instanceId); this.markDirty();
+    this.bumpRev(instanceId, true);
   }
 
   // Drop a series' points — called on symbol/timeframe switch so the previous
@@ -76,8 +92,7 @@ export class IndicatorStore extends PaintStore {
     // the points. Keeping it would filter a newly re-specified indicator through
     // the previous timeframe's window before the follow-up query lands.
     this.visible.delete(instanceId);
-    this.bumpRev(instanceId);
-    this.markDirty();
+    this.bumpRev(instanceId, true);
   }
 
   /**

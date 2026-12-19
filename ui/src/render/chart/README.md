@@ -116,6 +116,14 @@ runs with `npm test`.
 
 ## Visible high/low
 
+Chart updates reuse the selected history and apply ordinary forming-candle
+and indicator changes to the current point. Identical deltas leave the
+series revision alone. Store revisions for older corrections and replacements
+stay visible to every chart that reads the store. The 10s controller reuses
+the unchanged display prefix during normal streaming and recomputes the
+affected suffix. History replacement, uncertain continuity and clock or feed
+changes can still rebuild from the full series.
+
 The chart controller projects the eligible high/low anchors from its displayed
 bars and current visible logical range. `VisibleExtremaPrimitive` renders the
 projection imperatively on the main price series, so live updates and viewport
