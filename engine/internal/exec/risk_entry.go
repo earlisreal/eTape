@@ -158,7 +158,7 @@ func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry, immediat
 	if phase != session.PreMarket && phase != session.RTH && phase != session.PostMarket {
 		return blocked("risk entry is unavailable outside PRE/RTH/POST")
 	}
-	if !c.state.PositionsReady(cm.Venue) || c.state.Venue(cm.Venue).FlattenPending {
+	if !c.state.PositionsReady(cm.Venue) || c.state.Venue(cm.Venue).FlattenPending || c.riskPositionUncertain(cm.Venue, cm.Symbol) {
 		return blocked("position data unavailable or flatten pending")
 	}
 	vs := c.state.Venue(cm.Venue)

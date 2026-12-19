@@ -68,6 +68,13 @@ func (p *closedOrders) apply(ev Event, seq int64) []ClosedOrder {
 		return p.replace(e, seq)
 	case OrderActionChanged:
 		p.mutate(e.V, e.OID, e.Ts, func(o *Order) { action := e.Action; o.Action = &action })
+	case HeldOrderChanged:
+		p.mutate(e.V, e.OID, e.Ts, func(o *Order) {
+			o.Held = &e.Held
+			if e.Action != nil {
+				o.Action = e.Action
+			}
+		})
 	}
 	return nil
 }
@@ -113,6 +120,11 @@ func (p *closedOrders) terminal(v VenueID, id string, ts int64, status OrderStat
 func (p *closedOrders) fill(e OrderFilled) []ClosedOrder {
 	o, ok := p.active[e.F.OrderID]
 	if !ok {
+		old := p.rows[e.F.OrderID].Order
+		if old.Venue == e.F.Venue && keepsCanceledAfterFill(old, e) {
+			old.ExecutedQty, old.LeavesQty, old.AvgFillPrice, old.UpdatedMs = e.CumQty, 0, e.AvgPrice, e.F.TsMs
+			return []ClosedOrder{p.close(old, old.ID)}
+		}
 		o = Order{Venue: e.F.Venue, ID: e.F.OrderID, Symbol: e.F.Symbol, Side: e.F.Side, CreatedMs: e.F.TsMs}
 	}
 	o.ExecutedQty = e.CumQty

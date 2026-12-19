@@ -474,6 +474,7 @@ func (c *Core) Recover(ctx context.Context) error {
 			}
 		}
 		c.state.ReconcileExternalOpenOrders(v, externalOrders)
+		c.state.Venue(v).flattenBaselineReady = true
 		c.maybeClearFlattenPending(v)
 	}
 	if hs, ok := c.store.(orderHistoryByIDStore); ok {
@@ -996,7 +997,7 @@ func (c *Core) applyPositionFill(e OrderFilled, prior Order, hadPrior bool) {
 }
 
 func (c *Core) applyPositionEffect(e BrokerPositionEffect) bool {
-	if !c.state.PositionsReady(e.Venue) || e.Symbol == "" || e.Qty <= 0 {
+	if !c.state.PositionsReady(e.Venue) || e.Symbol == "" || e.Qty <= 0 || c.riskPositionUncertain(e.Venue, e.Symbol) {
 		return false
 	}
 	if e.ExecID != "" {
@@ -1338,6 +1339,9 @@ func (c *Core) checkSellLeaves(req OrderRequest, leaves float64, excludeID strin
 }
 
 func (c *Core) sellLeavesCheck(req OrderRequest, leaves float64, excludeID string) (available float64, reason string) {
+	if c.riskPositionUncertain(req.Venue, req.Symbol) {
+		return 0, riskPositionUnverified
+	}
 	if c.trailPositionChecks[req.Venue] != nil {
 		return 0, "position attribution pending; reconcile orders and positions"
 	}
@@ -1615,14 +1619,15 @@ func (c *Core) handleFlatten(ctx context.Context, cm Flatten) CmdAck {
 	if c.state.VenueHasReducingCommitments(cm.Venue) {
 		return CmdAck{Accepted: false, Reason: "cancel or resolve working SELL/COVER orders before flattening"}
 	}
-	if err := c.appendAndFold(FlattenPendingChanged{V: cm.Venue, Pending: true, Ts: c.now()}, SrcLocal); err != nil {
+	attemptID := c.idgen.Next()
+	if err := c.appendAndFold(FlattenPendingChanged{V: cm.Venue, Pending: true, AttemptID: attemptID, Ts: c.now()}, SrcLocal); err != nil {
 		return CmdAck{Accepted: false, Reason: "event append failed: " + err.Error()}
 	}
 	c.pauseHeldReducingVenue(cm.Venue, "venue flatten requested; resume manually after reconciliation")
 	vs.flattenInFlight = true
 	go func() {
 		select {
-		case c.bevents <- flattenOutcome{venue: cm.Venue, err: b.Flatten(ctx)}:
+		case c.bevents <- flattenOutcome{venue: cm.Venue, attemptID: attemptID, err: b.Flatten(ctx)}:
 		case <-ctx.Done():
 		}
 	}()
@@ -1714,11 +1719,7 @@ func (c *Core) emitStatus() {
 func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 	switch result := be.(type) {
 	case flattenOutcome:
-		c.state.Venue(result.venue).flattenInFlight = false
-		if result.err != nil {
-			slog.Warn("exec: flatten failed", "venue", result.venue, "err", result.err)
-		}
-		c.readFlattenSnapshot(ctx, result.venue, errors.Is(result.err, ErrFlattenRejected), 1)
+		c.handleFlattenOutcome(ctx, result)
 		return
 	case flattenReconcileResult:
 		c.finishFlattenSnapshot(ctx, result)
@@ -1836,11 +1837,14 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 	case Event: // order-lifecycle or StreamGap — persist + fold + emit
 		before := c.order(e.OrderID())
 		fill, filled := e.(OrderFilled)
+		retiredExitFill := false
 		var beforeQty float64
 		if filled {
 			beforeQty = c.state.VenuePositionShares(fill.F.Venue, fill.F.Symbol)
 			if before.RiskEntryID != "" && c.isRetiredRiskOrder(before) {
-				// The closing position update may already include this exit.
+				// A fill racing cancellation may belong to the closed cycle or
+				// change subsequent exposure. Only a new baseline can tell.
+				retiredExitFill = !fill.PositionFromSnapshot && fill.CumQty > before.ExecutedQty
 				fill.PositionFromSnapshot = true
 				e = fill
 				if fill.CumQty > before.ExecutedQty {
@@ -1858,6 +1862,9 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 		if err := c.appendAndFold(e, SrcWS); err != nil {
 			slog.Error("exec: append broker event failed", "kind", e.Kind(), "err", err)
 			return
+		}
+		if retiredExitFill {
+			c.markRiskPositionUncertain(fill.F.Venue, fill.F.Symbol)
 		}
 		if gap, ok := e.(StreamGap); ok {
 			c.setPositionsReady(gap.V, false)
@@ -1926,6 +1933,10 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 		}
 		c.positionOpens.reconcilePositions(e.V, e.Positions)
 		c.state.ReconcilePositions(e.V, e.Positions)
+		c.clearUncertainRiskPositions(e.V, "")
+		if vs := c.state.Venue(e.V); vs.flattenAllowResidual {
+			vs.flattenPositionsSeen = true
+		}
 		if c.state.PositionsReady(e.V) {
 			c.checkFlatRiskProtection(ctx, e.V, "")
 		}
@@ -1946,6 +1957,7 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 			return
 		}
 		c.state.ReconcilePosition(p)
+		c.clearUncertainRiskPositions(p.Venue, p.Symbol)
 		c.protectionRevision[p.Venue]++
 		c.checkFlatRiskProtection(ctx, p.Venue, p.Symbol)
 		c.emitProjectedPosition(p)
@@ -1990,6 +2002,9 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 			c.confirmImmediateWorking(ctx, o.ID)
 		}
 		c.setPositionsReady(e.V, true)
+		if vs := c.state.Venue(e.V); vs.flattenPositionsSeen {
+			vs.flattenBaselineReady = true
+		}
 		c.checkFlatRiskProtection(ctx, e.V, "")
 		c.syncRiskVenue(ctx, e.V)
 		c.maybeClearFlattenPending(e.V)
@@ -2046,7 +2061,11 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 		}
 		c.emitProjectedAccount(v)
 		if !e.observational {
+			c.clearUncertainRiskPositions(v, "")
 			c.setPositionsReady(v, true)
+			if vs := c.state.Venue(v); vs.flattenAllowResidual {
+				vs.flattenBaselineReady = true
+			}
 			c.syncPerpetualProtection(ctx, v)
 			c.checkPerpetualRiskStops(ctx, "")
 			c.checkFlatRiskProtection(ctx, v, "")
@@ -2070,6 +2089,10 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 }
 
 func (c *Core) setPositionsReady(v VenueID, ready bool) {
+	if !ready {
+		vs := c.state.Venue(v)
+		vs.flattenPositionsSeen, vs.flattenBaselineReady = false, false
+	}
 	if c.state.PositionsReady(v) == ready {
 		return
 	}
@@ -2082,7 +2105,7 @@ func (c *Core) maybeClearFlattenPending(v VenueID) {
 	if !vs.FlattenPending || vs.flattenInFlight || !vs.PositionsReady {
 		return
 	}
-	if !c.state.FlattenReconciled(v) && (!vs.flattenAllowResidual || c.state.VenueHasReducingCommitments(v)) {
+	if !c.state.FlattenReconciled(v) && (!vs.flattenAllowResidual || !vs.flattenBaselineReady) {
 		return
 	}
 	if err := c.appendAndFold(FlattenPendingChanged{V: v, Pending: false, Ts: c.now()}, SrcReconcile); err != nil {

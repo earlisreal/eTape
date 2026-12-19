@@ -8,6 +8,7 @@ import (
 
 const riskCycleClosed = "position closed or reversed"
 const riskCycleUnverified = "original Position Cycle unverified; review Orders and Positions"
+const riskPositionUnverified = "position awaiting broker reconciliation after protective exit"
 
 type riskCycleClose struct {
 	Fills     map[string]float64 `json:"fills"`
@@ -80,6 +81,34 @@ func (c *Core) isRetiredRiskOrder(order Order) bool {
 		slices.Contains(owner.RiskEntry.CycleClose.CancelIDs, order.ID)
 }
 
+func (c *Core) markRiskPositionUncertain(venue VenueID, symbol string) {
+	check := c.protectionChecks[venue]
+	if check == nil {
+		check = &protectionCheck{}
+		c.protectionChecks[venue] = check
+	}
+	if check.uncertainPositions == nil {
+		check.uncertainPositions = make(map[string]bool)
+	}
+	check.uncertainPositions[symbol] = true
+	check.nextMs = 0
+}
+
+func (c *Core) riskPositionUncertain(venue VenueID, symbol string) bool {
+	check := c.protectionChecks[venue]
+	return check != nil && check.uncertainPositions[symbol]
+}
+
+func (c *Core) clearUncertainRiskPositions(venue VenueID, symbol string) {
+	if check := c.protectionChecks[venue]; check != nil {
+		if symbol == "" {
+			clear(check.uncertainPositions)
+		} else {
+			delete(check.uncertainPositions, symbol)
+		}
+	}
+}
+
 func (c *Core) checkFlatRiskProtection(ctx context.Context, venue VenueID, symbol string) {
 	if err := c.retireFlatRiskProtection(ctx, venue, symbol); err != nil {
 		c.syslog("exec.risk", err.Error())
@@ -138,6 +167,11 @@ func (c *Core) checkPendingRiskLateExits(ctx context.Context) {
 			continue
 		}
 		vs := c.state.Venue(entry.Venue)
+		qty := normalizedStockQuantity(entry.Symbol, pending.qty)
+		protection := OrderRequest{Venue: entry.Venue, Symbol: entry.Symbol, Side: riskExitSide(entry.Side)}
+		if ok, _ := c.checkSellLeaves(protection, qty, ""); !ok {
+			continue
+		}
 		if slices.ContainsFunc(risk.CycleClose.CancelIDs, func(orderID string) bool {
 			o := vs.Orders[orderID]
 			return o.RiskEntryID == id && o.Working()
@@ -147,7 +181,7 @@ func (c *Core) checkPendingRiskLateExits(ctx context.Context) {
 		stop := vs.Orders[risk.StopID]
 		delete(c.pendingRiskLateExits, id)
 		if stop.Held != nil && stop.Held.DeadlineMs > c.now() {
-			c.submitRiskLateExit(ctx, entry, stop, normalizedStockQuantity(entry.Symbol, pending.qty), false)
+			c.submitRiskLateExit(ctx, entry, stop, qty, false)
 		}
 	}
 }

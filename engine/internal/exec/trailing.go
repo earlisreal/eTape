@@ -335,7 +335,7 @@ func (c *Core) advanceTrail(ctx context.Context, o Order, p EligiblePrint, delib
 }
 
 func (c *Core) advanceTrailPrice(ctx context.Context, o Order, p EligiblePrint, deliberate bool, confirmation string) {
-	if c.state.Venue(o.Venue).FlattenPending {
+	if c.state.Venue(o.Venue).FlattenPending || c.riskPositionUncertain(o.Venue, o.Symbol) {
 		return
 	}
 	adverse := confirmation != ""

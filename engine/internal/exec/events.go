@@ -109,7 +109,8 @@ type FlattenPendingChanged struct {
 	V             VenueID
 	Pending       bool
 	Ts            int64
-	AllowResidual bool `json:",omitempty"`
+	AllowResidual bool   `json:",omitempty"`
+	AttemptID     string `json:",omitempty"`
 }
 
 func (OrderSubmitted) isExecEvent()        {}

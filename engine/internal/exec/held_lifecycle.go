@@ -313,7 +313,8 @@ func (c *Core) activateHeldAt(ctx context.Context, o Order, trigger EligiblePrin
 	if o.Held == nil || !o.Working() || o.Held.Phase == HeldActivating || o.Held.Phase == HeldWorking || o.Held.CancelRequested || o.Held.Trail != nil && (o.Held.Trail.Retired || !o.Held.Trail.Config.Sessions.allows(c.clk.Now())) {
 		return
 	}
-	if (o.RiskEntry != nil || o.RiskEntryID != "" || o.Held.Trail != nil) && c.state.Venue(o.Venue).FlattenPending {
+	if (o.RiskEntry != nil || o.RiskEntryID != "" || o.Held.Trail != nil) &&
+		(c.state.Venue(o.Venue).FlattenPending || c.riskPositionUncertain(o.Venue, o.Symbol)) {
 		return
 	}
 	if o.Held.DeadlineMs <= c.now() {

@@ -12,6 +12,9 @@ type VenueState struct {
 	FlattenPending       bool
 	flattenInFlight      bool
 	flattenAllowResidual bool
+	flattenAttemptID     string
+	flattenPositionsSeen bool
+	flattenBaselineReady bool
 	Account              AccountSnapshot
 }
 
@@ -196,8 +199,12 @@ func (s *State) Apply(ev Event) {
 		// A gap marker: reconcile (Core) resolves state against a fresh snapshot.
 		// The fold records nothing here; the marker exists for audit + replay.
 	case FlattenPendingChanged:
+		venue := s.Venue(e.V)
+		if venue.flattenAttemptID != e.AttemptID || !e.Pending {
+			venue.flattenPositionsSeen, venue.flattenBaselineReady = false, false
+		}
 		s.SetFlattenPending(e.V, e.Pending)
-		s.Venue(e.V).flattenAllowResidual = e.AllowResidual
+		venue.flattenAttemptID, venue.flattenAllowResidual = e.AttemptID, e.AllowResidual
 	}
 }
 
@@ -226,8 +233,7 @@ func (s *State) applyFill(e OrderFilled) {
 	o.LeavesQty = e.LeavesQty
 	o.AvgFillPrice = e.AvgPrice
 	confirmSubmitAction(&o)
-	if o.Status == StatusCanceled && e.CumQty < o.Qty &&
-		(o.RiskEntry != nil && o.RiskEntry.Immediate != nil || o.Held != nil && o.Held.CancelRequested) {
+	if keepsCanceledAfterFill(o, e) {
 		// A fill report can carry the remaining quantity from before an
 		// authoritative cancellation. The fill updates exposure only.
 		o.LeavesQty = 0
@@ -238,6 +244,11 @@ func (s *State) applyFill(e OrderFilled) {
 	}
 	o.UpdatedMs = e.F.TsMs
 	vs.Orders[o.ID] = o
+}
+
+func keepsCanceledAfterFill(o Order, e OrderFilled) bool {
+	return o.Status == StatusCanceled && e.CumQty < o.Qty &&
+		(o.RiskEntry != nil && o.RiskEntry.Immediate != nil || o.Held != nil && o.Held.CancelRequested)
 }
 
 // Replay folds a full log from empty state — the boot path and the property-test

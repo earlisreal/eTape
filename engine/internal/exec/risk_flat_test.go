@@ -63,6 +63,23 @@ func TestStockRiskFlatCancelsPartialEntryAndClosesProvenLateFill(t *testing.T) {
 	fill.PositionExecID = "late-fill"
 	b.ev <- fill
 	b.ev <- fill
+	deadline := time.After(time.Second)
+history:
+	for {
+		select {
+		case update := <-c.Updates():
+			if row, ok := update.(ClosedOrderUpdate); ok && row.ClosedOrder.Order.ID == entry.ID &&
+				row.ClosedOrder.Order.ExecutedQty == 45 {
+				canceled := row.ClosedOrder.Order
+				if canceled.Status != StatusCanceled || canceled.Action == nil || canceled.Action.Phase != ActionConfirmed {
+					t.Fatalf("wrong late fill history: %+v", canceled)
+				}
+				break history
+			}
+		case <-deadline:
+			t.Fatal("closed order history did not record late fill")
+		}
+	}
 	waitOrder(t, c, entry.ID, func(o Order) bool { return o.Status == StatusCanceled && o.ExecutedQty == 45 })
 	select {
 	case exit := <-b.submits:

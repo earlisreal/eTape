@@ -12,13 +12,14 @@ import (
 const protectionCheckInterval = 15 * time.Second
 
 type protectionCheck struct {
-	inFlight      bool
-	verified      bool
-	failed        bool
-	revision      uint64
-	nextMs        int64
-	reconcileFlat bool
-	warnings      []ProtectionWarning
+	inFlight           bool
+	verified           bool
+	failed             bool
+	revision           uint64
+	nextMs             int64
+	reconcileFlat      bool
+	uncertainPositions map[string]bool
+	warnings           []ProtectionWarning
 }
 
 type protectionCheckResult struct {
@@ -129,10 +130,14 @@ func (c *Core) refreshProtectionWarnings(ctx context.Context) {
 			warnings = c.perpetualProtectionWarnings(v, b)
 		} else {
 			problems := c.protectionProblems(v)
-			if (len(problems) > 0 || check.reconcileFlat) && !check.inFlight && c.now() >= check.nextMs {
+			if (len(problems) > 0 || check.reconcileFlat || len(check.uncertainPositions) > 0 || c.flattenNeedsBaseline(v)) &&
+				!check.inFlight && c.now() >= check.nextMs {
 				c.startProtectionCheck(ctx, v, check)
 			}
 			for symbol, reason := range problems {
+				if check.uncertainPositions[symbol] {
+					continue
+				}
 				warning := ProtectionWarning{Symbol: symbol, Reason: reason, State: "checking"}
 				if check.failed || !c.state.PositionsReady(v) {
 					warning.State = "unverified"
@@ -145,6 +150,10 @@ func (c *Core) refreshProtectionWarnings(ctx context.Context) {
 					warning.State = "open"
 				}
 				warnings = append(warnings, warning)
+			}
+			for symbol := range check.uncertainPositions {
+				warnings = append(warnings, ProtectionWarning{Symbol: symbol, State: "unverified",
+					Reason: "Fill arrived after protective cancellation. Reconciling position"})
 			}
 		}
 		sort.Slice(warnings, func(i, j int) bool { return warnings[i].Symbol < warnings[j].Symbol })
@@ -221,7 +230,8 @@ func (c *Core) startProtectionCheck(ctx context.Context, v VenueID, check *prote
 	}
 	check.inFlight = true
 	revision := c.protectionRevision[v]
-	observational := !check.reconcileFlat || !c.state.PositionsReady(v)
+	observational := (!check.reconcileFlat && len(check.uncertainPositions) == 0 && !c.flattenNeedsBaseline(v)) ||
+		!c.state.PositionsReady(v)
 	go func() {
 		queryCtx, cancel := context.WithTimeout(ctx, defaultRecoverSnapshotTimeout)
 		defer cancel()
