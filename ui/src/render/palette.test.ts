@@ -6,7 +6,7 @@ const KEYS: (keyof Palette)[] = [
   "up", "down", "volUp", "volDown",
   "buyFill", "sellFill", "shortFill", "fillOutline",
   "sessionPre", "sessionRth", "sessionPost", "sessionClosed",
-  "indVwap", "indEma", "indSma", "indMacdLine", "indMacdSignal", "indMacdHist",
+  "indVwap", "indProfileValueArea", "indEma", "indSma", "indMacdLine", "indMacdSignal", "indMacdHist",
   "linkRed", "linkGreen", "linkBlue", "linkYellow",
   "accent", "ok", "warn", "danger", "demo",
 ];

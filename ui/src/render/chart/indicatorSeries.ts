@@ -55,8 +55,8 @@ export const INDICATOR_CATALOG: Record<IndicatorType, CatalogEntry> = {
     params: [{ key: "rows", label: "Rows", default: 100, min: 1, max: 200 }, { key: "valueArea", label: "Value Area (%)", default: 70, min: 1, max: 100 }],
     slots: [
       { slot: "hist", kind: "histogram", paneIndex: MAIN, paletteKey: "indMacdHist" },
-      { slot: "valueArea", kind: "histogram", paneIndex: MAIN, paletteKey: "indVwap" },
-      { slot: "poc", kind: "line", paneIndex: MAIN, paletteKey: "indVwap" },
+      { slot: "valueArea", kind: "histogram", paneIndex: MAIN, paletteKey: "indProfileValueArea" },
+      { slot: "poc", kind: "line", paneIndex: MAIN, paletteKey: "indProfileValueArea" },
       { slot: "vah", kind: "line", paneIndex: MAIN, paletteKey: "indEma" },
       { slot: "val", kind: "line", paneIndex: MAIN, paletteKey: "indSma" },
     ] },

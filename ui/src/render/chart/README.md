@@ -8,6 +8,9 @@ On the Daily chart, a dashed `Post` price line follows the latest live 1-minute
 close during the chart's 16:00–20:00 ET post-market window. It disappears when that window
 ends or the symbol/timeframe changes. The official Daily bar remains unchanged.
 
+VWAP defaults to green (`#089981`) in light and dark charts. A saved custom line
+color takes precedence.
+
 ## 10-second display
 
 The `10s` display contains real bars, explicit Volume-Only Bars, and completed No-Trade Bars, plus explicit

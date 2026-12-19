@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { DARK, FONTS, LIGHT } from "../palette";
+import { describeIndicator } from "./indicatorSeries";
 import { TV_LIGHT, TV_DARK, getTvPalette, getTvChrome, TV_FONT, TV_GEOM } from "./tvTheme";
 
 describe("tvTheme palettes", () => {
@@ -26,9 +27,19 @@ describe("tvTheme palettes", () => {
   it("uses TV study colors for indicator defaults", () => {
     expect(TV_LIGHT.indEma).toBe("#2962FF");
     expect(TV_LIGHT.indSma).toBe("#FF6D00");
-    expect(TV_LIGHT.indVwap).toBe("#7E57C2");
     expect(TV_LIGHT.indMacdLine).toBe("#2962FF");
     expect(TV_LIGHT.indMacdSignal).toBe("#FF6D00");
+  });
+
+  it.each(["light", "dark"] as const)("uses green VWAP and purple Volume Profile defaults in %s mode", (mode) => {
+    const palette = getTvPalette(mode);
+    const vwap = { instanceId: "vwap", type: "VWAP", params: {} } as const;
+    expect(describeIndicator(vwap, palette)[0].color).toBe("#089981");
+    expect(describeIndicator({ ...vwap, styles: { line: { color: "#2962FF" } } }, palette)[0].color).toBe("#2962FF");
+
+    const profile = describeIndicator({ instanceId: "profile", type: "VOLUME_PROFILE", params: {} }, palette);
+    expect(profile.find((series) => series.slot === "valueArea")?.color).toBe("#7E57C2");
+    expect(profile.find((series) => series.slot === "poc")?.color).toBe("#7E57C2");
   });
 
   it("getTvPalette selects by mode", () => {
