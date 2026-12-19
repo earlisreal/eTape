@@ -211,7 +211,6 @@ func (e *barEngine) applyTicks(c *Core, ticks []feed.Tick) {
 			// delivering completed candles in order for the archive and studies.
 			if hasPending && pending.BucketMs != b.BucketMs {
 				c.barOut(pending)
-				hasPending = false
 			}
 			if b.InProgress {
 				pending, hasPending = b, true
