@@ -30,6 +30,13 @@ identity and boundary snapshot cannot be rewritten by corrections or reloads.
 
 ## Market-data projections
 
+A TICKER batch keeps its Reported Prints in order and applies their recording
+and eligibility decisions individually. The chart projection publishes the
+latest forming 10-second candle for a run of prints in the same bucket and
+preserves completed candles in order. Shadow-minute buy/sell volume and trade
+counts still update in the core. A change to those internal counters alone
+does not republish the authoritative minute candle or recompute its studies.
+
 An optional recorder observes existing MD decisions: dedup rejection, stamped
 eligibility, independent 10s/shadow lateness, sparse bucket basis/finalization
 and actual K_1M clamps. Evidence includes source references and engine-history

@@ -192,6 +192,8 @@ func (e *barEngine) applyTicks(c *Core, ticks []feed.Tick) {
 		return
 	}
 	sb := e.sym(ticks[0].Symbol)
+	var pending Bar
+	hasPending := false
 	for _, t := range ticks {
 		c.recordTick(t, true, sb.agg10.finalizedAfter >= 0 && sb.agg10.finalizedAfter >= session.BucketStartMs(t.TsMs, session.TF10s), sb.shadow.finalizedAfter >= 0 && sb.shadow.finalizedAfter >= session.BucketStartMs(t.TsMs, session.TF1m))
 		if day := marketBucket(t.Symbol, t.TsMs, session.TFDay); day != sb.curDay {
@@ -204,7 +206,19 @@ func (e *barEngine) applyTicks(c *Core, ticks []feed.Tick) {
 				sb.gapPending = false
 			}
 			sb.series[session.TF10s].upsert(b)
-			c.barOut(b)
+			// The accepted batch already contains these prints. Publish only
+			// the newest forming value for each run in one bucket, while
+			// delivering completed candles in order for the archive and studies.
+			if hasPending && pending.BucketMs != b.BucketMs {
+				c.barOut(pending)
+				hasPending = false
+			}
+			if b.InProgress {
+				pending, hasPending = b, true
+			} else {
+				hasPending = false
+				c.barOut(b)
+			}
 		}
 		for _, b := range sb.shadow.addTick(t, false) {
 			if b.InProgress {
@@ -215,6 +229,9 @@ func (e *barEngine) applyTicks(c *Core, ticks []feed.Tick) {
 				e.validate(c, sb, b.BucketMs)
 			}
 		}
+	}
+	if hasPending {
+		c.barOut(pending)
 	}
 }
 
@@ -230,7 +247,8 @@ func (e *barEngine) mergeShadowDelta(c *Core, sb *symbolBars, shadow Bar, final 
 		return
 	}
 	ab.BuyV, ab.SellV, ab.Ticks = shadow.BuyV, shadow.SellV, shadow.Ticks
-	c.barOut(*ab)
+	// The authoritative candle and current studies use OHLCV. Shadow
+	// counters still feed the internal aggregates and validation below.
 	e.cascade(c, sb, ab.BucketMs)
 }
 
@@ -543,10 +561,18 @@ func (e *barEngine) cascade(c *Core, sb *symbolBars, m int64) {
 			prev.InProgress = false
 			c.barOut(*prev)
 		}
-		if bars.upsert(nb) {
+		old := bars.get(hb)
+		visibleChange := old == nil || !sameChartBar(*old, nb)
+		if bars.upsert(nb) && visibleChange {
 			c.barOut(nb)
 		}
 	}
+}
+
+func sameChartBar(a, b Bar) bool {
+	a.BuyV, a.SellV, a.Ticks = 0, 0, 0
+	b.BuyV, b.SellV, b.Ticks = 0, 0, 0
+	return a == b
 }
 
 // deriveDaily supplies a forming candle until a provider daily bar is available.
