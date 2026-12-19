@@ -40,7 +40,9 @@ Risk setup covers native tooltips without risk amounts, theme colors, axis
 dragging, Enter submission and draft cancellation in light/dark and narrow
 multi-pane charts. The candle-entry scenario exercises both preset hotkeys,
 stationary hover on a forming candle, and click-to-arm in the production chart.
-Screenshots are saved in `.report/`.
+Candle-based and Immediate previews check the direction badge beside the stop
+in the bottom readout, including an unresolved Auto preview, loss warnings and
+the badge and price on a narrow chart. Screenshots are saved in `.report/`.
 
 Price-label priority checks sample actual browser pixels where a resting order
 pill overlaps the timer, native crosshair and colored preview. They cover hover,

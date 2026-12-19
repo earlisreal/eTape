@@ -353,7 +353,7 @@ it("uses independent short offsets across one dollar and arms only the reviewed 
     fireEvent.pointerMove(host, point);
     flushFrames();
     await waitFor(() => expect(host.querySelector("[data-risk-status]")?.textContent).toContain("SHORT WILL TRIGGER NOW"));
-    expect(host.querySelector("[data-risk-detail]")?.textContent).toBe("Short · 990 shares · Est. loss $20.00 · Entry 0.9998 · Stop 1.02");
+    expect(host.querySelector("[data-risk-detail]")?.textContent).toBe("SHORT · Stop 1.02 · 990 shares · Est. loss $20.00 · Entry 0.9998");
     const blank = { ...point, clientX: 110 };
     fireEvent.pointerDown(host, blank);
     fireEvent.pointerUp(host, blank);
@@ -403,7 +403,11 @@ it.each([["BUY", 9.5, 10.01, 9.99], ["SHORT", 10.5, 9.99, 10.01]] as const)(
         const point = { pointerId: 1, button: 0, clientX: 100, clientY: 200 };
         fireEvent.pointerMove(host, point);
         flushFrames();
-        await waitFor(() => expect(host.querySelector("[data-risk-detail]")?.textContent).toContain(`Entry ${entry.toFixed(2)} · Stop ${stop.toFixed(2)}`));
+        await waitFor(() => {
+            const detail = host.querySelector("[data-risk-detail]")?.textContent;
+            expect(detail).toContain(`Stop ${stop.toFixed(2)}`);
+            expect(detail).toContain(`Entry ${entry.toFixed(2)}`);
+        });
         await waitFor(() => expect(host.querySelector("[data-risk-status]")?.textContent).not.toContain("Checking engine trigger source"));
         fireEvent.pointerDown(host, point);
         fireEvent.pointerUp(host, point);
@@ -413,6 +417,13 @@ it.each([["BUY", 9.5, 10.01, 9.99], ["SHORT", 10.5, 9.99, 10.01]] as const)(
         })));
     },
 );
+it.each(["BUY", "SHORT"] as const)("shows the fixed Immediate %s side before selecting a stop", direction => {
+    const preset: RiskEntryTemplate = { ...template, immediate: { direction, selection: "price", cancelAfterMs: 2000 } };
+    const { host } = mount(false, preset);
+    initiateChartRiskEntry(preset);
+    expect(host.querySelector("[data-risk-detail]")?.textContent).toBe(direction);
+    expect(host.querySelector("[data-risk-status]")?.textContent).toContain("Waiting for fresh bid, ask and eligible trade.");
+});
 it.each(["manual", "drag", "click"] as const)("toasts a closed-session failure once per %s attempt and keeps prices", async mode => {
     const { host, sendCommand, sendQuery, layoutRef } = mount(mode !== "manual");
     const reason = "risk entry is unavailable outside PRE/RTH/POST";

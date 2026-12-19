@@ -64,7 +64,6 @@ type Draft = {
 export function ChartRiskEntry(props: Props): JSX.Element {
     const { push } = useToasts();
     const rootRef = useRef<HTMLDivElement | null>(null);
-    const candleLabelRef = useRef<HTMLDivElement | null>(null);
     const pillLayer = useRef<ReturnType<typeof attachOrderPillLayer> | null>(null);
     useEffect(() => {
         if (!props.hostRef.current || !rootRef.current) return;
@@ -85,7 +84,10 @@ export function ChartRiskEntry(props: Props): JSX.Element {
     }, [props.sendCommand, props.panelId, venue, hasRisk]);
     useEffect(() => {
         const host = props.hostRef.current;
-        if (!host)
+        const directionBadge = rootRef.current?.querySelector<HTMLElement>("[data-risk-direction]");
+        const stopCaption = rootRef.current?.querySelector<HTMLElement>("[data-risk-stop-caption]");
+        const detailText = rootRef.current?.querySelector<HTMLElement>("[data-risk-detail-text]");
+        if (!host || !directionBadge || !stopCaption || !detailText)
             return;
         let draft: Draft | null = null;
         let candlePreview: { time: number; loss: number; budget: number | undefined } | undefined;
@@ -140,14 +142,24 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             else latest.current.facadeRef.current?.setOrderCrosshair?.(color);
             if (!endpoint) { host.title = ""; host.style.cursor = ""; }
         };
-        const message = (text: string) => { const el = rootRef.current?.querySelector<HTMLElement>("[data-risk-detail]"); if (el && el.textContent !== text)
-            el.textContent = text; };
+        const message = (text: string, direction: "" | "BUY" | "LONG" | "SHORT" | "Select stop" = "", stop = "") => {
+            if (directionBadge.textContent !== direction) {
+                directionBadge.textContent = direction;
+                directionBadge.hidden = !direction;
+            }
+            const chrome = latest.current.chrome;
+            if (direction)
+                directionBadge.style.color = direction === "SHORT" ? chrome.down : direction === "Select stop" ? chrome.text : chrome.up;
+            const caption = stop ? ` · ${stop}` : "";
+            if (stopCaption.textContent !== caption) stopCaption.textContent = caption;
+            const detail = direction && text ? ` · ${text}` : text;
+            if (detailText.textContent !== detail) detailText.textContent = detail;
+        };
         const clear = () => { if (draft && latest.current.activeTool === "select") latest.current.facadeRef.current?.setPanZoomEnabled?.(true); draft = null; pointer = null; hover = null;
             candlePreview = undefined; candlePress = undefined;
             immediatePreview = undefined; immediatePress = undefined; autoDirection = undefined; autoReversed = false;
             if (marketTimer !== undefined) { clearInterval(marketTimer); marketTimer = undefined; }
             if (!immediateSending) { releaseBook?.(); releaseBook = undefined; }
-            if (candleLabelRef.current) candleLabelRef.current.hidden = true;
             delete host.dataset.riskEntryActive; cursor(null); latest.current.chooserOpenRef.current = false;
             const chooser = rootRef.current?.querySelector<HTMLElement>("[data-risk-chooser]"); if (chooser) chooser.style.display = "none";
             if (rootRef.current)
@@ -329,46 +341,9 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             if (!facade || x < 0 || y < 0 || x >= rect.width - facade.priceScaleWidth() || y >= (facade.paneHeights()[0] ?? 0)) return null;
             return facade.candleAt?.(x) ?? null;
         };
-        const paintCandleLabel = (current: Draft, candleTime: number | undefined) => {
-            const label = candleLabelRef.current;
-            const facade = latest.current.facadeRef.current;
-            if (!label || !facade) return;
-            label.hidden = current.complete;
-            if (current.complete) return;
-
-            const isShort = short();
-            const { up, down } = latest.current.chrome;
-            const text = current.template.immediate ? current.stockShort === undefined ? "Select stop" : isShort ? "▼ SHORT" : "▲ BUY"
-                : isShort ? "▼ Candle Short" : "▲ Candle Long";
-            if (label.textContent !== text) label.textContent = text;
-            label.style.borderColor = isShort ? down : up;
-            label.style.color = current.template.immediate && current.stockShort !== undefined ? isShort ? down : up : latest.current.chrome.text;
-
-            const rect = host.getBoundingClientRect();
-            const plotWidth = rect.width - facade.priceScaleWidth();
-            const plotHeight = facade.paneHeights()[0] ?? rect.height;
-            const inset = 6, gap = 12;
-            label.style.maxWidth = `${Math.max(0, plotWidth - 2 * inset)}px`;
-            const width = label.offsetWidth, height = label.offsetHeight;
-            const maxLeft = Math.max(inset, plotWidth - width - inset);
-            const maxTop = Math.max(inset, plotHeight - height - inset);
-            let left = maxLeft, top = inset;
-            if (hover?.target instanceof Node && host.contains(hover.target)) {
-                const x = hover.clientX - rect.left, y = hover.clientY - rect.top;
-                if (x >= 0 && x < plotWidth && y >= 0 && y < plotHeight) {
-                    const candleX = candleTime === undefined ? x : facade.timeToCoordinate(candleTime * 1000) ?? x;
-                    const before = Math.min(x, candleX) - width - gap;
-                    left = before >= inset ? before : Math.max(x, candleX) + gap;
-                    const above = y - height - gap;
-                    top = above >= inset ? above : y + gap;
-                }
-            }
-            label.style.transform = `translate(${Math.min(maxLeft, left)}px, ${Math.min(maxTop, top)}px)`;
-        };
         const paintCandle = (current: Draft, preset: NonNullable<RiskEntryTemplate["candle"]>) => {
-            const direction = short() ? "Short" : "Long";
+            const direction = short() ? "SHORT" : "LONG";
             const candle = current.complete ? null : candleAt(hover);
-            paintCandleLabel(current, candle?.time);
             let estimate: ReturnType<typeof size> | undefined;
             if (!current.complete) {
                 const prices = candle && candleRiskPrices(candle, preset);
@@ -386,7 +361,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 current.maxQty = estimate?.qty ?? 0;
             }
             if (current.buy === undefined || current.sell === undefined) {
-                message(`${direction} · Hover over a candle · Esc cancel`);
+                message("Hover over a candle · Esc cancel", direction);
             } else {
                 const qty = current.maxQty;
                 const risk = candlePreview?.loss ?? 0;
@@ -394,7 +369,8 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 const budget = candlePreview?.budget;
                 const budgetText = current.template.useGlobalStockRisk && budget !== undefined && !sizingError(estimate)
                     ? ` · Global budget ${usd(budget)}` : "";
-                message(`${direction} · ${formatExecutionQuantity(qty)} ${qty === 1 ? "share" : "shares"} · Est. loss ${amount}${budgetText} · Entry ${pxText(current.buy)} · Stop ${pxText(current.sell)}`);
+                message(`${formatExecutionQuantity(qty)} ${qty === 1 ? "share" : "shares"} · Est. loss ${amount}${budgetText} · Entry ${pxText(current.buy)}`,
+                    direction, `Stop ${pxText(current.sell)}`);
             }
             paintStatus(current, invalid(estimate));
         };
@@ -425,6 +401,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             delete current.sell;
             delete current.depthLimit;
             let readout = "";
+            let displayedStop = "";
             let lossEstimate = "";
             let overBudget = false;
             let guide: { entry: number; stop: number } | undefined;
@@ -452,7 +429,8 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                     const estimatedLoss = s.qty * Math.max(0, short() ? estimatedExit - s.buyLimit : s.buyLimit - estimatedExit);
                     overBudget = estimatedLoss > s.budget + .005;
                     lossEstimate = `Est. loss at ${estimateAtStop ? "stop" : "limits"} ${usd(estimatedLoss)}${overBudget ? " · Above budget" : ""}`;
-                    readout = `${direction} ${fmt(s.qty)} shares · Risk at last ${book.lastEligiblePrice} ${usd(s.risk)} / ${usd(s.budget)} · Entry ${pxText(s.buyLimit)} · ${protectionState.stop ? "Shared stop" : "Stop"} ${pxText(stop)} · ${protectionText}${combined}`;
+                    displayedStop = `${protectionState.stop ? "Shared stop" : "Stop"} ${pxText(stop)}`;
+                    readout = `${fmt(s.qty)} shares · Risk at last ${book.lastEligiblePrice} ${usd(s.risk)} / ${usd(s.budget)} · Entry ${pxText(s.buyLimit)} · ${protectionText}${combined}`;
                     guide = { entry: s.buyLimit, stop };
                     const args: SubmitImmediateRiskEntryArgs = {
                         risk: {
@@ -472,7 +450,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                     immediatePreview = { args, x: hover.clientX, y: hover.clientY, expires: market.expires };
                 }
             }
-            message(readout);
+            message(readout, current.stockShort === undefined ? "Select stop" : current.stockShort ? "SHORT" : "BUY", displayedStop);
             const status = rootRef.current?.querySelector<HTMLElement>("[data-risk-status]");
             if (status) {
                 const text = error || lossEstimate;
@@ -480,7 +458,6 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 status.style.display = text ? "block" : "none";
                 status.style.color = error || overBudget ? p.chrome.down : p.chrome.text;
             }
-            paintCandleLabel(current, candle?.time);
             const facade = p.facadeRef.current;
             const height = facade?.paneHeights()[0] ?? 0;
             for (const side of ["buy", "sell"] as const) {
@@ -1219,9 +1196,6 @@ export function ChartRiskEntry(props: Props): JSX.Element {
         };
     }, [props.active, props.group, props.symbol, props.contextKey, props.chartType, props.activeTool, props.config.templates, props.configLoaded, props.layoutRef, venue, hasRisk, push]);
     return <div ref={rootRef} data-testid="chart-risk-entry" style={{ display: "none", position: "absolute", inset: 0, zIndex: 10, pointerEvents: "none" }}>
-    <div ref={candleLabelRef} data-risk-candle-label hidden aria-hidden="true" style={{ position: "absolute", left: 0, top: 0,
-      width: "max-content", boxSizing: "border-box", padding: "2px 6px", border: "1px solid", borderRadius: 4,
-      color: props.chrome.text, background: props.chrome.bg, font: `600 12px/16px ${TV_FONT}`, overflowWrap: "anywhere" }} />
     <div data-order-line data-risk-buy style={{ position: "absolute", left: 0, borderTop: `2px dashed ${props.chrome.up}` }}/>
     <div data-order-line data-risk-sell style={{ position: "absolute", left: 0, borderTop: `2px dashed ${props.chrome.down}` }}/>
     <div data-risk-preview-price aria-hidden="true" style={{ display: "none", position: "absolute", transform: "translateY(-50%)", height: 21,
@@ -1239,7 +1213,13 @@ export function ChartRiskEntry(props: Props): JSX.Element {
       <button type="button" data-risk-cancel aria-label="Discard risk setup" title="Discard both draft prices" style={{border:0,borderLeft:"1px solid currentColor",background:"transparent",color:"inherit",font:"bold 12px system-ui",padding:"0 5px",cursor:"pointer"}}>×</button>
     </div>)}
     <div data-risk-bar aria-live="polite" style={{ position: "absolute", left: 44, transform: "translateY(-100%)", color: props.chrome.text, fontFamily: TV_FONT, fontSize: 11, lineHeight: "14px", textShadow: `0 0 2px ${props.chrome.bg}, 0 0 4px ${props.chrome.bg}`, pointerEvents: "none", overflowWrap: "anywhere" }}>
-      <div data-risk-detail style={{ whiteSpace: "pre-wrap" }}/>
+      <div data-risk-detail style={{ whiteSpace: "pre-wrap" }}>
+        <span style={{ display: "inline-block", maxWidth: "100%" }}>
+          <strong data-risk-direction hidden style={{ padding: "0 4px", border: "1px solid currentColor", borderRadius: 3, background: props.chrome.bg, textShadow: "none" }} />
+          <span data-risk-stop-caption />
+        </span>
+        <span data-risk-detail-text />
+      </div>
       <div data-risk-status />
     </div>
   </div>;

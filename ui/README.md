@@ -246,10 +246,9 @@ the entry and protective wick offsets. Each offset defaults to one price
 increment outside its candle edge.
 
 In a linked Candlestick or OHLC Bar chart, press the preset's hotkey to show
-**▲ Candle Long** or **▼ Candle Short** beside the pointer. The label moves to
-stay inside the price plot and clears when you select a candle or cancel.
-Hover over a candle to see direction, shares, estimated loss, entry, and stop at
-the bottom of the chart. The readout follows a forming candle as its range changes.
+**LONG** or **SHORT** in the bottom readout. Hover over a candle to see the
+stop beside the badge, along with shares, estimated loss, and entry.
+The readout follows a forming candle as its range changes.
 Click the candle to arm the displayed setup. An already-crossed trigger can
 activate immediately through the preset's execution rules. Press Escape to
 discard the selection. [Bar-based Chart Risk Entry specification](../docs/specs/2026-12-09-bar-based-chart-risk-entry.md)
@@ -260,6 +259,10 @@ only the protective stop. Set **Auto**, **Long** or **Short**, then choose
 with its hotkey or Deck Button. In Auto, point below Bid for BUY or above
 Ask for SHORT. A candle selection uses the low for BUY and high for SHORT
 with the preset's protective wick offset.
+
+The bottom readout shows **BUY** or **SHORT** as soon as the side is known and
+places the previewed stop beside it. While Auto is unresolved, it shows
+**Select stop**. The readout also shows why a setup is blocked.
 
 The chart sizes shares from the Last-Eligible Price to the selected stop.
 It highlights estimated loss above budget at the two execution limits. For
