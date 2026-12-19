@@ -75,11 +75,13 @@ or unsupported side shows the reason and sends nothing.
 - Independently validate the resulting stop. A long stop must be strictly
   below both Bid and the Last-Eligible Price. A short stop must be strictly
   above both Ask and the Last-Eligible Price. Block a stop already touched.
-- Show a green **BUY** or red **SHORT** label beside the pointer, two
-  read-only price guides for entry limit and protective trigger, and a
-  bottom readout with direction, quantity, Last-Eligible Price, risk from
-  last to stop, budget, entry limit, stop and protective execution terms.
-  Show the blocker in place of an actionable preview.
+- Show a green **BUY** or red **SHORT** badge in the bottom readout as soon as
+  the side is known. Use **Select stop** while Auto is unresolved. For an
+  actionable preview, show the Initial Stop Price beside the badge, read-only
+  price guides for the entry limit and protective trigger, and the quantity,
+  Last-Eligible Price, risk from last to stop, budget, entry limit and
+  protective execution terms. Keep the reason a setup is blocked visible in
+  the readout.
 - Update while stationary as quotes, eligible trades, data age, chart scale,
   forming candles, funding or position state change. Escape, right-click,
   focus loss or a chart, symbol or venue change cancels unsent selection.
