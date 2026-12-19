@@ -263,6 +263,7 @@ func TestProtectionUnknownRecoveryReceiptCannotRefuteCrossing(t *testing.T) {
 	c.PreviewEligiblePrint(ctx, "AAPL")
 	clk.Advance(50 * time.Millisecond)
 	c.PreviewEligiblePrint(ctx, "AAPL")
+	waitHeldOrder(t, c, id, HeldActivating)
 	if _, activation := protectionHistory(t, c, id); activation == 0 {
 		t.Fatal("unknown recovery receipt refuted the unresolved crossing")
 	}
