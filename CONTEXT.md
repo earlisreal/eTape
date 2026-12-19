@@ -272,8 +272,10 @@ _Avoid_: Order type, sizing mode
 
 **Immediate Chart Risk Entry**:
 A U.S. stock Chart Risk Entry that submits the reviewed marketable limit as
-soon as the trader selects the Initial Stop Price. The Limit Cushion uses Ask
-for BUY or Bid for SHORT. Confirmed fills receive linked protection.
+soon as the trader selects the Initial Stop Price. The gap from the
+Last-Eligible Price to the Initial Stop Price sizes the shares. The entry
+Limit Cushion uses Ask for BUY or Bid for SHORT. Confirmed fills receive
+linked protection.
 
 **Initial Stop Price**:
 The chart-selected protective trigger used to size Chart Risk Entry. For a preset that begins with trailing Protection Mode, it bounds the protective trigger from below for a long and from above for a short.

@@ -102,7 +102,10 @@ Volume Profile is the second local Chart Indicator: its dedicated bounded query 
 ## Immediate Chart Risk Entry
 
 Stock immediate presets accept one primary click in the main price plot.
-The preview updates as the market, chart scale or candle changes. Capture
+The preview sizes from the Last-Eligible Price to the selected stop and
+updates as the market, chart scale or candle changes. It highlights estimated
+loss at the execution limits above budget. For a protective exit priced at
+trigger, the estimate uses the entry limit and selected stop. Capture
 the displayed proposal on press and submit it on release in the same
 context. Escape and right-click discard unsent input. The opening marker
 supports cancellation and shows the frozen limit.

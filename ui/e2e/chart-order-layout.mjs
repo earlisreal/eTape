@@ -710,16 +710,46 @@ try {
   assert.deepEqual(await immediatePage.evaluate(() => window.immediateRiskFixture.orders), []);
   await immediatePage.mouse.move(stopPoint.x + 10, stopPoint.y);
   await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 3.95"));
+  const immediateDetail = immediatePage.locator("[data-risk-detail]");
+  const reviewedStop = Number((await immediateDetail.textContent()).match(/· Stop (\d+\.\d+)/)[1]);
+  const reviewedBid = Number((reviewedStop - .12).toFixed(2));
+  const reviewedAsk = Number((reviewedStop - .10).toFixed(2));
+  const reviewedLast = Number((reviewedStop - .11).toFixed(2));
+  await immediatePage.evaluate(([bid, ask, last]) => window.immediateRiskFixture.book(bid, ask, undefined, last),
+    [reviewedBid, reviewedAsk, reviewedLast]);
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("SHORT 909 shares"));
+  assert.equal(await immediatePage.locator("[data-risk-status]").textContent(), "Est. loss at limits $154.53 · Above budget");
+  await immediatePage.evaluate(last => window.immediateRiskFixture.trade(last), Number((reviewedStop - .110141).toFixed(6)));
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("SHORT 907 shares"));
+  await immediatePage.evaluate(last => window.immediateRiskFixture.trade(last), reviewedLast);
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("SHORT 909 shares"));
   await immediatePage.mouse.down();
-  await immediatePage.evaluate(() => window.immediateRiskFixture.book(3.99, 4.01));
-  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 3.96"));
+  await immediatePage.evaluate(last => window.immediateRiskFixture.trade(last), Number((reviewedLast - .02).toFixed(2)));
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("SHORT 769 shares"));
+  await immediatePage.evaluate(([bid, ask, last]) => window.immediateRiskFixture.book(bid, ask, undefined, last),
+    [reviewedBid + .01, reviewedAsk + .01, reviewedLast]);
+  await immediatePage.waitForFunction(entry => document.querySelector("[data-risk-detail]").textContent.includes(`Entry ${entry}`),
+    (reviewedBid - .02).toFixed(2));
   await immediatePage.mouse.up();
   await immediatePage.getByTestId("chart-risk-entry").waitFor({ state: "hidden" });
   const immediateOrders = await immediatePage.evaluate(() => window.immediateRiskFixture.orders);
   assert.equal(immediateOrders.length, 1);
   assert.equal(immediateOrders[0].risk.side, "SHORT");
-  assert.equal(immediateOrders[0].entryLimit, 3.95, "Preserve the reviewed price after pointer press");
+  assert.equal(immediateOrders[0].risk.maxQty, 909, "Preserve the reviewed share ceiling after pointer press");
+  assert.equal(immediateOrders[0].entryLimit, Number((reviewedBid - .03).toFixed(2)), "Send the reviewed entry limit");
   assert.equal(immediateOrders[0].cancelAfterMs, 2000);
+
+  await immediatePage.evaluate(([bid, ask, last]) => window.immediateRiskFixture.book(bid, ask, undefined, last),
+    [reviewedStop + .10, reviewedStop + .12, reviewedStop + .11]);
+  await immediatePage.keyboard.press("Alt+Shift+y");
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("BUY 909 shares"));
+  assert.equal(await immediatePage.locator("[data-risk-status]").textContent(), "Est. loss at stop $136.35 · Above budget");
+  await immediatePage.mouse.click(stopPoint.x + 10, stopPoint.y);
+  await immediatePage.waitForFunction(() => window.immediateRiskFixture.orders.length === 2);
+  const longOrder = await immediatePage.evaluate(() => window.immediateRiskFixture.orders[1]);
+  assert.equal(longOrder.risk.maxQty, 909);
+  assert.equal(longOrder.risk.sellCushion.bookLevel, 3);
+  assert.equal(longOrder.entryLimit, Number((reviewedStop + .15).toFixed(2)));
   await immediatePage.close();
 
   const dailyPage = await browser.newPage({ viewport: { width: 1000, height: 800 } });

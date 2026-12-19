@@ -65,7 +65,8 @@ export function riskEntryAddTemplate(template: RiskEntryTemplate, owner?: Order,
     return { ...template, sellCushion: protection?.cushion ?? owner.riskEntry.sellCushion, protectionStopDistancePct: undefined,
         ...(protection ? { protection } : { protection: undefined }) };
 }
-export function riskEntrySize(template: RiskEntryTemplate, buyStop: number, sellStop: number, cash: number, bp: number, savedBudget?: number, short = false, shortFunds = bp, fractional = false, entryLimit?: number) {
+export function riskEntrySize(template: RiskEntryTemplate, buyStop: number, sellStop: number, cash: number, bp: number, savedBudget?: number, short = false, shortFunds = bp, fractional = false, prices: { entryLimit?: number | undefined; lastEligiblePrice?: number | undefined } = {}) {
+    const { entryLimit, lastEligiblePrice } = prices;
     const gap = Math.abs(buyStop - sellStop);
     const resolve = (cushion: RiskEntryTemplate["buyCushion"], pct: number | undefined) =>
         pct === undefined || cushion.bookLevel ? cushion : { value: gap * pct / 100, unit: "$" };
@@ -75,7 +76,10 @@ export function riskEntrySize(template: RiskEntryTemplate, buyStop: number, sell
     const sellLimit = sellCushion.bookLevel ? sellStop : resolveLimitCushionPrice(short ? "COVER" : "SELL", sellStop, sellCushion.value, sellCushion.unit === "%" ? "%" : "$");
     const budget = savedBudget ?? (template.mode === "Dollar" ? template.value : (template.mode === "CashPct" ? cash : bp) * template.value / 100);
     const funds = short ? shortFunds : template.mode === "CashPct" ? cash : bp;
-    const distance = Math.round((short ? sellLimit - buyLimit : buyLimit - sellLimit) * 10000) / 10000;
+    const riskEntryPrice = lastEligiblePrice ?? buyLimit;
+    const riskExitPrice = lastEligiblePrice === undefined ? sellLimit : sellStop;
+    const gapAtRiskPrices = short ? riskExitPrice - riskEntryPrice : riskEntryPrice - riskExitPrice;
+    const distance = lastEligiblePrice === undefined ? Math.round(gapAtRiskPrices * 10000) / 10000 : gapAtRiskPrices;
     const qty = distance > 0 && buyLimit > 0 && sellLimit > 0 && Number.isFinite(budget) && budget > 0 && Number.isFinite(funds)
         ? Math.max(0, fractional && !short
             ? floorFractionalShares(Math.min(budget / distance, funds / buyLimit))

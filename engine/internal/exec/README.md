@@ -226,6 +226,9 @@ with receipt ages of at most one second on both sides and an eligible trade
 for this symbol within two seconds. A regressing book clock blocks entry until
 both sides are current and the clocks reach or advance past the last accepted
 timestamps. An unchanged side keeps its original receipt age during recovery.
+After preflight, the engine sizes from the current Last-Eligible Price to the
+Initial Stop Price. It caps quantity at the reviewed shares and applies funding
+and short capacity checks using the reviewed limit.
 The engine persists the submission intent before broker I/O, with no waiting
 entry trigger. A per-entry deadline
 requests cancellation of the remainder, including when acceptance arrives

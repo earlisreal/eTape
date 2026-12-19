@@ -261,9 +261,13 @@ with its hotkey or Deck Button. In Auto, point below Bid for BUY or above
 Ask for SHORT. A candle selection uses the low for BUY and high for SHORT
 with the preset's protective wick offset.
 
-The chart previews the opening limit, stop, shares and estimated loss.
-Click once to send the reviewed limit and protect confirmed fills. If the
-market moves past that limit before dispatch, start a new setup. Both quotes
+The chart sizes shares from the Last-Eligible Price to the selected stop.
+It highlights estimated loss above budget at the two execution limits. For
+Book-level or active market protection, the estimate uses the selected stop
+as the exit price. Click once to send the reviewed limit and protect confirmed
+fills. The engine rechecks sizing against the latest eligible trade with
+the displayed shares as the ceiling. If the market moves past that limit
+before dispatch, start a new setup. Both quotes
 must be at most one second old and the symbol's eligible trade at most two
 seconds old. If the chart says **fresh bid and ask required**, the same
 selection becomes actionable again when both quotes are current.

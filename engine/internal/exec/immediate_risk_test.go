@@ -3,6 +3,7 @@ package exec
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -40,12 +41,96 @@ func TestImmediateRiskEntryDispatchesReviewedLimit(t *testing.T) {
 	c, clk, broker, ctx := newRiskCoreWithoutPrint(t)
 	feedImmediatePrice(t, c, ctx, 1, clk.Now(), 10, 10.02, 10.01)
 	command := immediateBuy()
+	command.MaxQty = 909
 	ack := c.Do(command)
 	if !ack.Accepted {
 		t.Fatalf("submission rejected: %+v", ack)
 	}
 	order := nextImmediateOrder(t, broker)
-	if order.ClientOrderID != ack.OrderID || order.Type != TypeLimit || order.Qty != 588 || order.LimitPrice != 10.05 || order.TIF != TIFDay {
+	if order.ClientOrderID != ack.OrderID || order.Type != TypeLimit || order.Qty != 909 || order.LimitPrice != 10.05 || order.TIF != TIFDay {
+		t.Fatalf("unexpected broker order: %+v", order)
+	}
+}
+
+func TestImmediateRiskEntryResizesAfterDemandAcquisition(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		last float64
+		want float64
+	}{
+		{name: "wider risk reduces shares", last: 10.03, want: 769},
+		{name: "narrower risk honors reviewed ceiling", last: 10.00, want: 909},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, clk, broker, ctx := newRiskCoreWithoutPrint(t)
+			feedImmediatePrice(t, c, ctx, 1, clk.Now(), 10, 10.02, 10.01)
+			var once sync.Once
+			started, release := make(chan struct{}), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			demand := &riskEntryTestDemand{beforeAcquire: func() {
+				once.Do(func() { close(started) })
+				<-release
+			}}
+			if ack := c.Do(ConfigureHeldDemand{Demand: demand}); !ack.Accepted {
+				t.Fatal(ack)
+			}
+			command := immediateBuy()
+			command.MaxQty = 909
+			result := make(chan CmdAck, 1)
+			go func() { result <- c.Do(command) }()
+			select {
+			case <-started:
+			case <-time.After(time.Second):
+				t.Fatal("entry did not start demand acquisition")
+			}
+			clk.Advance(time.Millisecond)
+			p := eligible(2, clk.Now(), tc.last)
+			p.Symbol = immediateTestSymbol
+			feedCorroboratedPrint(t, c, ctx, p)
+			unblock()
+			select {
+			case ack := <-result:
+				if !ack.Accepted {
+					t.Fatal(ack)
+				}
+			case <-time.After(time.Second):
+				t.Fatal("entry did not finish admission")
+			}
+			if order := nextImmediateOrder(t, broker); order.Qty != tc.want || order.LimitPrice != 10.05 {
+				t.Fatalf("unexpected broker order: %+v, want %v shares at 10.05", order, tc.want)
+			}
+		})
+	}
+}
+
+func TestImmediateRiskEntryFundsFractionalSharesAtEntryLimit(t *testing.T) {
+	broker := newHeldTestBroker()
+	broker.fractional = true
+	at := time.Date(2026, 10, 6, 14, 0, 0, 0, time.UTC)
+	c, clk, _, ctx := newHeldCoreWithBroker(t, at, nil, nil, nil, broker)
+	publishRiskTestAccount(t, c, AccountSnapshot{Venue: "v", BuyingPower: 15.075, AvailableCash: 15.075, TsMs: clk.Now().UnixMilli()})
+	feedImmediatePrice(t, c, ctx, 1, clk.Now(), 10, 10.02, 10.01)
+	command := immediateBuy()
+	command.Value, command.MaxQty = .20, 1.818181818
+	if ack := c.Do(command); !ack.Accepted {
+		t.Fatal(ack)
+	}
+	if order := nextImmediateOrder(t, broker); order.Qty < 1.499999999 || order.Qty > 1.5 || order.Session != SessionRTH || order.LimitPrice != 10.05 {
+		t.Fatalf("unexpected broker order: %+v", order)
+	}
+}
+
+func TestImmediateRiskEntryUsesFullEligibleTradePrecision(t *testing.T) {
+	c, clk, broker, ctx := newRiskCoreWithoutPrint(t)
+	feedImmediatePrice(t, c, ctx, 1, clk.Now(), .5001, .5002, .500141)
+	command := immediateBuy()
+	command.BuyStop, command.SellStop, command.EntryLimit = .5002, .5000, .5302
+	command.Value, command.MaxQty = .10, 1000
+	if ack := c.Do(command); !ack.Accepted {
+		t.Fatal(ack)
+	}
+	if order := nextImmediateOrder(t, broker); order.Qty != 709 || order.LimitPrice != .5302 {
 		t.Fatalf("unexpected broker order: %+v", order)
 	}
 }
@@ -112,9 +197,10 @@ func TestImmediateRiskEntryRecoversAfterBookClockRegression(t *testing.T) {
 
 func TestImmediateRiskEntryShortBookPricePreservesReviewedLimit(t *testing.T) {
 	c, clk, b, ctx := newRiskCoreWithoutPrint(t)
-	feedImmediatePrice(t, c, ctx, 1, clk.Now(), 10.01, 10.03, 10.02)
+	feedImmediatePrice(t, c, ctx, 1, clk.Now(), 10, 10.02, 10.01)
 	command := immediateBuy()
 	command.Side, command.BuyStop, command.SellStop = SideShort, 10, 10.12
+	command.MaxQty = 909
 	command.BuyCushion = LimitCushion{BookLevel: 3}
 	command.ReviewedDepth, command.EntryLimit = 9.97, 9.97
 	ack := c.Do(command)
@@ -122,7 +208,7 @@ func TestImmediateRiskEntryShortBookPricePreservesReviewedLimit(t *testing.T) {
 		t.Fatal(ack)
 	}
 	entry := nextImmediateOrder(t, b)
-	if entry.Side != SideShort || entry.Type != TypeLimit || entry.LimitPrice != 9.97 || entry.Qty != 588 {
+	if entry.Side != SideShort || entry.Type != TypeLimit || entry.LimitPrice != 9.97 || entry.Qty != 909 {
 		t.Fatalf("reviewed short order: %+v", entry)
 	}
 }

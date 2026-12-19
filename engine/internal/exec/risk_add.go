@@ -141,7 +141,8 @@ func (c *Core) replaceRiskAdd(ctx context.Context, cm ReplaceOrder, entry, stop 
 	if entry.RiskEntry.Mode == "CashPct" {
 		funds = account.AvailableCash
 	}
-	qty, reason := c.sizeStockRisk(ctx, entry.Venue, entry.Symbol, entry.ID, entry.Side, entry.RiskEntry.Budget, limit, sell, cm.StopPrice, funds, math.Min(entry.Qty, cm.Qty), entry.RiskEntry.Fractional)
+	distance := stockRiskDistance(entry.Side, limit, sell)
+	qty, reason := c.sizeStockRisk(ctx, entry.Venue, entry.Symbol, entry.ID, entry.Side, entry.RiskEntry.Budget, distance, limit, cm.StopPrice, funds, math.Min(entry.Qty, cm.Qty), entry.RiskEntry.Fractional)
 	if reason != "" {
 		return blocked(reason)
 	}

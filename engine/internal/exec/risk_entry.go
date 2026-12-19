@@ -99,12 +99,8 @@ func riskLimit(stop float64, cushion LimitCushion, buy bool) (float64, error) {
 	return price, nil
 }
 
-func riskShares(budget, buyLimit, sellLimit, funds float64) float64 {
-	distance := math.Round((buyLimit-sellLimit)*10000) / 10000
-	if distance <= 0 || budget <= 0 || funds <= 0 {
-		return 0
-	}
-	return math.Min(math.Floor(budget/distance+1e-9), math.Floor(funds/buyLimit+1e-9))
+func stockRiskDistance(side Side, entry, exit float64) float64 {
+	return math.Round(riskPosition(side, entry-exit)*10000) / 10000
 }
 
 func resolveStockCushion(cushion LimitCushion, pct *float64, entry, stop float64) LimitCushion {
@@ -250,12 +246,16 @@ func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry, immediat
 	}
 	var qty float64
 	_, remoteShort := c.brokers[cm.Venue].(stockShortBroker)
+	distance := stockRiskDistance(cm.Side, buyLimit, sellLimit)
+	if immediate != nil {
+		// The serialized immediate handler has validated this symbol's print.
+		distance = riskPosition(cm.Side, c.lastEligible[cm.Symbol].Price-cm.SellStop)
+	}
 	if immediate != nil && cm.Side == SideShort && remoteShort {
-		distance := math.Round((sellLimit-buyLimit)*10000) / 10000
-		if distance <= 0 {
+		if !finitePositive(distance) {
 			return blocked("invalid short risk distance")
 		}
-		qty = math.Floor(math.Min(cm.MaxQty, budget/distance))
+		qty = math.Min(math.Floor(cm.MaxQty), math.Floor(budget/distance+1e-9))
 		if immediate.ready {
 			if c.stockShortValuation(cm.Symbol, buyLimit, cm.BuyStop) > immediate.shortPricing {
 				return blocked("short valuation changed; review a new entry")
@@ -263,7 +263,7 @@ func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry, immediat
 			qty = math.Min(qty, immediate.shortLimit)
 		}
 	} else {
-		qty, reason = c.sizeStockRisk(ctx, cm.Venue, cm.Symbol, "", cm.Side, budget, buyLimit, sellLimit, cm.BuyStop, funds, cm.MaxQty, fractional)
+		qty, reason = c.sizeStockRisk(ctx, cm.Venue, cm.Symbol, "", cm.Side, budget, distance, buyLimit, cm.BuyStop, funds, cm.MaxQty, fractional)
 	}
 	if reason != "" {
 		return blocked(reason)
@@ -777,7 +777,8 @@ func (c *Core) resizePendingStockRisk(ctx context.Context, entry *Order, stop Or
 	if risk.Mode == "CashPct" {
 		funds = account.AvailableCash
 	}
-	qty, reason := c.sizeStockRisk(ctx, entry.Venue, entry.Symbol, entry.ID, entry.Side, risk.Budget, entry.LimitPrice, stop.LimitPrice, entry.StopPrice, funds, cap, risk.Fractional)
+	distance := stockRiskDistance(entry.Side, entry.LimitPrice, stop.LimitPrice)
+	qty, reason := c.sizeStockRisk(ctx, entry.Venue, entry.Symbol, entry.ID, entry.Side, risk.Budget, distance, entry.LimitPrice, entry.StopPrice, funds, cap, risk.Fractional)
 	if reason != "" {
 		return reason
 	}

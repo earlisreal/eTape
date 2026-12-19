@@ -60,30 +60,35 @@ func (c *Core) stockShortValuation(symbol string, limit, reference float64) floa
 	return math.Max(limit, reference*1.03)
 }
 
-func (c *Core) sizeStockRisk(ctx context.Context, venue VenueID, symbol, exclude string, side Side, budget, entry, stop, trigger, funds, reviewed float64, fractional bool) (float64, string) {
-	if side == SideBuy && fractional {
-		distance := math.Round((entry-stop)*10000) / 10000
-		if distance > 0 && finitePositive(entry) {
-			qty := floorStockQuantity(math.Min(reviewed, math.Min(budget/distance, funds/entry)))
-			if finitePositive(qty) {
-				return qty, ""
-			}
-		}
-		return 0, "risk or funding budget rounds to zero shares"
-	}
-	qty := riskShares(budget, entry, stop, funds)
+func (c *Core) sizeStockRisk(ctx context.Context, venue VenueID, symbol, exclude string, side Side, budget, distance, limit, trigger, funds, reviewed float64, fractional bool) (float64, string) {
 	if side == SideShort {
-		capacity, reason := c.stockShortCapacity(ctx, venue, symbol, exclude, entry, trigger)
+		capacity, reason := c.stockShortCapacity(ctx, venue, symbol, exclude, limit, trigger)
 		if reason != "" {
 			return 0, reason
 		}
-		distance := math.Round((stop-entry)*10000) / 10000
 		if distance <= 0 {
 			return 0, "invalid short risk distance"
 		}
-		qty = math.Min(capacity, math.Floor(budget/distance+1e-9))
+		reviewed = math.Min(reviewed, capacity)
+	} else {
+		if !finitePositive(limit) {
+			return 0, "risk or funding budget rounds to zero shares"
+		}
+		funded := funds / limit
+		if !fractional {
+			funded = math.Floor(funded + 1e-9)
+		}
+		reviewed = math.Min(reviewed, funded)
 	}
-	qty = math.Min(qty, math.Floor(reviewed))
+	if !finitePositive(distance) {
+		return 0, "risk or funding budget rounds to zero shares"
+	}
+	var qty float64
+	if side == SideBuy && fractional {
+		qty = floorStockQuantity(math.Min(reviewed, budget/distance))
+	} else {
+		qty = math.Min(math.Floor(budget/distance+1e-9), math.Floor(reviewed))
+	}
 	if !finitePositive(qty) {
 		return 0, "risk or funding budget rounds to zero shares"
 	}

@@ -193,7 +193,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             }
             return { ...riskEntryProtection(p.stores.exec.orders().map(v => v.order), qty, venue, p.symbol), qty };
         };
-        const size = (reviewedOnly = true) => {
+        const size = (reviewedOnly = true, lastEligiblePrice?: number) => {
             const a = latest.current.stores.exec.accounts().find(a => a.venue === venue);
             if (draft?.template.perpetual) {
                 const side = perpetualSide();
@@ -220,7 +220,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             }
             const stock = draft && riskEntrySize(riskEntryAddTemplate(draft.template, context.owner, context.stop),
                 draft.buy ?? 0, draft.sell ?? 0, a?.availableCash ?? 0, a?.buyingPower ?? 0, undefined, short(), shortFunds,
-                !short() && draft.route?.fractionalRisk, draft.depthLimit);
+                !short() && draft.route?.fractionalRisk, { entryLimit: draft.depthLimit, lastEligiblePrice });
             return stock && { ...stock, kind: "stock" as const,
                 entryStopDistancePct: draft?.template.entryStopDistancePct,
                 protectionStopDistancePct: context.owner ? undefined : draft?.template.protectionStopDistancePct };
@@ -425,6 +425,8 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             delete current.sell;
             delete current.depthLimit;
             let readout = "";
+            let lossEstimate = "";
+            let overBudget = false;
             let guide: { entry: number; stop: number } | undefined;
             if (!error && book && market && hover && direction) {
                 current.buy = short() ? book.bid : book.ask;
@@ -432,7 +434,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 const level = current.template.buyCushion.bookLevel;
                 const depth = level ? nearestRiskDepth((short() ? book.bids : book.asks) ?? [], level) : undefined;
                 if (depth !== undefined) current.depthLimit = resolveLimitCushionPrice(direction, depth, 0, "$");
-                const s = size();
+                const s = size(true, book.lastEligiblePrice);
                 error = level && depth === undefined ? "No usable entry depth." : invalid(s);
                 if (!error && s?.kind === "stock" && s.qty > 0) {
                     const protectionState = protection();
@@ -441,10 +443,16 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                     const expectedSession = protectionState.stop?.session ?? (short() ? "EXTENDED" : current.route?.effectiveSession);
                     const fmt = formatExecutionQuantity;
                     const combined = protectionState.qty ? ` · ${fmt(Math.abs(protectionState.qty))} + ${fmt(s.qty)} = ${fmt(Math.abs(protectionState.qty) + s.qty)} shares` : "";
-                    const protectionText = protectionMarket && current.route?.phase === "rth" ? "Market protection in RTH" :
-                        s.sellCushion.bookLevel ? `Protection Book level ${s.sellCushion.bookLevel} (risk estimated at stop)` :
+                    const marketExit = protectionMarket && current.route?.phase === "rth";
+                    const protectionText = marketExit ? "Market protection in RTH" :
+                        s.sellCushion.bookLevel ? `Protection Book level ${s.sellCushion.bookLevel}` :
                             `Protective limit ${pxText(s.sellLimit)}`;
-                    readout = `${direction} ${fmt(s.qty)} shares · Risk ${usd(s.risk)} / ${usd(s.budget)} · Entry ${pxText(s.buyLimit)} · ${protectionState.stop ? "Shared stop" : "Stop"} ${pxText(stop)} · ${protectionText}${combined}`;
+                    const estimateAtStop = marketExit || !!s.sellCushion.bookLevel;
+                    const estimatedExit = estimateAtStop ? stop : s.sellLimit;
+                    const estimatedLoss = s.qty * Math.max(0, short() ? estimatedExit - s.buyLimit : s.buyLimit - estimatedExit);
+                    overBudget = estimatedLoss > s.budget + .005;
+                    lossEstimate = `Est. loss at ${estimateAtStop ? "stop" : "limits"} ${usd(estimatedLoss)}${overBudget ? " · Above budget" : ""}`;
+                    readout = `${direction} ${fmt(s.qty)} shares · Risk at last ${book.lastEligiblePrice} ${usd(s.risk)} / ${usd(s.budget)} · Entry ${pxText(s.buyLimit)} · ${protectionState.stop ? "Shared stop" : "Stop"} ${pxText(stop)} · ${protectionText}${combined}`;
                     guide = { entry: s.buyLimit, stop };
                     const args: SubmitImmediateRiskEntryArgs = {
                         risk: {
@@ -466,7 +474,12 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             }
             message(readout);
             const status = rootRef.current?.querySelector<HTMLElement>("[data-risk-status]");
-            if (status && status.textContent !== error) status.textContent = error;
+            if (status) {
+                const text = error || lossEstimate;
+                if (status.textContent !== text) status.textContent = text;
+                status.style.display = text ? "block" : "none";
+                status.style.color = error || overBudget ? p.chrome.down : p.chrome.text;
+            }
             paintCandleLabel(current, candle?.time);
             const facade = p.facadeRef.current;
             const height = facade?.paneHeights()[0] ?? 0;

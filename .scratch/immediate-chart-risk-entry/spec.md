@@ -24,12 +24,13 @@ Bid $10.00, Ask $10.02, latest eligible trade $10.01, risk budget $100,
 entry cushion $0.03 and protection cushion $0.02. Assume sufficient funds
 and short capacity.
 
-| Direction | Selected stop | Entry limit | Protective limit | Shares | Estimated loss |
-| --- | --- | --- | --- | ---: | ---: |
-| Long | $9.90 | BUY $10.05 | SELL $9.88 | 588 | $99.96 |
-| Short | $10.12 | SHORT $9.97 | COVER $10.14 | 588 | $99.96 |
+| Direction | Selected stop | Entry limit | Protective limit | Shares | Est. loss from last to stop | Est. loss at limits |
+| --- | --- | --- | --- | ---: | ---: | ---: |
+| Long | $9.90 | BUY $10.05 | SELL $9.88 | 909 | $99.99 | $154.53 |
+| Short | $10.12 | SHORT $9.97 | COVER $10.14 | 909 | $99.99 | $154.53 |
 
-Both examples risk an estimated $0.17 per share at the two limits.
+The sizing distance is $0.11 per share. The preview highlights the estimated
+$0.17 per share at the two limits because that loss would exceed the budget.
 An immediate submission can rest, fill partially or fail to fill. A
 protective stop depends on the running engine and market data. The estimate
 excludes fees, and actual loss can exceed it.
@@ -76,18 +77,18 @@ or unsupported side shows the reason and sends nothing.
   above both Ask and the Last-Eligible Price. Block a stop already touched.
 - Show a green **BUY** or red **SHORT** label beside the pointer, two
   read-only price guides for entry limit and protective trigger, and a
-  bottom readout with direction, quantity, estimated loss, budget, entry
-  limit, stop and protective execution terms. Keep the protective limit in
-  the readout. Show the blocker in place of an actionable preview.
+  bottom readout with direction, quantity, Last-Eligible Price, risk from
+  last to stop, budget, entry limit, stop and protective execution terms.
+  Show the blocker in place of an actionable preview.
 - Update while stationary as quotes, eligible trades, data age, chart scale,
   forming candles, funding or position state change. Escape, right-click,
   focus loss or a chart, symbol or venue change cancels unsent selection.
 
 ## Pricing and sizing
 
-Use Ask for BUY and Bid for SHORT. The stop distance is the absolute gap
-between that unadjusted quote and the selected stop. Use this same gap for
-both percentage-of-distance cushions. Resolve it once for the reviewed
+For entry pricing, use Ask for BUY and Bid for SHORT. Use the gap between
+that unadjusted quote and the selected stop for both percentage-of-distance
+cushions. Resolve it once for the reviewed
 setup. When protection uses **% of stop distance**, retain its resolved
 dollar amount after dispatch under the existing [stock sizing rules](../../ui/README.md).
 
@@ -96,7 +97,7 @@ dollar amount after dispatch under the existing [stock sizing rules](../../ui/RE
 | Dollars | Adjust the quote by the specified amount. | Adjust the selected stop by the specified amount. |
 | % of price | Use the entry quote as the percentage base. | Use the protective trigger as the percentage base. |
 | % of stop distance | Apply the chosen percentage of the gap to the quote. | Apply the independently chosen percentage of the gap to the stop. |
-| Book level | Use the nearest usable level on the entry side. Show the resolved price and use it for sizing. | Estimate at the stop, label the estimate and resolve the exit level when triggered. Preserve the existing protective fallback. |
+| Book level | Show the resolved price from the nearest usable level on the entry side and use it for the order limit. | Estimate loss at the stop and resolve the exit level when triggered. Use the existing protective fallback. |
 
 Add for BUY and COVER, subtract for SHORT and SELL. Round outward using
 the existing stock grid. For example, 0.5% above $10.02 gives $10.0701,
@@ -105,11 +106,17 @@ Buy and cover use asks, short and sell use bids. A missing requested level
 uses the closest usable level on that side, preferring the shallower level
 on ties. Missing usable entry depth blocks submission.
 
-Size from the adverse difference between the two execution prices after
-rounding. Use the existing funding, short capacity and share precision
-rules. Market protection still uses the cushion-based risk estimate.
-Block a nonpositive distance or zero quantity. The engine may reduce
-quantity to meet current constraints, never increase it above the preview.
+Size from the adverse difference between the Last-Eligible Price and the
+Initial Stop Price. Apply the existing funding, short capacity and share
+precision rules. Check funding for a long at the reviewed entry limit.
+Block a nonpositive distance or zero quantity. At final admission, the
+engine uses its current fresh Last-Eligible Price and the reviewed share
+count as the ceiling.
+
+Show the estimated loss at the two limits. For Book level or active
+market protection, estimate from the reviewed entry limit to the selected
+stop and label it accordingly. Highlight an estimate above budget and
+allow the one-click entry when the admission checks pass.
 
 ## What a click authorizes
 
@@ -173,8 +180,8 @@ Account for each share once if these events overlap.
   crosses the pointer and quotes expire. Verify updated prices, no silent
   side reversal and no command from a blocked click. Change the market
   between press and release and again before dispatch.
-- For 588 requested shares, fill 200 before the two-second deadline.
-  Confirm protection for 200 and a cancel request for 388. A late fill
+- For 909 requested shares, fill 200 before the two-second deadline.
+  Confirm protection for 200 and a cancel request for 709. A late fill
   of 20 after timeout raises coverage to 220. Repeat with a confirmed
   breach before that late fill and verify separate exit coverage for 20.
 - Start long 500 shares protected at $9.80. Propose an add at a shared

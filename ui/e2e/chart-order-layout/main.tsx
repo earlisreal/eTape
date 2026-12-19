@@ -59,13 +59,15 @@ const candlePresets = candleRisk ? [
   { ...stockRisk, id: "candle-long", hotkey: "Alt+Shift+U", candle: { side: "BUY" } },
   { ...stockRisk, id: "candle-short", hotkey: "Alt+Shift+Y", candle: { side: "SHORT", protectionTicks: 3 } },
 ] : [];
+const immediatePreset = { ...stockRisk, id: "immediate", hotkey: "Alt+Shift+U",
+  immediate: { direction: "AUTO", selection: "price", cancelAfterMs: 2000 },
+  buyCushion: { value: .03, unit: "$" }, sellCushion: { value: .02, unit: "$" } };
 const config = { activeVenue: executionVenue, templates: [{ kind: "place", id: "stop", label: "Stop", side: "BUY", type: "STOP_LIMIT",
   tif: "DAY", session: "EXTENDED", priceSource: "Last", priceOffset: 0, limitCushion: 0.05, limitCushionUnit: "$",
   chartBinding: "Shift", sizing: { mode: "Shares", shares: 1 } }, riskTemplate, ...candlePresets,
-  ...(immediateRisk ? [{ ...stockRisk, id: "immediate", hotkey: "Alt+Shift+U",
-    immediate: { direction: "AUTO", selection: "price", cancelAfterMs: 2000 },
-    buyCushion: { value: .03, unit: "$" }, sellCushion: { value: .02, unit: "$" } }] : [])] };
-let immediateBook = { bid: 4.60, ask: 4.62 };
+  ...(immediateRisk ? [immediatePreset, { ...immediatePreset, id: "immediate-book-exit", hotkey: "Alt+Shift+Y",
+    sellCushion: { value: 0, unit: "$", bookLevel: 3 } }] : [])] };
+let immediateBook = { bid: 4.60, ask: 4.62, lastEligiblePrice: 4.60 };
 const immediateRequests = [];
 let serial = 0;
 let nextCancelBehavior = "accepted";
@@ -159,7 +161,7 @@ const chartBars = axisFlicker ? Array.from({ length: 90 }, (_, i) => {
 });
 const sendQuery = async (name, args) => {
   if (name === "QueryImmediateRiskMarket") return { ...immediateBook, bids: [immediateBook.bid], asks: [immediateBook.ask],
-    lastEligiblePrice: immediateBook.bid, bookValidForMs: 1000, tradeValidForMs: 1000 };
+    bookValidForMs: 1000, tradeValidForMs: 1000 };
   if (name === "QueryPerpetualOpening" && bingxVenue) {
     const qty = stores.exec.positions()[0]?.qty ?? 0;
     const leverage = 3;
@@ -348,9 +350,17 @@ function ProductionChartPanel() {
 
 if (immediateRisk) window.immediateRiskFixture = {
   orders: immediateRequests,
-  book(bid, ask, reason) {
-    immediateBook = { bid, ask, reason };
+  book(bid, ask, reason, lastEligiblePrice = bid) {
+    immediateBook = { bid, ask, reason, lastEligiblePrice };
     stores.book.apply({ kind: "delta", topic: "md.book", payload: { symbol: chartSymbol, bids: [{ price: bid }], asks: [{ price: ask }] } });
+  },
+  trade(price) {
+    immediateBook.lastEligiblePrice = price;
+    stores.tape.apply({ kind: "delta", topic: "md.tape", payload: [{
+      symbol: chartSymbol, price, size: 100, direction: "BUY", transactionType: "regular", significance: "none",
+      condition: "automaticMatch", rawType: 1, rawTypeSign: 0, deliverySource: "realtime", rangeEligible: true,
+      lastEligible: true, volumeEligible: true, ts: new Date().toISOString(),
+    }] });
   },
 };
 createRoot(document.getElementById("root")).render(axisFlicker || autoLeverage || candleRisk || immediateRisk || location.search === "?production" ? <ProductionChartPanel /> : <App />);
