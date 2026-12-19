@@ -14,25 +14,25 @@ frame gaps on the physical 200/200/144 Hz displays remain unmeasured.
 
 Three runs per scenario used 60 seconds of scripted interaction with all
 windows streaming. The table gives the range of 95th-percentile callback gaps
-across runs, in milliseconds. Every updated window met the 25 ms target.
+across runs, in milliseconds. Every updated window met the steady RTH target
+of 25 ms. One aligned run put Watchlist at 25.8 ms.
 
 | Workload | Window | Baseline | Updated |
 | --- | --- | ---: | ---: |
-| Steady RTH rates | Main | 54.3–66.0 | 19.1–21.4 |
-| Steady RTH rates | Watchlist | 58.6–64.9 | 19.0–20.6 |
-| Steady RTH rates | Scanner | 24.4–30.6 | 18.8–20.9 |
-| Aligned minute updates | Main | 50.7–54.1 | 19.5–20.2 |
-| Aligned minute updates | Watchlist | 44.9–59.6 | 22.7–24.2 |
-| Aligned minute updates | Scanner | 22.7–25.6 | 19.7–20.4 |
+| Steady RTH rates | Main | 54.3–66.0 | 17.9–18.1 |
+| Steady RTH rates | Watchlist | 58.6–64.9 | 17.8–18.1 |
+| Steady RTH rates | Scanner | 24.4–30.6 | 17.9–18.1 |
+| Aligned minute updates | Main | 50.7–54.1 | 18.7–20.3 |
+| Aligned minute updates | Watchlist | 44.9–59.6 | 23.2–25.8 |
+| Aligned minute updates | Scanner | 22.7–25.6 | 18.6–20.2 |
 
-In steady RTH the updated p99 was 21.6–26.0 ms across all windows and runs,
-with one Main gap of 86.8 ms. The updated 95th-percentile input-to-next-callback
-was 18.4–31.9 ms for Main and Watchlist. One Scanner run reached 72.1 ms on
-that input metric while rendering maintained a 20.9 ms p95 callback gap.
-These are browser measurements, with automated tests also running for some
-intervals. In additional short pre-market and opening probes with the
-overlay on, all charts showed the final fixture price within 20 ms and
-the reconnecting workspace recovered the updated history.
+In steady RTH the updated p99 was 18.5–20.2 ms across all windows and runs,
+with one Main gap of 75.7 ms. The 95th-percentile time from input to the
+next browser callback was 17.3–19.4 ms. Automated tests also ran during some
+intervals. In all updated steady and aligned runs, every chart showed the
+final fixture price within 20 ms and the reconnecting workspace recovered the
+updated history. Short pre-market and opening probes also passed with the
+overlay on.
 
 The [Go opening workload](../engine/cmd/etape/opening_burst_test.go) sends
 14,989 ordered prints for 13 symbols, alongside books and one-minute
