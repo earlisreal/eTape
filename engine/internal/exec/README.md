@@ -223,8 +223,11 @@ protective moves. Adds use the cushion of the existing shared stop.
 Immediate Chart Risk Entry takes the displayed marketable DAY limit and a
 linked stop. Admission checks the reviewed price against a current book,
 with receipt ages of at most one second on both sides and an eligible trade
-for this symbol within two seconds. It persists the submission intent
-before broker I/O, with no waiting entry trigger. A per-entry deadline
+for this symbol within two seconds. A regressing book clock blocks entry until
+both sides are current and the clocks reach or advance past the last accepted
+timestamps. An unchanged side keeps its original receipt age during recovery.
+The engine persists the submission intent before broker I/O, with no waiting
+entry trigger. A per-entry deadline
 requests cancellation of the remainder, including when acceptance arrives
 after the deadline. A confirmed pre-fill stop breach can cancel a working
 opening and cause any late fill to receive a reducing exit. If only an add's

@@ -265,7 +265,9 @@ The chart previews the opening limit, stop, shares and estimated loss.
 Click once to send the reviewed limit and protect confirmed fills. If the
 market moves past that limit before dispatch, start a new setup. Both quotes
 must be at most one second old and the symbol's eligible trade at most two
-seconds old. A stationary pointer never silently reverses the preview.
+seconds old. If the chart says **fresh bid and ask required**, the same
+selection becomes actionable again when both quotes are current.
+A stationary pointer never silently reverses the preview.
 An optional timer requests cancellation of unfilled shares after two
 seconds by default. Stop breaches and protection interruptions can also
 cancel the remainder. All four stock Limit Cushion options are available.

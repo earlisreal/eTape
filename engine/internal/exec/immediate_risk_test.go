@@ -69,6 +69,47 @@ func TestImmediateRiskEntryRejectsStaleOrNonmarketablePreview(t *testing.T) {
 	}
 }
 
+func TestImmediateRiskEntryRecoversAfterBookClockRegression(t *testing.T) {
+	c, clk, broker, ctx := newRiskCoreWithoutPrint(t)
+	feedImmediatePrice(t, c, ctx, 1, clk.Now(), 10, 10.02, 10.01)
+	initialClock := clk.Now().UnixMilli()
+	book := TrailBook{Symbol: immediateTestSymbol, Bid: 10, Ask: 10.02, Generation: 1, Coverage: 1}
+
+	clk.Advance(100 * time.Millisecond)
+	regressedClock := initialClock - 1
+	book.BidTsMs, book.AskTsMs = &regressedClock, &regressedClock
+	feedProtectionBook(t, c, ctx, book)
+	if market := c.PreviewImmediateRiskMarket(ctx, book.Symbol); market.Reason != "fresh bid and ask required" {
+		t.Fatalf("regressing book should block the preview: %+v", market)
+	}
+
+	// A new frame can restore clock order without refreshing an unchanged side.
+	clk.Advance(time.Second)
+	advancedClock := clk.Now().UnixMilli()
+	book.BidTsMs, book.AskTsMs = &initialClock, &advancedClock
+	feedProtectionBook(t, c, ctx, book)
+	if market := c.PreviewImmediateRiskMarket(ctx, book.Symbol); market.Reason != "fresh bid and ask required" {
+		t.Fatalf("unchanged bid should retain its original receipt age: %+v", market)
+	}
+	if ack := c.Do(immediateBuy()); ack.Accepted || ack.Reason != "fresh bid and ask required" {
+		t.Fatalf("stale bid should block submission: %+v", ack)
+	}
+
+	clk.Advance(time.Millisecond)
+	recoveredClock := clk.Now().UnixMilli()
+	book.BidTsMs = &recoveredClock
+	feedProtectionBook(t, c, ctx, book)
+	if market := c.PreviewImmediateRiskMarket(ctx, book.Symbol); market.Reason != "" {
+		t.Fatalf("fresh book did not recover the preview: %+v", market)
+	}
+	if ack := c.Do(immediateBuy()); !ack.Accepted {
+		t.Fatalf("fresh book did not recover submission: %+v", ack)
+	}
+	if order := nextImmediateOrder(t, broker); order.LimitPrice != 10.05 {
+		t.Fatalf("unexpected reviewed limit: %+v", order)
+	}
+}
+
 func TestImmediateRiskEntryShortBookPricePreservesReviewedLimit(t *testing.T) {
 	c, clk, b, ctx := newRiskCoreWithoutPrint(t)
 	feedImmediatePrice(t, c, ctx, 1, clk.Now(), 10.01, 10.03, 10.02)

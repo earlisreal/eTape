@@ -71,7 +71,7 @@ func (c *Core) immediateRiskMarket(symbol string) ImmediateRiskMarket {
 	b := c.trailBooks[symbol]
 	now := c.now()
 	bidAge, askAge := now-b.bidReceiptMs, now-b.askReceiptMs
-	if b.Generation == 0 || b.clockInvalid || !finitePositive(b.Bid) || !finitePositive(b.Ask) ||
+	if b.Generation == 0 || b.depthClockInvalid || !finitePositive(b.Bid) || !finitePositive(b.Ask) ||
 		b.BidTsMs == nil || b.AskTsMs == nil || *b.BidTsMs <= 0 || *b.AskTsMs <= 0 ||
 		b.bidReceiptMs <= 0 || b.askReceiptMs <= 0 || bidAge < 0 || askAge < 0 || max(bidAge, askAge) > 1000 {
 		return ImmediateRiskMarket{Reason: "fresh bid and ask required"}

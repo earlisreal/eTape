@@ -697,6 +697,13 @@ try {
   await immediatePage.mouse.move(stopPoint.x, stopPoint.y);
   await immediatePage.keyboard.press("Alt+Shift+u");
   await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 4.65"));
+  await immediatePage.evaluate(() => window.immediateRiskFixture.book(4.60, 4.62, "fresh bid and ask required"));
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-status]").textContent === "fresh bid and ask required");
+  assert.equal(await immediatePage.locator("[data-risk-candle-label]").textContent(), "Select stop");
+  await immediatePage.mouse.click(stopPoint.x, stopPoint.y);
+  assert.deepEqual(await immediatePage.evaluate(() => window.immediateRiskFixture.orders), []);
+  await immediatePage.evaluate(() => window.immediateRiskFixture.book(4.60, 4.62));
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 4.65"));
   await immediatePage.evaluate(() => window.immediateRiskFixture.book(3.98, 4));
   await immediatePage.waitForFunction(() => document.querySelector("[data-risk-status]").textContent.includes("choose a direction again"));
   await immediatePage.mouse.click(stopPoint.x, stopPoint.y);

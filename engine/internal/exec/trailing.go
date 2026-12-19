@@ -132,12 +132,6 @@ func (c *Core) handleTrailBook(ctx context.Context, book TrailBook) {
 		if book.Seed && !old.Seed {
 			return
 		}
-		if old.BidTsMs != nil && book.BidTsMs != nil && *old.BidTsMs == *book.BidTsMs {
-			book.bidReceiptMs = old.bidReceiptMs
-		}
-		if old.AskTsMs != nil && book.AskTsMs != nil && *old.AskTsMs == *book.AskTsMs {
-			book.askReceiptMs = old.askReceiptMs
-		}
 		book.depthClockInvalid = old.depthReceiptMs > book.ReceiptMs ||
 			clockRegressed(book.BidTsMs, old.depthBidTsMs) || clockRegressed(book.AskTsMs, old.depthAskTsMs)
 		if book.depthClockInvalid {
@@ -149,6 +143,14 @@ func (c *Core) handleTrailBook(ctx context.Context, book TrailBook) {
 			if book.AskTsMs == nil {
 				book.depthAskTsMs = old.depthAskTsMs
 			}
+		}
+		// Keep the first receipt paired with each accepted side clock, including
+		// across frames with missing or regressing timestamps.
+		if old.depthBidTsMs != nil && book.depthBidTsMs != nil && *old.depthBidTsMs == *book.depthBidTsMs {
+			book.bidReceiptMs = old.bidReceiptMs
+		}
+		if old.depthAskTsMs != nil && book.depthAskTsMs != nil && *old.depthAskTsMs == *book.depthAskTsMs {
+			book.askReceiptMs = old.askReceiptMs
 		}
 		book.clockInvalid = old.clockInvalid || book.depthClockInvalid
 	}

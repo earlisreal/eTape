@@ -348,8 +348,8 @@ function ProductionChartPanel() {
 
 if (immediateRisk) window.immediateRiskFixture = {
   orders: immediateRequests,
-  book(bid, ask) {
-    immediateBook = { bid, ask };
+  book(bid, ask, reason) {
+    immediateBook = { bid, ask, reason };
     stores.book.apply({ kind: "delta", topic: "md.book", payload: { symbol: chartSymbol, bids: [{ price: bid }], asks: [{ price: ask }] } });
   },
 };
