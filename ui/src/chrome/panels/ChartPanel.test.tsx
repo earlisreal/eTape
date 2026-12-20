@@ -54,7 +54,7 @@ import { Scheduler } from "../../render/Scheduler";
 import { browserRaf, type Surface } from "../../render/surface";
 import { LinkGroups, BroadcastChannelBus } from "../linkGroups";
 import type { PanelConfig } from "../workspace";
-import type { AckMsg, Bar, DeltaMsg, SysEvent } from "../../wire/contract";
+import type { AckMsg, Bar, DeltaMsg, QueryChartWindowArgs, QueryChartWindowResult, SysEvent } from "../../wire/contract";
 import { DEFAULT_CHART_SETTINGS } from "./tv/ChartSettingsDialog";
 import { FakeDrawingBus, FakeDrawingBusHub } from "../../../test/fakes";
 import { perf } from "../../perf/PerfMonitor";
@@ -139,7 +139,60 @@ function renderChartCapturingSurface(settingsOverride?: Record<string, unknown>,
   return { ...utils, stores, getSurface: () => surface! };
 }
 
+function indicatorSubscriptions(commands: ReturnType<typeof renderChart>["commands"]) {
+  return (commands.sendCommand.mock.calls as unknown[][]).flatMap(([name, args]) => name === "SubscribeIndicator"
+    ? [args as { instanceId: string; type: string; timeframe: string; params: Record<string, number> }] : []);
+}
+
+const historyStart = "2026-07-09T13:30:00.000Z";
+const historyMs = Date.parse(historyStart);
+async function chartEvent(stores: ReturnType<typeof makeStores>, seq: number, kind: string, detail: string) {
+  await act(async () => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
+    seq, kind, detail, ts: historyStart,
+  } }));
+}
+
+function chartHistory(args: QueryChartWindowArgs, values: readonly number[] = [], close = 100): QueryChartWindowResult {
+  const { symbol, timeframe, indicatorSeriesKeys = [], skipBars } = args;
+  return {
+    symbol, timeframe, fromMs: historyMs, toMs: historyMs + 1, historyRevision: 1,
+    bars: skipBars ? [] : [{ symbol, timeframe, bucketStart: historyStart, o: close, h: close + 1, l: close - 1, c: close, v: 120, inProgress: false }],
+    indicators: indicatorSeriesKeys.map((seriesKey, index) => ({ seriesKey, points: [{ timeMs: historyMs, value: values[index] }] })),
+  };
+}
+
 describe("ChartPanel", () => {
+  it("shows the new candles before loading timeframe indicator history without live updates", async () => {
+    const instanceId = "c1:EMA-0";
+    const { commands, stores, getSurface, getByRole, getByTestId } = renderChartCapturingSurface({
+      indicators: [{ instanceId, type: "EMA", params: { period: 9 } }],
+    });
+    commands.sendQuery.mockImplementation(async (name, raw) => {
+      if (name !== "QueryChartWindow") return [];
+      const args = raw as QueryChartWindowArgs;
+      const close = args.timeframe === "5m" ? 120 : 100;
+      return chartHistory(args, [close - 1], close);
+    });
+    const event = async (seq: number, kind: string, detail: string) => {
+      await chartEvent(stores, seq, kind, detail);
+      act(() => getSurface().paint());
+    };
+    const subscription = () => indicatorSubscriptions(commands).at(-1)!.instanceId;
+
+    await event(1, "chart-ready", "US.AAPL");
+    await event(2, "indicator-ready", subscription());
+    expect(getByTestId(`legend-ind-${instanceId}-0`).textContent).toBe("99.00");
+
+    fireEvent.click(getByRole("button", { name: "timeframe 5m" }));
+    await act(async () => {});
+    act(() => getSurface().paint());
+    expect(getByTestId("legend-c").textContent).toBe("120.00");
+    expect(getByTestId(`legend-ind-${instanceId}-0`).textContent).toBe("—");
+
+    await event(3, "indicator-ready", subscription());
+    expect(getByTestId(`legend-ind-${instanceId}-0`).textContent).toBe("119.00");
+  });
+
   it("updates inherited overlap without recreating the chart or writing overrides", async () => {
     const { createChart } = await import("lightweight-charts");
     const { onConfigChange } = renderChart("c1", undefined, undefined, undefined, undefined, false, undefined, true);
@@ -557,7 +610,8 @@ describe("ChartPanel", () => {
   });
 
   it("queries the newly selected timeframe synchronously", async () => {
-    const { getByRole, commands } = renderChart("c1", undefined, undefined, { timeframe: "D" });
+    const { getByRole, commands, stores } = renderChart("c1", undefined, undefined, { timeframe: "D" });
+    await chartEvent(stores, 1, "chart-ready", "US.AAPL");
     const before = commands.sendQuery.mock.calls.length;
     fireEvent.click(getByRole("button", { name: "timeframe W" }));
     await Promise.resolve();
@@ -761,19 +815,16 @@ describe("ChartPanel", () => {
 
   it("does not reset a loaded VWAP when the linked group focuses the displayed symbol", async () => {
     const key = "c1:VWAP-0";
-    const point = { timeMs: 1, value: 100.5 };
-    const { stores, commands, linkGroups } = renderChart("c1", undefined, undefined, {
+    const point = { timeMs: historyMs, value: 100.5 };
+    const { stores, commands, linkGroups } = renderChartCapturingSurface({
       timeframe: "D",
       indicators: [{ instanceId: key, type: "VWAP", params: {} }],
-    }, {
-      symbol: "US.AAPL", timeframe: "D", fromMs: 1, toMs: 2, bars: [],
-      indicators: [{ seriesKey: key, points: [point] }], historyRevision: 1,
     });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 1, ts: "2026-08-03T01:00:00Z", kind: "chart-ready", detail: "US.AAPL",
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    const existingPoints = stores.indicators.series(key);
+    commands.sendQuery.mockImplementation(async (name, raw) =>
+      name === "QueryChartWindow" ? chartHistory(raw as QueryChartWindowArgs, [point.value]) : []);
+    await chartEvent(stores, 1, "chart-ready", "US.AAPL");
+    await chartEvent(stores, 2, "indicator-ready", indicatorSubscriptions(commands)[0].instanceId);
+    const existingPoints = stores.indicators.forChart("c1").series(key);
     expect(existingPoints).toEqual([point]);
     const commandCalls = commands.sendCommand.mock.calls as unknown[][];
     const subscribeCount = commandCalls.filter(([name]) => name === "SubscribeIndicator").length;
@@ -784,7 +835,7 @@ describe("ChartPanel", () => {
     act(() => linkGroups.focus("green", "US.AAPL"));
     await act(async () => { await Promise.resolve(); });
 
-    expect(stores.indicators.series(key)).toEqual(existingPoints);
+    expect(stores.indicators.forChart("c1").series(key)).toEqual(existingPoints);
     expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow")).toHaveLength(0);
     expect((commands.sendCommand.mock.calls as unknown[][]).filter(([name]) => name === "SubscribeIndicator")).toHaveLength(subscribeCount);
     expect(chartApi.remove).not.toHaveBeenCalled();
@@ -802,23 +853,29 @@ describe("ChartPanel", () => {
       indicators: [{ seriesKey: "vwap-1", points: [{ timeMs: fromMs, value: 100.5 }] }],
       historyRevision: 1,
     };
-    const { stores } = renderChart("c1", undefined, undefined, {
+    const { stores, commands } = renderChart("c1", undefined, undefined, {
       timeframe: "10s",
       indicators: [{ instanceId: "vwap-1", type: "VWAP", params: {} }],
     }, queryResult);
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    commands.sendQuery.mockImplementation(async (name, raw) => name === "QueryChartWindow"
+      ? { ...queryResult, indicators: ((raw as QueryChartWindowArgs).indicatorSeriesKeys ?? []).map(seriesKey => ({
+        seriesKey, points: [{ timeMs: fromMs, value: 100.5 }],
+      })) } : []);
+    await chartEvent(stores, 1, "chart-ready", "US.AAPL");
+    const wireId = indicatorSubscriptions(commands)[0].instanceId;
+    await chartEvent(stores, 2, "indicator-ready", wireId);
 
     const nextMs = Date.parse("2026-07-09T13:31:00.000Z");
     pushLiveBar(stores, "US.AAPL", "10s", 100.5, 101);
-    stores.indicators.apply({ kind: "delta", topic: "md.indicator", key: "vwap-1",
+    stores.indicators.apply({ kind: "delta", topic: "md.indicator", key: stores.indicators.forChart("c1").key("vwap-1"),
       payload: { timeMs: nextMs, value: 100.75 } });
 
     expect(stores.bars.series("US.AAPL", "10s").at(-1)?.bucketStart).toBe("2026-07-09T13:31:00.000Z");
-    expect(stores.indicators.series("vwap-1").at(-1)?.timeMs).toBe(nextMs);
+    expect(stores.indicators.forChart("c1").series("vwap-1").at(-1)?.timeMs).toBe(nextMs);
     expect(stores.bars.missingRanges("US.AAPL", "10s", toMs, nextMs + 1)).toEqual([{ fromMs: toMs, toMs: nextMs + 1 }]);
   });
 
-  it("loads indicators for a lower-sequence chart-ready event from another producer", async () => {
+  it("loads candles for a lower-sequence chart-ready event from another producer", async () => {
     const { stores, commands } = renderChart("c1", undefined, undefined, {
       timeframe: "D",
       indicators: [{ instanceId: "c1:EMA-0", type: "EMA", params: { period: 200 } }],
@@ -838,50 +895,46 @@ describe("ChartPanel", () => {
     await act(async () => { await Promise.resolve(); });
 
     expect(commands.sendQuery).toHaveBeenCalledWith("QueryChartWindow", expect.objectContaining({
-      symbol: "US.AAPL", timeframe: "D", indicatorSeriesKeys: ["c1:EMA-0"],
+      symbol: "US.AAPL", timeframe: "D", indicatorSeriesKeys: [],
     }));
   });
 
-  it("waits for chart-ready before loading a reused VWAP after a symbol switch", async () => {
+  it("waits for symbol preparation when a timeframe is selected during a symbol change", async () => {
     const key = "c1:VWAP-0";
-    const { stores, commands, linkGroups } = renderChart("c1", undefined, undefined, {
-      timeframe: "D",
+    const { stores, commands, linkGroups, getByRole } = renderChartCapturingSurface({
       indicators: [{ instanceId: key, type: "VWAP", params: {} }],
     });
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    commands.sendQuery.mockClear();
-    commands.sendQuery.mockImplementation(async (_name: string, raw: unknown) => {
-      if (_name === "QueryFills") return [];
-      const args = raw as { symbol: string; timeframe: string; indicatorSeriesKeys: string[] };
-      return {
-        symbol: args.symbol, timeframe: args.timeframe, fromMs: 1, toMs: 3, bars: [],
-        indicators: args.indicatorSeriesKeys.length
-          ? [{ seriesKey: key, points: [{ timeMs: 2, value: 4.25 }] }]
-          : [],
-      };
-    });
+    commands.sendQuery.mockImplementation(async (name, raw) =>
+      name === "QueryChartWindow" ? chartHistory(raw as QueryChartWindowArgs, [120]) : []);
+    const oldId = indicatorSubscriptions(commands)[0].instanceId;
+    act(() => linkGroups.focus("green", "US.NVDA"));
+    fireEvent.click(getByRole("button", { name: "timeframe 5m" }));
+    const nextId = indicatorSubscriptions(commands).at(-1)!.instanceId;
+    await chartEvent(stores, 1, "indicator-ready", nextId);
+    stores.indicators.applyWire({ kind: "delta", topic: "md.indicator", key: oldId,
+      payload: { timeMs: historyMs, value: 99 } });
+    expect(stores.indicators.forChart("c1").series(key)).toEqual([]);
+    expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow")).toEqual([]);
 
-    act(() => linkGroups.focus("green", "US.YYAI"));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    const immediate = commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow");
-    expect(immediate).toHaveLength(0);
-
-    // An old live point can arrive after the controller reset but before the
-    // engine's ordered replacement snapshot reaches the mirror.
-    act(() => stores.indicators.apply({ kind: "delta", topic: "md.indicator", key,
-      payload: { timeMs: 1, value: 99 } }));
-    expect(stores.indicators.series(key)).toEqual([{ timeMs: 1, value: 99 }]);
-    expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow")).toHaveLength(0);
-
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 1, ts: "2026-08-03T01:00:00Z", kind: "chart-ready", detail: "US.YYAI",
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-
+    await chartEvent(stores, 2, "chart-ready", "US.NVDA");
     expect(commands.sendQuery).toHaveBeenLastCalledWith("QueryChartWindow", expect.objectContaining({
-      symbol: "US.YYAI", indicatorSeriesKeys: [key],
+      symbol: "US.NVDA", timeframe: "5m", indicatorSeriesKeys: [nextId], skipBars: true,
     }));
-    expect(stores.indicators.series(key)).toEqual([{ timeMs: 2, value: 4.25 }]);
+    expect(stores.indicators.forChart("c1").series(key)).toEqual([{ timeMs: historyMs, value: 120 }]);
+
+    await chartEvent(stores, 3, "chart-ready", "US.NVDA");
+    expect(stores.indicators.forChart("c1").series(key)).toEqual([{ timeMs: historyMs, value: 120 }]);
+    expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow")).toHaveLength(2);
+  });
+
+  it("loads a pinned symbol when chart-ready arrived before the symbol was applied", async () => {
+    const { stores, commands, rerenderPinnedSymbol } = renderChart();
+    await chartEvent(stores, 1, "chart-ready", "US.NVDA");
+    expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow")).toEqual([]);
+
+    rerenderPinnedSymbol("US.NVDA");
+    await act(async () => {});
+    expect(commands.sendQuery).toHaveBeenLastCalledWith("QueryChartWindow", expect.objectContaining({ symbol: "US.NVDA" }));
   });
 
   it("keeps the displayed group symbol without reloading when pinned", async () => {
@@ -1040,412 +1093,131 @@ describe("ChartPanel", () => {
     expect((screen.getByTestId("legend-row-c1:VWAP-0") as HTMLElement).style.alignSelf).toBe("flex-start");
   });
 
-  it("hydrates a VWAP added after the chart snapshot is already loaded", async () => {
-    const fromMs = Date.parse("2026-07-09T13:30:00.000Z");
-    const toMs = Date.parse("2026-07-09T13:31:00.000Z") + 1;
-    const bars: Bar[] = [
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:30:00.000Z", o: 100, h: 101, l: 99, c: 100.5, v: 100, inProgress: false },
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:31:00.000Z", o: 100.5, h: 102, l: 100, c: 101.5, v: 120, inProgress: true },
-    ];
-    const { container, stores, commands, onConfigChange } = renderChart("c1", undefined, undefined, undefined, {
-      symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars, indicators: [], historyRevision: 1,
+  it("loads a saved indicator when its ready event precedes the first candle", async () => {
+    const key = "c1:VWAP-0";
+    const { commands, stores, getSurface } = renderChartCapturingSurface({
+      indicators: [{ instanceId: key, type: "VWAP", params: {} }],
     });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 1, ts: "2026-08-03T01:00:00Z", kind: "chart-ready", detail: "US.AAPL",
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    const barsRev = stores.bars.getRev("US.AAPL", "1m");
-    commands.sendQuery.mockClear();
-
-    fireEvent.click(within(container).getByRole("button", { name: "indicators" }));
-    fireEvent.click(screen.getByRole("button", { name: "add VWAP" }));
-    type Persisted = { indicators: { instanceId: string; type: string }[] };
-    const instanceId = (onConfigChange.mock.calls.at(-1)![0] as Persisted).indicators.find((i) => i.type !== "VOLUME")!.instanceId;
-    expect(commands.sendCommand).toHaveBeenCalledWith("SubscribeIndicator", expect.objectContaining({ instanceId }));
-    expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow")).toHaveLength(0);
-
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 2, ts: "2026-08-03T01:00:01Z", kind: "history-ready", detail: "US.AAPL",
-    } }));
-    await act(async () => { await Promise.resolve(); });
-    expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow")).toHaveLength(0);
-
-    const points = [{ timeMs: fromMs, value: 100.25 }, { timeMs: Date.parse("2026-07-09T13:31:00.000Z"), value: 101.1 }];
-    commands.sendQuery.mockImplementation(async (name: string, raw: unknown) => {
+    commands.sendQuery.mockImplementation(async (name, raw) => {
       if (name !== "QueryChartWindow") return [];
-      const args = raw as { symbol: string; timeframe: string; fromMs: number; toMs: number };
-      return {
-        symbol: args.symbol, timeframe: args.timeframe, fromMs: args.fromMs, toMs: args.toMs, bars: [],
-        indicators: [{ seriesKey: instanceId, points }], historyRevision: 2,
-      };
+      return { ...chartHistory(raw as QueryChartWindowArgs, [99]), bars: [] };
     });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 3, ts: "2026-08-03T01:00:02Z", kind: "indicator-ready", detail: instanceId,
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-
-    const queryCalls = commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow");
-    expect(queryCalls).toHaveLength(1);
-    expect(queryCalls[0][1]).toEqual(expect.objectContaining({
-      symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, tailBars: 0,
-      indicatorSeriesKeys: [instanceId], skipBars: true,
-    }));
-    expect(stores.indicators.series(instanceId)).toEqual(points);
-    expect(stores.bars.getRev("US.AAPL", "1m")).toBe(barsRev);
+    await chartEvent(stores, 1, "indicator-ready", indicatorSubscriptions(commands)[0].instanceId);
+    await chartEvent(stores, 2, "chart-ready", "US.AAPL");
+    expect(stores.indicators.forChart("c1").series(key)).toEqual([]);
+    act(() => {
+      pushLiveBar(stores, "US.AAPL", "1m", 100, 100, true, historyStart);
+      getSurface().paint();
+    });
+    await act(async () => {});
+    expect(stores.indicators.forChart("c1").series(key)).toEqual([{ timeMs: historyMs, value: 99 }]);
   });
 
-  it("hydrates a ready indicator after an in-flight initial snapshot that missed it", async () => {
-    const fromMs = Date.parse("2026-07-09T13:30:00.000Z");
-    const toMs = Date.parse("2026-07-09T13:31:00.000Z") + 1;
-    const bars: Bar[] = [
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:30:00.000Z", o: 100, h: 101, l: 99, c: 100.5, v: 100, inProgress: false },
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:31:00.000Z", o: 100.5, h: 102, l: 100, c: 101.5, v: 120, inProgress: true },
-    ];
-    let resolveInitial!: (result: object) => void;
-    const initial = new Promise<object>((resolve) => { resolveInitial = resolve; });
-    const { container, stores, commands, onConfigChange } = renderChart();
-    commands.sendQuery.mockClear();
-    commands.sendQuery.mockImplementation(async (name: string, raw: unknown) => {
+  it("loads indicators added to a populated chart independently and retries a failed history query", async () => {
+    const { commands, stores, container, getSurface, getByTestId } = renderChartCapturingSurface();
+    let failNext = false;
+    commands.sendQuery.mockImplementation(async (name, raw) => {
       if (name !== "QueryChartWindow") return [];
-      return (raw as { skipBars?: boolean }).skipBars
-        ? { symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars: [], indicators: [{ seriesKey: (raw as { indicatorSeriesKeys: string[] }).indicatorSeriesKeys[0], points: [{ timeMs: fromMs, value: 100.25 }] }], historyRevision: 2 }
-        : initial;
+      const args = raw as QueryChartWindowArgs;
+      if (failNext && args.skipBars) {
+        failNext = false;
+        throw new Error("fixture query failed");
+      }
+      const ema = indicatorSubscriptions(commands).find(subscription => subscription.type === "EMA");
+      return chartHistory(args, [args.indicatorSeriesKeys?.[0] === ema?.instanceId ? 98 : 99]);
     });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 1, ts: "2026-08-03T01:00:00Z", kind: "chart-ready", detail: "US.AAPL",
-    } }));
-    await act(async () => { await Promise.resolve(); });
+    await chartEvent(stores, 1, "chart-ready", "US.AAPL");
+    for (const type of ["EMA", "VWAP"]) {
+      fireEvent.click(within(container).getByRole("button", { name: "indicators" }));
+      fireEvent.click(screen.getByRole("button", { name: `add ${type}` }));
+    }
 
-    fireEvent.click(within(container).getByRole("button", { name: "indicators" }));
-    fireEvent.click(screen.getByRole("button", { name: "add VWAP" }));
-    type Persisted = { indicators: { instanceId: string; type: string }[] };
-    const instanceId = (onConfigChange.mock.calls.at(-1)![0] as Persisted).indicators.find((i) => i.type !== "VOLUME")!.instanceId;
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 2, ts: "2026-08-03T01:00:01Z", kind: "indicator-ready", detail: instanceId,
-    } }));
-    await act(async () => { await Promise.resolve(); });
-    expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow")).toHaveLength(1);
-
-    resolveInitial({ symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars, indicators: [], historyRevision: 1 });
-    await act(async () => { await initial; await Promise.resolve(); await Promise.resolve(); });
-
-    const queryCalls = commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow");
-    expect(queryCalls).toHaveLength(2);
-    expect(queryCalls[1][1]).toEqual(expect.objectContaining({ indicatorSeriesKeys: [instanceId], skipBars: true, tailBars: 0 }));
-    expect(stores.indicators.series(instanceId)).toEqual([{ timeMs: fromMs, value: 100.25 }]);
+    const ema = indicatorSubscriptions(commands).find(subscription => subscription.type === "EMA")!;
+    const vwap = indicatorSubscriptions(commands).find(subscription => subscription.type === "VWAP")!;
+    failNext = true;
+    await chartEvent(stores, 2, "indicator-ready", ema.instanceId);
+    act(() => getSurface().paint());
+    expect(getByTestId("legend-ind-c1:EMA-0-0").textContent).toBe("98.00");
+    expect(getByTestId("legend-ind-c1:VWAP-1-0").textContent).toBe("—");
+    await chartEvent(stores, 3, "indicator-ready", vwap.instanceId);
+    act(() => getSurface().paint());
+    expect(getByTestId("legend-ind-c1:VWAP-1-0").textContent).toBe("99.00");
   });
 
-  it("hydrates an indicator whose initial snapshot only returned an empty series", async () => {
-    const fromMs = Date.parse("2026-07-09T13:30:00.000Z");
-    const toMs = Date.parse("2026-07-09T13:31:00.000Z") + 1;
-    const bars: Bar[] = [
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:30:00.000Z", o: 100, h: 101, l: 99, c: 100.5, v: 100, inProgress: false },
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:31:00.000Z", o: 100.5, h: 102, l: 100, c: 101.5, v: 120, inProgress: true },
-    ];
-    const { container, stores, commands, onConfigChange } = renderChart();
-    commands.sendQuery.mockClear();
-    fireEvent.click(within(container).getByRole("button", { name: "indicators" }));
-    fireEvent.click(screen.getByRole("button", { name: "add VWAP" }));
-    type Persisted = { indicators: { instanceId: string; type: string }[] };
-    const instanceId = (onConfigChange.mock.calls.at(-1)![0] as Persisted).indicators.find((i) => i.type !== "VOLUME")!.instanceId;
-    const points = [{ timeMs: fromMs, value: 100.25 }];
-    commands.sendQuery.mockImplementation(async (name: string, raw: unknown) => {
-      if (name !== "QueryChartWindow") return [];
-      const args = raw as { skipBars?: boolean };
-      return args.skipBars
-        ? { symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars: [], indicators: [{ seriesKey: instanceId, points }], historyRevision: 2 }
-        : { symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars, indicators: [{ seriesKey: instanceId, points: [] }], historyRevision: 1 };
+  it("ignores history and points from retired subscriptions after rapid timeframe changes", async () => {
+    const key = "c1:EMA-0";
+    const { commands, stores, getSurface, getByRole, unmount } = renderChartCapturingSurface({
+      indicators: [{ instanceId: key, type: "EMA", params: { period: 9 } }],
     });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 1, ts: "2026-08-03T01:00:00Z", kind: "chart-ready", detail: "US.AAPL",
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(stores.indicators.series(instanceId)).toEqual([]);
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 2, ts: "2026-08-03T01:00:01Z", kind: "indicator-ready", detail: instanceId,
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    let replyToFiveMinutes: (() => void) | undefined;
+    let replyAfterClose: (() => void) | undefined;
+    let holdLatest = false;
+    commands.sendQuery.mockImplementation(async (name, raw) => {
+      if (name !== "QueryChartWindow") return [];
+      const args = raw as QueryChartWindowArgs;
+      const result = chartHistory(args, [args.timeframe === "5m" ? 120 : 99]);
+      if (args.skipBars && args.timeframe === "5m") {
+        return new Promise(resolve => { replyToFiveMinutes = () => resolve(result); });
+      }
+      if (args.skipBars && holdLatest) {
+        return new Promise(resolve => { replyAfterClose = () => resolve(result); });
+      }
+      return result;
+    });
+    const currentId = () => indicatorSubscriptions(commands).at(-1)!.instanceId;
+    await chartEvent(stores, 1, "chart-ready", "US.AAPL");
+    fireEvent.click(getByRole("button", { name: "timeframe 5m" }));
+    const fiveMinuteId = currentId();
+    await chartEvent(stores, 2, "indicator-ready", fiveMinuteId);
+    expect(replyToFiveMinutes).toBeDefined();
+    fireEvent.click(getByRole("button", { name: "timeframe 1m" }));
+    holdLatest = true;
+    await chartEvent(stores, 3, "indicator-ready", currentId());
+    expect(replyAfterClose).toBeDefined();
 
-    const queryCalls = commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow");
-    expect(queryCalls).toHaveLength(2);
-    expect(queryCalls[0][1]).toEqual(expect.objectContaining({ indicatorSeriesKeys: [instanceId] }));
-    expect(queryCalls[1][1]).toEqual(expect.objectContaining({ indicatorSeriesKeys: [instanceId], skipBars: true, tailBars: 0 }));
-    expect(stores.indicators.series(instanceId)).toEqual(points);
+    const point = (id: string, value: number) => stores.indicators.applyWire({
+      kind: "delta", topic: "md.indicator", key: id, payload: { timeMs: historyMs, value },
+    });
+    act(() => {
+      point(fiveMinuteId, 120);
+      point(currentId(), 101);
+      getSurface().paint();
+    });
+    await act(async () => replyToFiveMinutes!());
+    expect(stores.indicators.forChart("c1").series(key)).toEqual([]);
+    const closedId = currentId();
+    unmount();
+    await act(async () => {
+      replyAfterClose!();
+      point(closedId, 102);
+    });
+    expect(stores.indicators.forChart("c1").series(key)).toEqual([]);
+    expect(commands.sendCommand).toHaveBeenCalledWith("UnsubscribeIndicator", { instanceId: closedId });
   });
 
-  it("retries targeted hydration once after a disconnect", async () => {
-    const fromMs = Date.parse("2026-07-09T13:30:00.000Z");
-    const toMs = Date.parse("2026-07-09T13:31:00.000Z") + 1;
-    const bars: Bar[] = [
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:30:00.000Z", o: 100, h: 101, l: 99, c: 100.5, v: 100, inProgress: false },
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:31:00.000Z", o: 100.5, h: 102, l: 100, c: 101.5, v: 120, inProgress: true },
-    ];
-    const { container, stores, commands, onConfigChange } = renderChart("c1", undefined, undefined, undefined, {
-      symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars, indicators: [], historyRevision: 1,
-    });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 1, ts: "2026-08-03T01:00:00Z", kind: "chart-ready", detail: "US.AAPL",
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    commands.sendQuery.mockClear();
+  it.each([
+    { type: "EMA", label: "Period", input: "20", slots: [""] },
+    { type: "MACD", label: "Fast", input: "8", slots: ["#macd", "#signal", "#hist"] },
+  ])("refreshes every $type series after a parameter edit", async ({ type, label, input, slots }) => {
+    const key = `c1:${type}-0`;
+    const { commands, stores } = renderChartCapturingSurface({ indicators: [{ instanceId: key, type, params: {} }] });
+    const currentId = () => indicatorSubscriptions(commands).at(-1)!.instanceId;
+    const firstId = currentId();
+    commands.sendQuery.mockImplementation(async (name, raw) =>
+      name === "QueryChartWindow" ? chartHistory(raw as QueryChartWindowArgs, firstId === currentId() ? [1, 2, 3] : [4, 5, 6]) : []);
+    await chartEvent(stores, 1, "chart-ready", "US.AAPL");
+    await chartEvent(stores, 2, "indicator-ready", firstId);
+    expect(slots.map(slot => stores.indicators.forChart("c1").series(key + slot)[0]?.value)).toEqual([1, 2, 3].slice(0, slots.length));
 
-    fireEvent.click(within(container).getByRole("button", { name: "indicators" }));
-    fireEvent.click(screen.getByRole("button", { name: "add VWAP" }));
-    type Persisted = { indicators: { instanceId: string; type: string }[] };
-    const instanceId = (onConfigChange.mock.calls.at(-1)![0] as Persisted).indicators.find((i) => i.type !== "VOLUME")!.instanceId;
-    const points = [{ timeMs: fromMs, value: 100.25 }];
-    let resolveRetry!: (result: object) => void;
-    const retry = new Promise<object>((resolve) => { resolveRetry = resolve; });
-    let attempts = 0;
-    commands.sendQuery.mockImplementation(async (name: string, raw: unknown) => {
-      if (name !== "QueryChartWindow") return [];
-      const args = raw as { skipBars?: boolean };
-      if (!args.skipBars) return { symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars, indicators: [], historyRevision: 1 };
-      if (attempts++ === 0) throw new Error("websocket disconnected");
-      return retry;
-    });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 2, ts: "2026-08-03T01:00:01Z", kind: "indicator-ready", detail: instanceId,
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
-
-    const targeted = commands.sendQuery.mock.calls.filter(([name, raw]) => name === "QueryChartWindow" && (raw as { skipBars?: boolean }).skipBars);
-    expect(targeted).toHaveLength(2);
-    expect(targeted[1][1]).toEqual(expect.objectContaining({ indicatorSeriesKeys: [instanceId], skipBars: true, tailBars: 0 }));
-
-    resolveRetry({ symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars: [], indicators: [{ seriesKey: instanceId, points }], historyRevision: 2 });
-    await act(async () => { await retry; await Promise.resolve(); });
-    expect(stores.indicators.series(instanceId)).toEqual(points);
-  });
-
-  it("ignores indicator-ready after an indicator is removed", async () => {
-    const fromMs = Date.parse("2026-07-09T13:30:00.000Z");
-    const toMs = Date.parse("2026-07-09T13:31:00.000Z") + 1;
-    const bar: Bar = { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:30:00.000Z", o: 100, h: 101, l: 99, c: 100.5, v: 100, inProgress: false };
-    const { container, stores, commands, onConfigChange } = renderChart("c1", undefined, undefined, undefined, {
-      symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars: [bar], indicators: [], historyRevision: 1,
-    });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 1, ts: "2026-08-03T01:00:00Z", kind: "chart-ready", detail: "US.AAPL",
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    commands.sendQuery.mockClear();
-    fireEvent.click(within(container).getByRole("button", { name: "indicators" }));
-    fireEvent.click(screen.getByRole("button", { name: "add VWAP" }));
-    type Persisted = { indicators: { instanceId: string; type: string }[] };
-    const instanceId = (onConfigChange.mock.calls.at(-1)![0] as Persisted).indicators.find((i) => i.type !== "VOLUME")!.instanceId;
-    fireEvent.mouseEnter(screen.getByTestId(`legend-row-${instanceId}`));
-    fireEvent.click(screen.getByRole("button", { name: `remove ${instanceId}` }));
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 2, ts: "2026-08-03T01:00:01Z", kind: "indicator-ready", detail: instanceId,
-    } }));
-    await act(async () => { await Promise.resolve(); });
-
-    expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow")).toHaveLength(0);
-    expect(stores.indicators.series(instanceId)).toEqual([]);
-    expect(onConfigChange).toHaveBeenLastCalledWith(expect.objectContaining({
-      indicators: [expect.objectContaining({ instanceId: "c1:VOLUME", type: "VOLUME" })],
-    }));
-  });
-
-  it("hydrates multiple indicators independently by instance and series key", async () => {
-    const fromMs = Date.parse("2026-07-09T13:30:00.000Z");
-    const toMs = Date.parse("2026-07-09T13:31:00.000Z") + 1;
-    const bars: Bar[] = [{ symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:30:00.000Z", o: 100, h: 101, l: 99, c: 100.5, v: 100, inProgress: false }];
-    const { container, stores, commands, onConfigChange } = renderChart("c1", undefined, undefined, undefined, {
-      symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars, indicators: [], historyRevision: 1,
-    });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 1, ts: "2026-08-03T01:00:00Z", kind: "chart-ready", detail: "US.AAPL",
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    commands.sendQuery.mockClear();
-    commands.sendQuery.mockImplementation(async (name: string, raw: unknown) => {
-      if (name !== "QueryChartWindow") return [];
-      const args = raw as { indicatorSeriesKeys: string[] };
-      return { symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars: [], indicators: [{ seriesKey: args.indicatorSeriesKeys[0], points: [{ timeMs: fromMs, value: args.indicatorSeriesKeys[0].includes("EMA") ? 9 : 100 }] }], historyRevision: 2 };
-    });
-
-    fireEvent.click(within(container).getByRole("button", { name: "indicators" }));
-    fireEvent.click(screen.getByRole("button", { name: "add EMA" }));
-    fireEvent.click(within(container).getByRole("button", { name: "indicators" }));
-    fireEvent.click(screen.getByRole("button", { name: "add VWAP" }));
-    type Persisted = { indicators: { instanceId: string; type: string }[] };
-    const persisted = (onConfigChange.mock.calls.at(-1)![0] as Persisted).indicators;
-    const emaId = persisted.find((i) => i.type === "EMA")!.instanceId;
-    const vwapId = persisted.find((i) => i.type === "VWAP")!.instanceId;
-
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 2, ts: "2026-08-03T01:00:01Z", kind: "indicator-ready", detail: emaId,
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    const first = commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow");
-    expect(first).toHaveLength(1);
-    expect(first[0][1]).toEqual(expect.objectContaining({ indicatorSeriesKeys: [emaId], skipBars: true }));
-
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 3, ts: "2026-08-03T01:00:02Z", kind: "indicator-ready", detail: vwapId,
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    const all = commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow");
-    expect(all).toHaveLength(2);
-    expect(all[1][1]).toEqual(expect.objectContaining({ indicatorSeriesKeys: [vwapId], skipBars: true }));
-    expect(stores.indicators.series(emaId)).toEqual([{ timeMs: fromMs, value: 9 }]);
-    expect(stores.indicators.series(vwapId)).toEqual([{ timeMs: fromMs, value: 100 }]);
-  });
-
-  it("resets and rehydrates EMA history after a period edit", async () => {
-    const fromMs = Date.parse("2026-07-09T13:30:00.000Z");
-    const toMs = Date.parse("2026-07-09T13:31:00.000Z") + 1;
-    const emaId = "c1:EMA-1";
-    const bars: Bar[] = [
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:30:00.000Z", o: 100, h: 101, l: 99, c: 100.5, v: 100, inProgress: false },
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:31:00.000Z", o: 100.5, h: 102, l: 100, c: 101.5, v: 120, inProgress: true },
-    ];
-    const oldPoints = [{ timeMs: fromMs, value: 9 }, { timeMs: toMs - 1, value: 9.5 }];
-    const newPoints = [{ timeMs: fromMs, value: 20 }];
-    const { stores, commands } = renderChart("c1", undefined, undefined, {
-      symbol: "US.AAPL", timeframe: "1m", indicators: [{ instanceId: emaId, type: "EMA", params: { period: 9 } }],
-    });
-    commands.sendQuery.mockImplementation(async (name: string, raw: unknown) => {
-      if (name !== "QueryChartWindow") return [];
-      const args = raw as { skipBars?: boolean };
-      return args.skipBars
-        ? { symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars: [], indicators: [{ seriesKey: emaId, points: newPoints }], historyRevision: 2 }
-        : { symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars, indicators: [{ seriesKey: emaId, points: oldPoints }], historyRevision: 1 };
-    });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 1, ts: "2026-08-03T01:00:00Z", kind: "chart-ready", detail: "US.AAPL",
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(stores.indicators.series(emaId)).toEqual(oldPoints);
-
-    fireEvent.mouseEnter(screen.getByTestId(`legend-row-${emaId}`));
-    fireEvent.click(screen.getByRole("button", { name: `settings ${emaId}` }));
-    fireEvent.change(screen.getByLabelText("Period"), { target: { value: "20" } });
+    fireEvent.mouseEnter(screen.getByTestId(`legend-row-${key}`));
+    fireEvent.click(screen.getByRole("button", { name: `settings ${key}` }));
+    fireEvent.change(screen.getByLabelText(label), { target: { value: input } });
     fireEvent.click(screen.getByRole("button", { name: "Ok" }));
-
-    expect(stores.indicators.series(emaId)).toEqual([]);
-    expect(commands.sendCommand.mock.calls).toContainEqual([
-      "SubscribeIndicator", expect.objectContaining({ instanceId: emaId, type: "EMA", params: { period: 20 } }),
-    ]);
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 2, ts: "2026-08-03T01:00:01Z", kind: "indicator-ready", detail: emaId,
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-
-    const queryCalls = commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow");
-    expect(queryCalls).toHaveLength(2);
-    expect(queryCalls[1][1]).toEqual(expect.objectContaining({ indicatorSeriesKeys: [emaId], skipBars: true, tailBars: 0 }));
-    expect(stores.indicators.series(emaId)).toEqual(newPoints);
-  });
-
-  it("waits for every readiness barrier across rapid EMA edits", async () => {
-    const fromMs = Date.parse("2026-07-09T13:30:00.000Z");
-    const toMs = Date.parse("2026-07-09T13:31:00.000Z") + 1;
-    const emaId = "c1:EMA-1";
-    const bars: Bar[] = [
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:30:00.000Z", o: 100, h: 101, l: 99, c: 100.5, v: 100, inProgress: false },
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:31:00.000Z", o: 100.5, h: 102, l: 100, c: 101.5, v: 120, inProgress: true },
-    ];
-    const oldPoints = [{ timeMs: fromMs, value: 9 }];
-    const ema20Points = [{ timeMs: fromMs, value: 20 }];
-    const ema50Points = [{ timeMs: fromMs, value: 50 }];
-    const { stores, commands } = renderChart("c1", undefined, undefined, {
-      symbol: "US.AAPL", timeframe: "1m", indicators: [{ instanceId: emaId, type: "EMA", params: { period: 9 } }],
-    });
-    let hydrationQueries = 0;
-    let readinessEvents = 0;
-    commands.sendQuery.mockImplementation(async (name: string, raw: unknown) => {
-      if (name !== "QueryChartWindow") return [];
-      const args = raw as { skipBars?: boolean };
-      if (!args.skipBars) return { symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars, indicators: [{ seriesKey: emaId, points: oldPoints }], historyRevision: 1 };
-      hydrationQueries++;
-      const points = readinessEvents === 1 ? ema20Points : ema50Points;
-      return { symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars: [], indicators: [{ seriesKey: emaId, points }], historyRevision: 2 };
-    });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 1, ts: "2026-08-03T01:00:00Z", kind: "chart-ready", detail: "US.AAPL",
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(stores.indicators.series(emaId)).toEqual(oldPoints);
-
-    const editPeriod = (period: string) => {
-      fireEvent.mouseEnter(screen.getByTestId(`legend-row-${emaId}`));
-      fireEvent.click(screen.getByRole("button", { name: `settings ${emaId}` }));
-      fireEvent.change(screen.getByLabelText("Period"), { target: { value: period } });
-      fireEvent.click(screen.getByRole("button", { name: "Ok" }));
-    };
-    editPeriod("20");
-    editPeriod("50");
-    expect(stores.indicators.series(emaId)).toEqual([]);
-
-    readinessEvents++;
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 2, ts: "2026-08-03T01:00:01Z", kind: "indicator-ready", detail: emaId,
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow")).toHaveLength(1);
-    expect(hydrationQueries).toBe(0);
-
-    readinessEvents++;
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 3, ts: "2026-08-03T01:00:02Z", kind: "indicator-ready", detail: emaId,
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-
-    const queryCalls = commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow");
-    expect(queryCalls).toHaveLength(2);
-    expect(queryCalls[1][1]).toEqual(expect.objectContaining({ indicatorSeriesKeys: [emaId], skipBars: true, tailBars: 0 }));
-    expect(hydrationQueries).toBe(1);
-    expect(stores.indicators.series(emaId)).toEqual(ema50Points);
-  });
-
-  it("resets and rehydrates all MACD slots after a parameter edit", async () => {
-    const fromMs = Date.parse("2026-07-09T13:30:00.000Z");
-    const toMs = Date.parse("2026-07-09T13:31:00.000Z") + 1;
-    const macdId = "c1:MACD-1";
-    const keys = [`${macdId}#macd`, `${macdId}#signal`, `${macdId}#hist`];
-    const bars: Bar[] = [
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:30:00.000Z", o: 100, h: 101, l: 99, c: 100.5, v: 100, inProgress: false },
-      { symbol: "US.AAPL", timeframe: "1m", bucketStart: "2026-07-09T13:31:00.000Z", o: 100.5, h: 102, l: 100, c: 101.5, v: 120, inProgress: true },
-    ];
-    const oldPoints = keys.map((seriesKey, i) => ({ seriesKey, points: [{ timeMs: fromMs, value: i + 1 }, { timeMs: toMs - 1, value: i + 2 }] }));
-    const newPoints = keys.map((seriesKey, i) => ({ seriesKey, points: [{ timeMs: fromMs, value: i + 10 }] }));
-    const { stores, commands } = renderChart("c1", undefined, undefined, {
-      symbol: "US.AAPL", timeframe: "1m", indicators: [{ instanceId: macdId, type: "MACD", params: { fast: 12, slow: 26, signal: 9 } }],
-    });
-    commands.sendQuery.mockImplementation(async (name: string, raw: unknown) => {
-      if (name !== "QueryChartWindow") return [];
-      const args = raw as { skipBars?: boolean };
-      return args.skipBars
-        ? { symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars: [], indicators: newPoints, historyRevision: 2 }
-        : { symbol: "US.AAPL", timeframe: "1m", fromMs, toMs, bars, indicators: oldPoints, historyRevision: 1 };
-    });
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 1, ts: "2026-08-03T01:00:00Z", kind: "chart-ready", detail: "US.AAPL",
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-    for (const { seriesKey, points } of oldPoints) expect(stores.indicators.series(seriesKey)).toEqual(points);
-
-    fireEvent.mouseEnter(screen.getByTestId(`legend-row-${macdId}`));
-    fireEvent.click(screen.getByRole("button", { name: `settings ${macdId}` }));
-    fireEvent.change(screen.getByLabelText("Fast"), { target: { value: "8" } });
-    fireEvent.click(screen.getByRole("button", { name: "Ok" }));
-
-    for (const key of keys) expect(stores.indicators.series(key)).toEqual([]);
-    expect(commands.sendCommand.mock.calls).toContainEqual([
-      "SubscribeIndicator", expect.objectContaining({ instanceId: macdId, type: "MACD", params: { fast: 8, slow: 26, signal: 9 } }),
-    ]);
-    act(() => stores.health.apply({ kind: "delta", topic: "sys.events", payload: {
-      seq: 2, ts: "2026-08-03T01:00:01Z", kind: "indicator-ready", detail: macdId,
-    } }));
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
-
-    const queryCalls = commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow");
-    expect(queryCalls).toHaveLength(2);
-    expect(queryCalls[1][1]).toEqual(expect.objectContaining({ indicatorSeriesKeys: keys, skipBars: true, tailBars: 0 }));
-    for (const { seriesKey, points } of newPoints) expect(stores.indicators.series(seriesKey)).toEqual(points);
+    expect(currentId()).not.toBe(firstId);
+    await chartEvent(stores, 3, "indicator-ready", firstId);
+    expect(slots.map(slot => stores.indicators.forChart("c1").series(key + slot))).toEqual(slots.map(() => []));
+    await chartEvent(stores, 4, "indicator-ready", currentId());
+    expect(slots.map(slot => stores.indicators.forChart("c1").series(key + slot)[0]?.value)).toEqual([4, 5, 6].slice(0, slots.length));
   });
 
   it("MACD sub-pane's close button removes all 3 of its series and persists the removal", () => {
@@ -1646,7 +1418,7 @@ describe("ChartPanel", () => {
     expect(getSurface().isDirty()).toBe(true);
 
     // An update to one of this chart's OWN indicator instances must dirty it.
-    stores.indicators.apply({ kind: "delta", topic: "md.indicator", key: emaId, payload: { timeMs: Date.now(), value: 1 } });
+    stores.indicators.apply({ kind: "delta", topic: "md.indicator", key: stores.indicators.forChart("c1").key(emaId), payload: { timeMs: Date.now(), value: 1 } });
     expect(getSurface().isDirty()).toBe(true);
 
     // An update to an unrelated indicator instance's key (not one of this
@@ -1732,7 +1504,7 @@ describe("ChartPanel", () => {
 
     getSurface().isDirty(); // baseline: consume the mount + indicator-add dirty state
 
-    stores.indicators.apply({ kind: "delta", topic: "md.indicator", key: `${macdId}#signal`, payload: { timeMs: Date.now(), value: 1 } });
+    stores.indicators.apply({ kind: "delta", topic: "md.indicator", key: stores.indicators.forChart("c1").key(`${macdId}#signal`), payload: { timeMs: Date.now(), value: 1 } });
     expect(getSurface().isDirty()).toBe(true);
   });
 

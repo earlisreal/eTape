@@ -91,7 +91,7 @@ export function routeToStore(stores: Stores, m: SnapshotMsg | DeltaMsg): void {
     }
     case "md.tape.status": stores.tapeStatus.apply(m); return;
     case "md.bars": stores.bars.apply(m); return;
-    case "md.indicator": stores.indicators.apply(m); return;
+    case "md.indicator": stores.indicators.applyWire(m); return;
     case "scanner.history.changed": stores.scannerHistoryChanges.publish(m.payload as ScannerHistoryChanged); return;
     case "scanner.trade_rate": stores.scannerTradeRate.apply(m.payload as ScannerTradeRates); return;
     case "scanner.rank":

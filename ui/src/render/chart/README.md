@@ -104,8 +104,15 @@ Chart drawings consume the Future Buffer as future chart positions. Their future
 Drawing Anchors are not clamped to the newest loaded bar; incoming displayed bars
 eventually align with those anchors.
 
-A symbol open waits for the engine's `chart-ready` barrier, queries the prepared
-archive/seed once, and calls `setData` once; pan and zoom do not request history.
+A symbol open waits for the engine's `chart-ready` barrier and queries the
+prepared candle window. Timeframe changes on a prepared symbol request the new
+candles immediately. Each engine indicator gets a fresh runtime subscription
+when its symbol, timeframe, calculation parameters or socket changes. Once
+the candle window and the subscription's `indicator-ready` event arrive, the
+chart fetches that indicator's history and updates its plot and legend. Live
+updates that arrive during the fetch take precedence at matching timestamps.
+The chart retires old subscriptions on a selection change and retains its saved
+indicator layout and settings. Pan and zoom use the loaded history.
 Older provider backfill is archive-only and appears on the next symbol open.
 After a WebSocket reconnect, the chart restores the candle window without
 resetting its viewport and re-subscribes engine-computed indicators. It pulls

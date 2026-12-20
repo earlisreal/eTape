@@ -68,12 +68,8 @@ func (s *indicatorSet) ensure(c *Core, connID uint64, id string, spec IndicatorS
 	if in, ok := s.byID[id]; ok {
 		in.owners[connID] = struct{}{}
 		if !specEqual(in.spec, spec) {
-			// The UI re-subscribes the SAME instanceId with a new spec on every
-			// symbol/timeframe switch (ChartController.resetForReload) and on a
-			// param edit (updateIndicator's remove-then-add). Ignoring the new
-			// spec left the instance computing the OLD (symbol, tf, params)
-			// forever — the chart then draws a line in the old symbol's price
-			// domain, off every visible scale ("VWAP not showing").
+			// Adopt a changed spec if a client reuses a subscription ID.
+			// Current chart clients use a new ID for each binding.
 			s.respec(c, in, spec)
 			return
 		}

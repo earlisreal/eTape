@@ -9,6 +9,7 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Restore chart indicators after a timeframe change](2026-12-20-chart-indicators-on-timeframe-switch.md)
 - [Persistent stock paper account and realistic fills](2026-12-20-stock-paper-simulator.md)
 
 - [Keep charts and Time & Sales responsive during regular trading hours](2026-12-19-rth-window-performance.md)

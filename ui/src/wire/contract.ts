@@ -6,7 +6,7 @@
 // ScannerSession.
 //
 // md.indicator keying: single-series indicators (VWAP/EMA/SMA)
-// stream under the bare instanceId as the message `key`; MACD streams each slot
+// stream under the runtime subscription instanceId as the message `key`; MACD streams each slot
 // under `${instanceId}#${slot}` (macd/signal/hist). See render/chart/
 // indicatorSeries.ts's describeIndicator for slot names.
 export * from "../gen/wsmsg";

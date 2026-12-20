@@ -1,5 +1,5 @@
 import { PaintStore } from "./store";
-import type { SnapshotMsg, DeltaMsg } from "../wire/contract";
+import type { SnapshotMsg, DeltaMsg, IndicatorSeriesWindow } from "../wire/contract";
 import { perf } from "../perf/PerfMonitor";
 
 export interface IndicatorPoint { timeMs: number; value: number }
@@ -8,6 +8,8 @@ export interface IndicatorPoint { timeMs: number; value: number }
 // message `key`). Snapshot replaces the whole series (backfill); delta appends a
 // new point, or inserts/upserts at its chronological position when it arrives late.
 export class IndicatorStore extends PaintStore {
+  private readonly wireSeries = new Map<string, { key: string; liveDuringQuery?: Set<number> }>();
+  private readonly loading = new Set<string>();
   private readonly byInstance = new Map<string, IndicatorPoint[]>();
   // Bumped per instanceId on every apply()/reset() for that id — backs the
   // key-scoped getRev(instanceId) overload below. The base PaintStore's own
@@ -26,8 +28,68 @@ export class IndicatorStore extends PaintStore {
 
   getHistoryRev(id: string): number { return this.historyRevs.get(id) ?? 0; }
 
-  apply(m: SnapshotMsg | DeltaMsg): void {
-    const id = m.key ?? "";
+  forChart(panelId: string) {
+    // Some older workspaces reused saved indicator IDs across panels.
+    const prefix = `${panelId.length}:${panelId}`;
+    const key = (slot: string) => prefix + slot;
+    return {
+      key,
+      series: (slot: string) => this.series(key(slot)),
+      getRev: (slot: string) => this.getRev(key(slot)),
+      getHistoryRev: (slot: string) => this.getHistoryRev(key(slot)),
+      reset: (slot: string) => this.reset(key(slot)),
+    };
+  }
+
+  registerWireSeries(keys: ReadonlyMap<string, string>): () => void {
+    for (const [wireKey, key] of keys) {
+      this.wireSeries.set(wireKey, { key });
+      this.loading.add(key);
+    }
+    return () => {
+      for (const [wireKey, key] of keys) {
+        this.wireSeries.delete(wireKey);
+        this.loading.delete(key);
+      }
+    };
+  }
+
+  applyWire(message: SnapshotMsg | DeltaMsg): void {
+    const binding = this.wireSeries.get(message.key ?? "");
+    if (!binding) return;
+    if (message.kind === "delta") binding.liveDuringQuery?.add((message.payload as IndicatorPoint).timeMs);
+    this.apply(message, binding.key);
+  }
+
+  beginWireHistory(keys: readonly string[]) {
+    const arrivals = new Map<string, Set<number>>();
+    for (const wireKey of keys) {
+      const binding = this.wireSeries.get(wireKey);
+      if (!binding) continue;
+      binding.liveDuringQuery = new Set();
+      arrivals.set(wireKey, binding.liveDuringQuery);
+    }
+    return {
+      merge: (series: IndicatorSeriesWindow[], fromMs: number) => {
+        const pointsByKey = new Map(series.map(({ seriesKey, points }) => [seriesKey, points]));
+        for (const [wireKey, live] of arrivals) {
+          const binding = this.wireSeries.get(wireKey);
+          if (!binding) continue;
+          const points = pointsByKey.get(wireKey) ?? [];
+          this.loading.delete(binding.key);
+          this.mergeWindow(binding.key, points.filter(point => !live.has(point.timeMs)), fromMs, Number.POSITIVE_INFINITY);
+        }
+      },
+      dispose: () => {
+        for (const wireKey of arrivals.keys()) {
+          const binding = this.wireSeries.get(wireKey);
+          if (binding) delete binding.liveDuringQuery;
+        }
+      },
+    };
+  }
+
+  apply(m: SnapshotMsg | DeltaMsg, id = m.key ?? ""): void {
     if (m.kind === "snapshot") {
       const byTime = new Map<number, IndicatorPoint>();
       for (const point of m.payload as IndicatorPoint[]) byTime.set(point.timeMs, point);
@@ -59,6 +121,7 @@ export class IndicatorStore extends PaintStore {
   }
 
   series(instanceId: string): IndicatorPoint[] {
+    if (this.loading.has(instanceId)) return [];
     const all = this.byInstance.get(instanceId) ?? [];
     const range = this.visible.get(instanceId);
     if (!range || all.length === 0) return all;
@@ -71,14 +134,6 @@ export class IndicatorStore extends PaintStore {
     for (const point of points) byTime.set(point.timeMs, point);
     this.byInstance.set(instanceId, [...byTime.values()].sort((a, b) => a.timeMs - b.timeMs));
     if (select) this.visible.set(instanceId, { fromMs, toMs });
-    this.bumpRev(instanceId, true);
-  }
-
-  expandWindow(instanceId: string, fromMs: number, toMs: number): void {
-    const current = this.visible.get(instanceId);
-    this.visible.set(instanceId, current
-      ? { fromMs: Math.min(current.fromMs, fromMs), toMs: Math.max(current.toMs, toMs) }
-      : { fromMs, toMs });
     this.bumpRev(instanceId, true);
   }
 

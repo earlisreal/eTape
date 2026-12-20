@@ -191,7 +191,7 @@ type Hub struct {
 	clients         map[client]map[wsmsg.Topic]bool
 	demands         map[uint64]map[string]demandInfo          // connID -> demandID -> demandInfo
 	demandLive      map[uint64]bool                           // connID currently registered
-	indicators      map[uint64]map[string]indicatorSeriesKeys // connID -> saved instance ID -> cached series keys
+	indicators      map[uint64]map[string]indicatorSeriesKeys // connID -> subscription ID -> cached series keys
 	warmed          map[string]bool                           // symbol -> archive warm succeeded
 	warmInflight    map[string]bool                           // symbol -> archive warm currently running
 	prepareInflight map[string]bool                           // symbol -> focused preparation currently running
@@ -864,8 +864,8 @@ func (h *Hub) handleReleaseDemand(r releaseDemandReq) {
 
 type indicatorSeriesKeys map[string]struct{}
 
-// A saved instance ID may be reused by several windows. Scope it before
-// giving it to the engine and restore the saved ID on outbound frames.
+// Scope the client's subscription ID before giving it to the engine and
+// restore the client ID on outbound frames.
 func scopedIndicatorKey(connID uint64, key string) string {
 	return strconv.FormatUint(connID, 10) + "/" + key
 }

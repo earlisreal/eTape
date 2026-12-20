@@ -15,11 +15,22 @@ describe("routeToStore", () => {
     expect(stores.health.getSnapshot().links).toHaveLength(1);
   });
 
-  it("routes md.indicator to the IndicatorStore keyed by instanceId", () => {
+  it("routes active indicator subscriptions to their chart slots and discards retired points", () => {
     const stores = makeStores();
-    routeToStore(stores, { kind: "snapshot", topic: "md.indicator", key: "vwap-1",
+    const retire = stores.indicators.registerWireSeries(new Map([["active#signal", "macd-1#signal"]]));
+    routeToStore(stores, { kind: "snapshot", topic: "md.indicator", key: "active#signal",
       payload: [{ timeMs: 1000, value: 10 }] });
-    expect(stores.indicators.series("vwap-1")).toHaveLength(1);
+    const history = stores.indicators.beginWireHistory(["active#signal"]);
+    routeToStore(stores, { kind: "delta", topic: "md.indicator", key: "active#signal",
+      payload: { timeMs: 1000, value: 11 } });
+    expect(stores.indicators.series("macd-1#signal")).toEqual([]);
+    history.merge([{ seriesKey: "active#signal", points: [{ timeMs: 500, value: 9 }, { timeMs: 1000, value: 10 }] }], 500);
+    history.dispose();
+    retire();
+    routeToStore(stores, { kind: "delta", topic: "md.indicator", key: "active#signal",
+      payload: { timeMs: 1000, value: 12 } });
+    expect(stores.indicators.series("macd-1#signal")).toEqual([{ timeMs: 500, value: 9 }, { timeMs: 1000, value: 11 }]);
+    expect(stores.indicators.series("active#signal")).toEqual([]);
   });
 
   it("reports the md.tape payload's tick count to the shared perf singleton", () => {

@@ -57,7 +57,7 @@ interface Deps {
   bars: BarReader;
   indicators: IndicatorController;
   commands: CommandSender;
-  onIndicatorSubscribed?: () => void;
+  bindIndicator?: (id: string, keys: ReadonlyMap<string, string>) => () => void;
   // ChartPanel owns this intent because only its input handlers know whether a
   // range change came from the user. This compatibility hook is used by the
   // 1m boundary-follow path; 10s follow is derived from visible logical slots.
@@ -65,6 +65,8 @@ interface Deps {
   setViewportMode?: (mode: ManagedViewportMode) => void;
   isOpenDDown?: () => boolean;
 }
+
+let nextSubscriptionId = 0;
 
 // LWC wants seconds (UTCTimestamp); our bucketStart is an ISO string.
 const toLwcTime = (bucketStart: string): number => Math.floor(Date.parse(bucketStart) / 1000);
@@ -180,6 +182,7 @@ export class ChartController {
   // since mainSeriesOptions() doesn't know about this override.
   private lastValueVisible = true;
   private readonly indicators = new Map<string, { inst: IndicatorInstance; series: Map<string, LwcSeries> }>();
+  private readonly subscriptions = new Map<string, { id: string; unbind?: () => void }>();
   // Stretch factor a collapsed pane had before collapsing, so expanding restores it
   // instead of resetting to LWC's default of 1 (which would undo a manual resize).
   private readonly expandedStretchFactor = new Map<number, number>();
@@ -1039,11 +1042,26 @@ export class ChartController {
   }
 
   private subscribeIndicator(inst: IndicatorInstance): void {
-    if (this.deps.commands.isConnected?.() === false) return; // reconnect announces the current specs
+    if (this.deps.commands.isConnected?.() === false || this.subscriptions.has(inst.instanceId)) return;
+    const id = `${inst.instanceId}~${++nextSubscriptionId}`;
+    const wireSeries = describeIndicator({ ...inst, instanceId: id }, this.palette);
+    const keys = new Map(describeIndicator(inst, this.palette).map((series, index) => [wireSeries[index].key, series.key]));
+    const unbind = this.deps.bindIndicator?.(id, keys);
+    this.subscriptions.set(inst.instanceId, { id, ...(unbind ? { unbind } : {}) });
     void this.deps.commands.sendCommand("SubscribeIndicator", {
-      instanceId: inst.instanceId, symbol: this.config.symbol, timeframe: this.config.timeframe,
+      instanceId: id, symbol: this.config.symbol, timeframe: this.config.timeframe,
       type: inst.type, params: inst.params,
-    }).then((ack) => { if (ack.status === "accepted") this.deps.onIndicatorSubscribed?.(); });
+    });
+  }
+
+  private releaseIndicator(instanceId: string): void {
+    const subscription = this.subscriptions.get(instanceId);
+    if (!subscription) return;
+    this.subscriptions.delete(instanceId);
+    subscription.unbind?.();
+    if (this.deps.commands.isConnected?.() !== false) {
+      void this.deps.commands.sendCommand("UnsubscribeIndicator", { instanceId: subscription.id });
+    }
   }
 
   resubscribeIndicators(): void {
@@ -1067,7 +1085,8 @@ export class ChartController {
       this.volume = null;
       this.setVolumeGeometry(false);
     } else if (!isLocalIndicator(entry.inst.type)) {
-      void this.deps.commands.sendCommand("UnsubscribeIndicator", { instanceId });
+      this.releaseIndicator(instanceId);
+      for (const key of entry.series.keys()) this.deps.indicators.reset(key);
     }
     this.liftCandleToTop();
   }
@@ -1108,13 +1127,33 @@ export class ChartController {
     }
   }
 
-  setSymbol(symbol: string): void { this.config = { ...this.config, symbol }; this.resetForReload(); }
-  setTimeframe(timeframe: string): void {
-    this.config = { ...this.config, timeframe };
-    this.facade.applyOptions(chartOptions(this.palette, timeframe));
-    const volume = this.volumeIndicator();
-    this.setVolumeGeometry(volume ? volumeIsVisible(volume) : false);
+  setSymbol(symbol: string): void { this.setSelection(symbol, this.config.timeframe); }
+  setTimeframe(timeframe: string): void { this.setSelection(this.config.symbol, timeframe); }
+  setSelection(symbol: string, timeframe: string): void {
+    const timeframeChanged = timeframe !== this.config.timeframe;
+    if (!timeframeChanged && symbol === this.config.symbol) return;
+    this.config = { symbol, timeframe };
+    if (timeframeChanged) {
+      this.facade.applyOptions(chartOptions(this.palette, timeframe));
+      const volume = this.volumeIndicator();
+      this.setVolumeGeometry(volume ? volumeIsVisible(volume) : false);
+    }
     this.resetForReload();
+  }
+
+  clearIndicatorSubscriptions(): void {
+    this.indicatorApplied.clear();
+    this.indicatorLastKey.clear();
+    this.indicatorLastAppliedTimeMs.clear();
+    this.indicatorLastRevision.clear();
+    for (const { inst, series } of this.indicators.values()) {
+      if (isLocalIndicator(inst.type)) continue;
+      this.releaseIndicator(inst.instanceId);
+      for (const [key, plot] of series) {
+        this.deps.indicators.reset(key);
+        plot.setData([]);
+      }
+    }
   }
 
   private applyPriceFormat(decimals: number): void {
@@ -1146,10 +1185,6 @@ export class ChartController {
     this.daySeg = null;
     this.lastBarsOp = "reset";
     this.appendedFrom = 0;
-    this.indicatorApplied.clear();
-    this.indicatorLastKey.clear();
-    this.indicatorLastAppliedTimeMs.clear();
-    this.indicatorLastRevision.clear();
     // Wipe the previous (symbol, timeframe)'s bars immediately — otherwise a
     // switch to a series that's empty or slow to arrive (e.g. Daily -> a cold
     // 1m symbol) leaves the old timeframe's candles frozen on screen forever
@@ -1158,22 +1193,7 @@ export class ChartController {
     this.candle.setData([]);
     this.volume?.setData([]);
     this.facade.setSessionBands([]);
-    // Wipe the previous symbol's overlay/study data too. Otherwise each indicator's
-    // LWC series AND its shared-store entry (keyed by instanceId, not symbol) keep the
-    // OLD symbol's points drawn until the engine's fresh snapshot arrives — a stale,
-    // differently-priced VWAP/EMA/SMA line then drags the shared price scale down on
-    // the next reset-view operation (down-spike + 0-based autoscale). Clearing
-    // both also keeps indicatorApplied at 0 (already cleared above) so the incoming
-    // snapshot takes the clean setData() branch instead of applyIndicators' continues()
-    // last-point-only update.
-    for (const { inst, series } of this.indicators.values()) {
-      for (const [key, s] of series) {
-        if (inst.type === "VOLUME") continue;
-        this.deps.indicators.reset(key);
-        s.setData([]);
-      }
-    }
-    // Re-subscribe every live indicator for the new (symbol, timeframe).
+    this.clearIndicatorSubscriptions();
     this.resubscribeIndicators();
     if (this.watermarkOn) this.facade.setWatermark(bareSymbol(this.config.symbol));
   }

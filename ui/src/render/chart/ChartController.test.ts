@@ -1273,16 +1273,19 @@ describe("ChartController", () => {
     const subscribes = cmd.calls.filter((c) => c.name === "SubscribeIndicator");
     expect(subscribes).toHaveLength(1);
     expect(subscribes[0].args).toEqual({
-      instanceId: "vwap-1", symbol: "US.AAPL", timeframe: "1m", type: "VWAP", params: withDefaultParams("VWAP", {}),
+      instanceId: expect.any(String), symbol: "US.AAPL", timeframe: "1m", type: "VWAP", params: withDefaultParams("VWAP", {}),
     });
+    const first = (subscribes[0].args as { instanceId: string }).instanceId;
 
     cmd.calls.length = 0;
-    ctrl.setSymbol("US.NVDA");
+    ctrl.setSelection("US.NVDA", "5m");
     const resubscribes = cmd.calls.filter((c) => c.name === "SubscribeIndicator");
     expect(resubscribes).toHaveLength(1);
     expect(resubscribes[0].args).toEqual({
-      instanceId: "vwap-1", symbol: "US.NVDA", timeframe: "1m", type: "VWAP", params: withDefaultParams("VWAP", {}),
+      instanceId: expect.any(String), symbol: "US.NVDA", timeframe: "5m", type: "VWAP", params: withDefaultParams("VWAP", {}),
     });
+    expect((resubscribes[0].args as { instanceId: string }).instanceId).not.toBe(first);
+    expect(cmd.calls).toContainEqual({ name: "UnsubscribeIndicator", args: { instanceId: first } });
   });
 
   it("updateIndicator: param edit re-subscribes; color-only edit does not", () => {

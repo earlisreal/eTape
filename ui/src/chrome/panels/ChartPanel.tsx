@@ -60,10 +60,8 @@ import { uiLog } from "../../logging/logger";
 const ALL_CHART_BARS = 1_000_000;
 
 type PendingIndicatorHydration = {
-  instanceId: string;
   seriesKeys: string[];
-  readyDebt: number;
-  generation: number;
+  ready: boolean;
   querying: boolean;
   retryUsed: boolean;
 };
@@ -294,8 +292,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
   const normalizedIndicatorsRef = useRef(normalizedIndicators);
   const rawChartSettingsRef = useRef(rawChartSettings);
   const paletteRef = useRef(palette);
-  const pendingIndicatorHydrationRef = useRef<Map<string, PendingIndicatorHydration>>(new Map());
-  const chartGenerationRef = useRef(0);
   const crosshairLogicalRef = useRef<number | null>(null);
   const crosshairSyncEnabledRef = useRef(crosshairSyncEnabled);
   crosshairSyncEnabledRef.current = crosshairSyncEnabled;
@@ -376,70 +372,69 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     diamondsRef.current = diamonds;
     diamonds.setVisible(chartSettingsRef.current.showTradeMarkers);
     let viewportGeneration = 0;
-    let indicatorReloadPending = false;
+    let symbolPrepared = false;
+    const earlyChartReady = new Map<string, string>();
+    let awaitingIndicatorBars = false;
     let chartSnapshotLoaded = false;
     let chartSnapshotPending = false;
     let reconnectRefresh = false;
     let disposed = false;
     let extremaDirty = true;
+    const chartIndicators = stores.indicators.forChart(config.id);
 
-    const indicatorKeys = () => instancesRef.current
-      .filter((inst) => !isLocalIndicator(inst.type))
-      .flatMap((inst) => describeIndicator(inst, paletteRef.current).map((series) => series.key));
+    const pendingIndicators = new Map<string, PendingIndicatorHydration>();
+    const bindIndicator = (id: string, keys: ReadonlyMap<string, string>) => {
+      const unbind = stores.indicators.registerWireSeries(new Map([...keys].map(([wire, slot]) => [wire, chartIndicators.key(slot)])));
+      pendingIndicators.set(id, { seriesKeys: [...keys.keys()], ready: false, querying: false, retryUsed: false });
+      return () => { pendingIndicators.delete(id); unbind(); };
+    };
     const queryIndicatorHydration = async (instanceId: string) => {
-      const pending = pendingIndicatorHydrationRef.current.get(instanceId);
-      if (!pending || pending.readyDebt !== 0 || pending.querying || !chartSnapshotLoaded || reconnectRefresh) return;
-      if (pending.generation !== chartGenerationRef.current) {
-        pendingIndicatorHydrationRef.current.delete(instanceId);
-        return;
-      }
-      const generation = chartGenerationRef.current;
+      const pending = pendingIndicators.get(instanceId);
+      if (!pending?.ready || pending.querying || !chartSnapshotLoaded || reconnectRefresh) return;
       const symbol = currentSymbol;
       const timeframe = tfRef.current;
       const bars = stores.bars.series(symbol, timeframe);
-      if (bars.length === 0) return;
+      if (bars.length === 0) {
+        awaitingIndicatorBars = true;
+        return;
+      }
       const fromMs = Date.parse(bars[0].bucketStart);
       const toMs = Date.parse(bars[bars.length - 1].bucketStart) + 1;
       if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) return;
 
       pending.querying = true;
+      const history = stores.indicators.beginWireHistory(pending.seriesKeys);
       let retry = false;
       try {
         const result = await commands.sendQuery("QueryChartWindow", {
           symbol, timeframe, fromMs, toMs, tailBars: 0,
           indicatorSeriesKeys: pending.seriesKeys, skipBars: true,
         }) as QueryChartWindowResult;
-        if (disposed || generation !== chartGenerationRef.current || currentSymbol !== symbol || tfRef.current !== timeframe
-          || pendingIndicatorHydrationRef.current.get(instanceId) !== pending) return;
-        for (const series of result.indicators ?? []) {
-          stores.indicators.mergeWindow(series.seriesKey, series.points ?? [], result.fromMs, result.toMs);
-          stores.indicators.expandWindow(series.seriesKey, result.fromMs, Number.POSITIVE_INFINITY);
-        }
+        if (disposed || pendingIndicators.get(instanceId) !== pending) return;
+        if (result.symbol !== symbol || result.timeframe !== timeframe) throw new Error("Indicator history selection mismatch");
+        history.merge(result.indicators ?? [], result.fromMs);
         forceRepaintRef.current = true;
-        pendingIndicatorHydrationRef.current.delete(instanceId);
+        pendingIndicators.delete(instanceId);
       } catch {
-        // WsClient rejects queries that were sent just before a disconnect. Re-issue
-        // once while reconnecting so its outbox can carry the hydration request.
-        if (pendingIndicatorHydrationRef.current.get(instanceId) === pending && !pending.retryUsed) {
-          pending.retryUsed = true;
-          retry = true;
+        // Disconnect retires the binding. Retry one failed query on an active binding.
+        if (pendingIndicators.get(instanceId) === pending) {
+          if (pending.retryUsed) pendingIndicators.delete(instanceId);
+          else { pending.retryUsed = true; retry = true; }
         }
       } finally {
-        if (pendingIndicatorHydrationRef.current.get(instanceId) === pending) pending.querying = false;
+        history.dispose();
+        pending.querying = false;
       }
       if (retry) void queryIndicatorHydration(instanceId);
     };
     const flushPendingIndicatorHydration = () => {
-      if (!chartSnapshotLoaded) return;
-      for (const pending of pendingIndicatorHydrationRef.current.values()) {
-        if (pending.generation === chartGenerationRef.current && pending.readyDebt === 0) void queryIndicatorHydration(pending.instanceId);
-      }
+      awaitingIndicatorBars = false;
+      for (const id of pendingIndicators.keys()) void queryIndicatorHydration(id);
     };
     const mergeSnapshot = (result: QueryChartWindowResult, generation: number) => {
       const accepted = !disposed && generation === viewportGeneration && result.symbol === currentSymbol && result.timeframe === tfRef.current;
       if (!accepted) return false;
       stores.bars.mergeWindow(result.symbol, result.timeframe, result.bars ?? [], result.fromMs, result.toMs);
-      for (const series of result.indicators ?? []) stores.indicators.mergeWindow(series.seriesKey, series.points ?? [], result.fromMs, result.toMs);
       forceRepaintRef.current = true;
       return true;
     };
@@ -449,15 +444,12 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       const generation = ++viewportGeneration;
       try {
         const startedAt = performance.now();
-        // On reconnect each indicator hydrates after its own ready barrier.
-        const keys = indicatorReloadPending || reconnectRefresh ? [] : indicatorKeys();
         const result = await commands.sendQuery("QueryChartWindow", {
           symbol: currentSymbol, timeframe: tfRef.current, fromMs: 0, toMs: 0, tailBars: ALL_CHART_BARS,
-          indicatorSeriesKeys: keys,
+          indicatorSeriesKeys: [],
         }) as QueryChartWindowResult;
         if (mergeSnapshot(result, generation)) {
           stores.bars.expandWindow(result.symbol, result.timeframe, result.fromMs, Number.POSITIVE_INFINITY);
-          for (const key of keys) stores.indicators.expandWindow(key, result.fromMs, Number.POSITIVE_INFINITY);
           if (!chartSnapshotLoaded) {
             facade.resetPriceScale();
             viewportModeRef.current = "live";
@@ -508,9 +500,11 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     facadeRef.current = facade;
     drawingsPrimRef.current = drawings;
     setFacadePaletteRef.current = setPalette;
-    const controller = new ChartController(facade, palette, { symbol, timeframe: timeframe0 },
+    let currentSymbol = linkGroups.symbolFor(groupRef.current) ?? ownSymbolRef.current;
+    const controller = new ChartController(facade, palette, { symbol: currentSymbol, timeframe: tfRef.current },
       {
-        bars: stores.bars, indicators: stores.indicators, commands,
+        bars: stores.bars, indicators: chartIndicators, commands,
+        bindIndicator,
         isOpenDDown: () => stores.health.getSnapshot().links.find((link) => link.link === "engine-moomoo")?.status === "down",
         viewportMode: () => viewportModeRef.current,
         setViewportMode: (mode) => { viewportModeRef.current = mode; },
@@ -618,7 +612,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     controller.setVolumeOverlap(volumeOverlap);
     drawings.setHideAll(hideAll);
 
-    let currentSymbol = linkGroups.symbolFor(groupRef.current) ?? symbol;
     let lastOpenedSymbol = "";
     let lastOpenedTimeframe = "";
 
@@ -677,13 +670,15 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         lastFirstPaintSequence = timing.sequence;
       }
       viewportGeneration++;
-      chartGenerationRef.current++;
-      pendingIndicatorHydrationRef.current.clear();
-      indicatorReloadPending = initialized;
+      if (symbolChanged) {
+        symbolPrepared = earlyChartReady.has(nextSymbol);
+        earlyChartReady.clear();
+      }
+      awaitingIndicatorBars = false;
       initialized = true;
       chartSnapshotLoaded = false;
-	  chartSnapshotPending = false;
-      controller.setSymbol(currentSymbol);
+      chartSnapshotPending = false;
+      controller.setSelection(currentSymbol, nextTimeframe);
       refreshProfile();
       refreshExtremaRef.current?.();
       backfillFills(currentSymbol);
@@ -691,9 +686,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       interactionRef.current?.onSymbolChanged();
       setChartSymbol(currentSymbol);
       forceRepaintRef.current = true;
-	  if (!symbolChanged && timeframeChanged) {
-        void querySnapshot(); // timeframe-only switch: engine mirror is ready
-      }
+      if (symbolPrepared) void querySnapshot();
     };
     applySymbolRef.current = applySymbol;
     applySymbol();
@@ -714,46 +707,49 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         nextSeen.add(key);
         if (seenEventKeys.has(key)) continue;
         if (event.kind === "indicator-ready") {
-          const pending = pendingIndicatorHydrationRef.current.get(event.detail);
-          if (!pending || pending.generation !== chartGenerationRef.current) continue;
-          if (pending.readyDebt === 0) continue;
-          pending.readyDebt--;
-          if (pending.readyDebt === 0) void queryIndicatorHydration(pending.instanceId);
+          const pending = pendingIndicators.get(event.detail);
+          if (!pending || pending.ready) continue;
+          pending.ready = true;
+          void queryIndicatorHydration(event.detail);
           continue;
         }
-        if (event.detail !== currentSymbol || event.kind !== "chart-ready") continue;
-        if (indicatorReloadPending) {
-          for (const indicatorKey of indicatorKeys()) stores.indicators.reset(indicatorKey);
-          indicatorReloadPending = false;
+        if (event.kind !== "chart-ready") continue;
+        // EnsureSymbol can prepare a pinned symbol before its ACK lets the panel select it.
+        if (event.detail !== currentSymbol) {
+          earlyChartReady.set(event.detail, key);
+          continue;
         }
-		void querySnapshot();
+        symbolPrepared = true;
+        void querySnapshot();
       }
       // HealthStore retains only its bounded event window. Mirroring that window
       // here keeps this dedup state bounded too.
       seenEventKeys = nextSeen;
+      for (const [symbol, key] of earlyChartReady) if (!nextSeen.has(key)) earlyChartReady.delete(symbol);
     });
     const offConnection = commands.onState?.((state) => {
-      if (state === "reconnecting" || (state === "connecting" && !reconnectRefresh)) {
+      if (state !== "open" && !reconnectRefresh) {
         reconnectRefresh = true;
+        symbolPrepared = false;
+        earlyChartReady.clear();
         viewportGeneration++;
-        chartGenerationRef.current++;
         chartSnapshotPending = false;
-        pendingIndicatorHydrationRef.current.clear();
+        awaitingIndicatorBars = false;
+        controller.clearIndicatorSubscriptions();
+        forceRepaintRef.current = true;
       }
       if (state !== "open" || !reconnectRefresh) return;
       // Wait for WsClient to restore its topic handlers and send any queued
       // releases. The old socket's indicator ownership is already gone.
       queueMicrotask(() => {
         if (disposed || commands.isConnected?.() === false) return;
-        pendingIndicatorHydrationRef.current.clear();
-        for (const inst of instancesRef.current) queueIndicatorHydration(inst);
         controller.resubscribeIndicators();
       });
     });
 
     const updateLegend = () => {
       const bars = controller.displayBars();
-      const view = computeLegendView(bars, stores.indicators, instancesRef.current, paletteRef.current, crosshairLogicalRef.current, profile.snapshot());
+      const view = computeLegendView(bars, chartIndicators, instancesRef.current, paletteRef.current, crosshairLogicalRef.current, profile.snapshot());
       legendRef.current?.update(view);
     };
     // subscribeCrosshairMove has the same unthrottled-input-rate shape as
@@ -902,7 +898,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         let indicatorsRev = 0;
         for (const inst of instancesRef.current) {
           if (isLocalIndicator(inst.type)) continue;
-          for (const d of describeIndicator(inst, paletteRef.current)) indicatorsRev += stores.indicators.getRev(d.key);
+          for (const d of describeIndicator(inst, paletteRef.current)) indicatorsRev += chartIndicators.getRev(d.key);
         }
         const fillsRev = stores.fills.getRev();
         const drawingsRev = stores.drawings.getRev();
@@ -929,6 +925,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         const browserNowMs = Date.now();
         const nowMs = currentSymbol.startsWith("PERP.") ? browserNowMs : stores.marketClock.nowMs();
         const rawBars = chartSnapshotLoaded ? stores.bars.series(currentSymbol, tfRef.current) : [];
+        if (awaitingIndicatorBars && rawBars.length > 0) flushPendingIndicatorHydration();
         if (chartSnapshotLoaded) controller.sync(nowMs, rawBars);
         refreshProfile();
         refreshExtremaRef.current?.();
@@ -1034,8 +1031,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     return () => {
       disposed = true;
       viewportGeneration++;
-      chartGenerationRef.current++;
-      pendingIndicatorHydrationRef.current.clear();
       profile.dispose(); offProfileSession(); refreshProfileRef.current = () => {};
       off(); offLink(); offHistoryReady(); offConnection?.(); offCrosshair(); syncHandle.dispose(); ro.disconnect();
       if (crosshairSyncHandleRef.current === syncHandle) crosshairSyncHandleRef.current = null;
@@ -1133,27 +1128,14 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     normalizationPersistedRef.current = true;
     persistIndicatorModel(normalized.instances);
   }, [config.id, onConfigChange]);
-  const queueIndicatorHydration = (inst: IndicatorInstance) => {
-    if (isLocalIndicator(inst.type)) return;
-    const previous = pendingIndicatorHydrationRef.current.get(inst.instanceId);
-    const readyDebt = previous?.generation === chartGenerationRef.current ? previous.readyDebt + 1 : 1;
-    pendingIndicatorHydrationRef.current.set(inst.instanceId, {
-      instanceId: inst.instanceId,
-      seriesKeys: describeIndicator(inst, paletteRef.current).map((series) => series.key),
-      readyDebt,
-      generation: chartGenerationRef.current,
-      querying: false,
-      retryUsed: false,
-    });
-  };
-
   const changeTimeframe = (tf: string) => {
     // Imperative chart reset/query runs before React commits state. Keep hot-path
     // ref authoritative now; otherwise Weekly switch resubscribes engine to W
     // while the snapshot query still requests stale D (and vice versa).
     tfRef.current = tf;
-    setTf(tf); controllerRef.current?.setTimeframe(tf); refreshExtremaRef.current?.(); applySymbolRef.current?.(); forceRepaintRef.current = true; persist({ timeframe: tf });
-    refreshProfileRef.current();
+    setTf(tf);
+    applySymbolRef.current?.();
+    persist({ timeframe: tf });
   };
   // Every mutation goes through instancesRef (updated synchronously here, not
   // just by the post-render effect below): two mutations in the same tick would
@@ -1173,27 +1155,15 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       ? { instanceId: volumeInstanceId(config.id), type, params: withDefaultParams(type), hidden: false }
       : type === "VOLUME_PROFILE" ? normalizeProfile({ instanceId: profileInstanceId(config.id), type, params: {} }, config.id)
       : { instanceId: `${config.id}:${type}-${idSeq.current++}`, type, params: withDefaultParams(type) };
-    queueIndicatorHydration(inst);
     controllerRef.current?.addIndicator(inst);
     setInstancesNow([...instancesRef.current, inst]);
   };
   const updateIndicator = (raw: IndicatorInstance) => {
     const inst = raw.type === "VOLUME_PROFILE" ? normalizeProfile(raw, config.id) : raw;
-    const previous = instancesRef.current.find((i) => i.instanceId === inst.instanceId);
-    const paramsChanged = previous !== undefined
-      && JSON.stringify(withDefaultParams(previous.type, previous.params))
-        !== JSON.stringify(withDefaultParams(inst.type, inst.params));
-    if (paramsChanged) {
-      if (!isLocalIndicator(inst.type)) {
-        for (const series of describeIndicator(inst, paletteRef.current)) stores.indicators.reset(series.key);
-      }
-      queueIndicatorHydration(inst);
-    }
     controllerRef.current?.updateIndicator(inst);
     setInstancesNow(instancesRef.current.map((i) => (i.instanceId === inst.instanceId ? inst : i)));
   };
   const removeIndicator = (id: string) => {
-    pendingIndicatorHydrationRef.current.delete(id);
     controllerRef.current?.removeIndicator(id);
     setInstancesNow(instancesRef.current.filter((i) => i.instanceId !== id));
   };
