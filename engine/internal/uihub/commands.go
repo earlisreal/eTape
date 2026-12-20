@@ -457,7 +457,7 @@ func (cd *commands) handle(ctx context.Context, name string, args json.RawMessag
 		if err := json.Unmarshal(args, &a); err != nil {
 			return blocked("bad args"), false
 		}
-		return ackFromCmd(cd.ex.Do(exec.ResetBalance{Venue: exec.VenueID(a.Venue)})), false
+		return ackFromCmd(cd.ex.Do(exec.ResetBalance{Venue: exec.VenueID(a.Venue), Period: a.Period})), false
 	case "RequestLocate":
 		var a wsmsg.RequestLocateArgs
 		if err := json.Unmarshal(args, &a); err != nil {
@@ -983,6 +983,7 @@ func venueToWire(v config.Venue) wsmsg.Venue {
 		ID: v.ID, Broker: v.Broker, Env: v.Env, Credentials: v.Credentials, AccountID: v.AccountID,
 		StartingBalance: v.StartingBalance,
 		SlippageBps:     v.SlippageBps,
+		FillModel:       v.FillModel,
 		FillLatencyMs:   v.FillLatencyMs,
 	}
 }
@@ -1026,6 +1027,7 @@ func venueConfigFromWire(venues []wsmsg.Venue, gate wsmsg.Gate) config.VenueConf
 			ID: v.ID, Broker: v.Broker, Env: v.Env, Credentials: v.Credentials, AccountID: v.AccountID,
 			StartingBalance: v.StartingBalance,
 			SlippageBps:     v.SlippageBps,
+			FillModel:       v.FillModel,
 			FillLatencyMs:   v.FillLatencyMs,
 		})
 	}

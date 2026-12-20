@@ -9,6 +9,7 @@ import (
 )
 
 type ExecutionBook struct {
+	Depth            feed.Book
 	Loss             uint64
 	Seed             bool
 	Bids, Asks       []float64
@@ -26,6 +27,7 @@ type ExecutionCandle struct {
 	Verified          bool
 }
 type ExecutionEvent struct {
+	Status *feed.Quote
 	Print  *EligiblePrint
 	Book   *ExecutionBook
 	Candle *ExecutionCandle
@@ -98,7 +100,7 @@ func (c *Core) executionBook(e feed.BookEvent) {
 	if c.executionState.generation == 0 {
 		c.executionState.generation = 1
 	}
-	b := ExecutionBook{Loss: e.Book.Source.Loss, Seed: e.Seed, Symbol: e.Book.Symbol, Generation: c.executionState.generation, Coverage: e.ExecutionRevision, ReceiptMs: e.Book.Source.ReceiptMs, BidTsMs: e.Book.BidTsMs, AskTsMs: e.Book.AskTsMs}
+	b := ExecutionBook{Depth: e.Book, Loss: e.Book.Source.Loss, Seed: e.Seed, Symbol: e.Book.Symbol, Generation: c.executionState.generation, Coverage: e.ExecutionRevision, ReceiptMs: e.Book.Source.ReceiptMs, BidTsMs: e.Book.BidTsMs, AskTsMs: e.Book.AskTsMs}
 	if len(e.Book.Bids) > 0 {
 		b.Bid = e.Book.Bids[0].Price
 	}
@@ -201,6 +203,6 @@ func (c *Core) executionTick(t feed.Tick, coverage feed.Coverage) {
 		}
 	}
 	if t.LastEligible {
-		c.executionEmit(ExecutionEvent{Print: &EligiblePrint{Symbol: t.Symbol, Price: t.Price, TsMs: t.TsMs, RecvTsMs: t.RecvTsMs, ReceiptMs: t.SourceRef().ReceiptMs, Seq: t.Seq}})
+		c.executionEmit(ExecutionEvent{Print: &EligiblePrint{Tick: t, Symbol: t.Symbol, Price: t.Price, TsMs: t.TsMs, RecvTsMs: t.RecvTsMs, ReceiptMs: t.SourceRef().ReceiptMs, Seq: t.Seq}})
 	}
 }

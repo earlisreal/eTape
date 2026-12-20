@@ -190,6 +190,23 @@ See the [approved plan](../../../docs/plans/2026-10-20-protective-stop-spike-fil
 and [calibration evidence](../../../.scratch/protective-stop-spike-filter/calibration.md).
 Validate with `go test ./internal/exec` and the lifecycle race suite.
 
+## Stock Simulator
+
+The built-in stock Simulator on live OpenD data restores its active account
+period before order recovery. It debits depth across competing orders.
+Realistic fills also allocates opposing eligible print volume by estimated
+queue position. A gap invalidates matching evidence until fresh coverage
+arrives. Native and engine-held stop triggers retain their respective
+eligibility and deadlines. Timing and liquidity can produce partial fills.
+
+The SQLite writer commits the execution events, positions, trade records and
+account checkpoint together. The execution core folds confirmed events in
+transaction order. Account heartbeat updates stay in memory. On reset,
+the old period's final fills and new funding commit together. Forced exits are
+available only through simulator Reset. See the
+[stock simulator plan](../../../docs/plans/2026-12-20-stock-paper-simulator.md)
+for pricing, recovery and verification cases.
+
 ## Existing execution lifecycle
 
 Broker-neutral lifecycle, gates, routing, reconciliation, and round-trip

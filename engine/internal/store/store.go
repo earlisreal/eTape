@@ -141,6 +141,10 @@ func (s *Store) writer(flush time.Duration) {
 				commit()
 				v.done <- s.commitExecAppend(v)
 				continue
+			case paperWrite:
+				commit()
+				v.done <- s.commitPaper(v)
+				continue
 			case cycleCheckpointOp:
 				commit()
 				_, err := s.db.Exec(`INSERT INTO exec_cycle_checkpoints(venue,start_ts,payload) VALUES(?,?,?)

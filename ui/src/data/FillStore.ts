@@ -14,11 +14,27 @@ export interface FillSlice { venue: string; orderId: string; timeMs: number; pri
 // Fills are append-only events (not a replaceable snapshot): a reconnect
 // re-snapshot MERGES + dedupes rather than wiping backfilled history. Bucketed by
 // symbol; forSymbol() maps to the chart's fill-marker shape.
-const key = (f: Fill) => `${f.venue}|${f.orderId}|${f.tsMs}|${f.price}|${f.qty}`;
+const key = (f: Fill) => f.paper?.id ?? `${f.venue}|${f.orderId}|${f.tsMs}|${f.price}|${f.qty}`;
 
 export class FillStore extends PaintStore {
   private readonly bySymbol = new Map<string, Fill[]>();
   private readonly seen = new Set<string>();
+  private readonly paperPeriods = new Map<string, string>();
+
+  setPaperPeriod(venue: string, period: string): void {
+    if (this.paperPeriods.get(venue) === period) return;
+    this.paperPeriods.set(venue, period);
+    for (const [symbol, rows] of this.bySymbol) {
+      const kept = rows.filter((f) => {
+        if (f.venue !== venue || f.paper?.period === period) return true;
+        this.seen.delete(key(f));
+        return false;
+      });
+      if (kept.length) this.bySymbol.set(symbol, kept);
+      else this.bySymbol.delete(symbol);
+    }
+    this.markDirty();
+  }
   private readonly fillListeners = new Set<(fill: Fill) => void>();
 
   /** Fires once per newly-ingested fill (snapshot or delta), after dedup. */
@@ -34,6 +50,8 @@ export class FillStore extends PaintStore {
   ingest(fills: Fill[]): void {
     let changed = false;
     for (const f of fills) {
+      const period = this.paperPeriods.get(f.venue);
+      if (period && f.paper?.period !== period) continue;
       const k = key(f);
       if (this.seen.has(k)) {
         // Chart history can seed the fill before Account loads its entry price.

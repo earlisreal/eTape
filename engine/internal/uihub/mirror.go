@@ -323,6 +323,12 @@ func (m *mirror) applyExec(u exec.Update) []staged {
 		if v.CycleStartMs != 0 {
 			a = mapAccountUpdate(v)
 		}
+		if a.Paper != nil && (m.accounts[a.Venue].Paper == nil || m.accounts[a.Venue].Paper.Period != a.Paper.Period) {
+			m.fills = slices.DeleteFunc(m.fills, func(f wsmsg.Fill) bool {
+				return f.Venue == a.Venue && (f.Paper == nil || f.Paper.Period != a.Paper.Period)
+			})
+			m.trades = slices.DeleteFunc(m.trades, func(t wsmsg.ClosedTradeRow) bool { return t.Venue == a.Venue && t.PaperPeriod != a.Paper.Period })
+		}
 		m.accounts[a.Venue] = a
 		// Keep this for late-subscriber exec.status snapshots. Genuine status
 		// transitions publish their own exec.StatusUpdate below.

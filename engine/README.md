@@ -1,5 +1,10 @@
 # Engine
 
+The live-data stock Simulator consumes verified Level 2 and Time & Sales
+through a bounded lane separate from live order triggers. Durable transactions
+write fills and simulator account changes together. See the
+[execution guide](internal/exec/README.md#stock-simulator).
+
 Enabled real-feed launches automatically start the separate
 [tick archive](internal/tickstore/README.md) under `~/.eTape/ticks/`.
 Startup/storage failure warns through existing sys.events while market data

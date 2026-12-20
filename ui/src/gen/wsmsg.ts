@@ -110,6 +110,50 @@ export type ServerMessage = SnapshotMsg | DeltaMsg | AckMsg | PongMsg | ResultMs
 export type ClientMessage = SubscribeMsg | UnsubscribeMsg | CommandMsg | QueryMsg | PingMsg;
 
 //////////
+// source: paper.go
+
+export interface PaperAccount {
+  restored?: string[];
+  period: string;
+  startedMs: number /* int64 */;
+  funding: number /* float64 */;
+  total: number /* float64 */;
+  realized: number /* float64 */;
+  unrealized: number /* float64 */;
+  valuation?: string;
+}
+export interface PaperFill {
+  id: string;
+  period: string;
+  model: string;
+  reason: string;
+  priceSource?: string;
+  evidenceMs?: number /* int64 */;
+}
+export interface PaperPeriod {
+  id: string;
+  startedMs: number /* int64 */;
+  endedMs?: number /* int64 */;
+}
+export interface PaperPeriodsResult {
+  periods: PaperPeriod[];
+  error?: string;
+}
+export interface PaperHistoryArgs {
+  venue: string;
+  period: string;
+  cycle?: string;
+  before?: number /* int64 */;
+  fills?: boolean;
+}
+export interface PaperHistoryResult {
+  trades: ClosedTradeRow[];
+  fills: Fill[];
+  before?: number /* int64 */;
+  error?: string;
+}
+
+//////////
 // source: payloads.go
 
 export interface Quote {
@@ -210,6 +254,8 @@ export interface IndicatorPoint {
   value: number /* float64 */;
 }
 export interface Order {
+  paperAhead?: number /* float64 */;
+  paperWaiting?: string;
   venue: string;
   id: string;
   symbol: string;
@@ -477,6 +523,7 @@ export interface ClosedOrder {
   action?: OrderAction;
 }
 export interface Fill {
+  paper?: PaperFill;
   venue: string;
   orderId: string;
   symbol: string;
@@ -491,6 +538,9 @@ export interface Fill {
  * and returned to flat, with weighted-average entry/exit and net realized P&L.
  */
 export interface ClosedTradeRow {
+  paperCycle?: string;
+  paperPeriod?: string;
+  forcedReset?: boolean;
   venue: string;
   symbol: string;
   isLong: boolean;
@@ -519,6 +569,7 @@ export interface PositionRow {
   protectionPrice?: number /* float64 */;
 }
 export interface AccountRow {
+  paper?: PaperAccount;
   currency?: string;
   marginUsed?: number /* float64 */;
   fundingPnl?: number /* float64 */;
@@ -895,6 +946,7 @@ export interface FlattenArgs {
   venue: string;
 }
 export interface ResetBalanceArgs {
+  period?: string;
   venue: string;
 }
 export interface KillSwitchArgs {
@@ -1023,6 +1075,7 @@ export interface QueryCycleFillsResult {
  * "YYYY-MM-DD" ET calendar dates, used only when Preset is "custom".
  */
 export interface ExportFillsArgs {
+  period?: string;
   venue: string;
   preset: string;
   from?: string;
@@ -1191,6 +1244,7 @@ export interface Venue {
   accountId: string;
   startingBalance: number /* float64 */; // sim only; <=0 => engine default
   slippageBps: number /* float64 */; // sim only; <=0 => off
+  fillModel?: string;
   fillLatencyMs: number /* int */; // sim only; <=0 => off
 }
 /**

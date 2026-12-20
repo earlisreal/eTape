@@ -47,8 +47,8 @@ func (s *Store) LoadCycleCheckpoint(venue exec.VenueID) (exec.CycleCheckpoint, b
 
 func (s *Store) QueryVenueFillsSince(ctx context.Context, venue string, fromMs int64) ([]exec.FillRow, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT f.order_id,f.symbol,f.side,f.qty,f.price,f.ts,f.venue,
-        COALESCE(json_extract(e.payload, '$.F.entryPrice'), 0)
-        FROM fills f JOIN exec_events e ON e.seq=f.seq WHERE f.venue=? AND f.ts>=? ORDER BY f.ts,f.seq`, venue, fromMs)
+        COALESCE(json_extract(e.payload, '$.F.entryPrice'), 0), json_extract(e.payload, '$.F.paper')
+        FROM fills f JOIN exec_events e ON e.seq=f.seq WHERE f.venue=? AND f.ts>=? AND `+activeFillSQL+` ORDER BY f.ts,f.seq`, venue, fromMs)
 	if err != nil {
 		return nil, err
 	}
@@ -56,7 +56,11 @@ func (s *Store) QueryVenueFillsSince(ctx context.Context, venue string, fromMs i
 	var out []exec.FillRow
 	for rows.Next() {
 		var f exec.FillRow
-		if err := rows.Scan(&f.OrderID, &f.Symbol, &f.Side, &f.Qty, &f.Price, &f.TsMs, &f.Venue, &f.EntryPrice); err != nil {
+		var paper []byte
+		if err := rows.Scan(&f.OrderID, &f.Symbol, &f.Side, &f.Qty, &f.Price, &f.TsMs, &f.Venue, &f.EntryPrice, &paper); err != nil {
+			return nil, err
+		}
+		if err := readPaper(paper, &f.Paper); err != nil {
 			return nil, err
 		}
 		out = append(out, f)
@@ -257,8 +261,10 @@ func (s *Store) ReadExecPerpetualRiskOrderHistories(venue exec.VenueID) ([]exec.
 // annotation backfill query (Plan 6 exposes it on exec.fills).
 func (s *Store) QueryFills(symbol string, fromMs, toMs int64) ([]exec.FillRow, error) {
 	rows, err := s.db.Query(
-		`SELECT order_id, symbol, side, qty, price, ts, venue
-         FROM fills WHERE symbol = ? AND ts >= ? AND ts < ? ORDER BY ts`, symbol, fromMs, toMs)
+		`SELECT f.order_id,f.symbol,f.side,f.qty,f.price,f.ts,f.venue,
+         COALESCE(json_extract(e.payload,'$.F.entryPrice'),0),json_extract(e.payload,'$.F.paper')
+         FROM fills f JOIN exec_events e ON e.seq=f.seq
+         WHERE f.symbol=? AND f.ts>=? AND f.ts<? AND `+activeFillSQL+` ORDER BY f.ts,f.seq`, symbol, fromMs, toMs)
 	if err != nil {
 		return nil, err
 	}
@@ -266,7 +272,11 @@ func (s *Store) QueryFills(symbol string, fromMs, toMs int64) ([]exec.FillRow, e
 	var out []exec.FillRow
 	for rows.Next() {
 		var f exec.FillRow
-		if err := rows.Scan(&f.OrderID, &f.Symbol, &f.Side, &f.Qty, &f.Price, &f.TsMs, &f.Venue); err != nil {
+		var paper []byte
+		if err := rows.Scan(&f.OrderID, &f.Symbol, &f.Side, &f.Qty, &f.Price, &f.TsMs, &f.Venue, &f.EntryPrice, &paper); err != nil {
+			return nil, err
+		}
+		if err := readPaper(paper, &f.Paper); err != nil {
 			return nil, err
 		}
 		out = append(out, f)

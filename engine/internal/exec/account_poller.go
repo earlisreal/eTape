@@ -171,7 +171,9 @@ func (p *AccountPoller) targets() []VenueID {
 	out := make([]VenueID, 0, len(set))
 	for v := range set {
 		if broker := p.brokers[v]; broker != nil && !broker.Capabilities().ReconciledPerpetual {
-			out = append(out, v)
+			if _, pushes := broker.(stockPaperBroker); !pushes {
+				out = append(out, v)
+			}
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })

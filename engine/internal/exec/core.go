@@ -3,11 +3,13 @@ package exec
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"math"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -19,11 +21,11 @@ import (
 // defaultRecoverSnapshotTimeout bounds each venue's Snapshot call during
 // Recover when CoreConfig.RecoverSnapshotTimeout is unset. It is a short,
 // fixed deadline, not the venue's own HTTP-client timeout (which can be
-// 10-20+s) — one misconfigured/unreachable venue must not stall the whole
+// 10-20+s) â€” one misconfigured/unreachable venue must not stall the whole
 // boot sequence (Recover must fully complete before uihub starts listening).
 const defaultRecoverSnapshotTimeout = 5 * time.Second
 
-// Command is a UI→engine execution command. Sealed union.
+// Command is a UIâ†’engine execution command. Sealed union.
 type Command interface{ isCommand() }
 
 type SubmitOrder struct {
@@ -80,7 +82,10 @@ type AcknowledgeHeldLimitIfTouched struct {
 // ResetBalance is sim-only: cancels resting orders, flattens positions, and
 // reseeds the account to the venue's configured starting balance (Core's
 // booted CoreConfig.StartingBalance, never a value from the command itself).
-type ResetBalance struct{ Venue VenueID }
+type ResetBalance struct {
+	Venue  VenueID
+	Period string
+}
 type SetActiveVenue struct{ Venue VenueID }
 
 func (SubmitOrder) isCommand()                   {}
@@ -123,6 +128,8 @@ func (m markState) LastTrade(sym string) (float64, bool) { v, ok := m[sym]; retu
 
 // Core is the single-writer execution coordinator.
 type Core struct {
+	paperCalls             sync.WaitGroup
+	paperCallTails         map[stockPaperBroker]chan struct{}
 	venues                 []VenueID
 	gate                   GateConfig
 	store                  EventStore
@@ -249,7 +256,7 @@ func NewCore(cfg CoreConfig) *Core {
 		c.state.SetAccountFresh(v, true)
 	}
 	c.state.SetActiveVenue(cfg.ActiveVenue)
-	// Master always boots disarmed — Recover never touches arm state, so a
+	// Master always boots disarmed â€” Recover never touches arm state, so a
 	// restart is fully disarmed until a deliberate arm click.
 	return c
 }
@@ -294,7 +301,7 @@ func (c *Core) DoContext(ctx context.Context, cmd Command) CmdAck {
 }
 
 // FeedMark delivers a last-trade mark; keep-latest, drop-on-full (never blocks
-// the caller — mirrors md.Core's mark path).
+// the caller â€” mirrors md.Core's mark path).
 func (c *Core) FeedMark(m Mark) {
 	select {
 	case c.markCh <- m:
@@ -521,6 +528,15 @@ func (c *Core) Recover(ctx context.Context) error {
 			}
 		}
 	}
+	for _, vs := range c.state.Venues {
+		for _, o := range vs.Orders {
+			if _, paper := c.brokers[o.Venue].(stockPaperBroker); paper && o.Working() && (o.Held == nil || o.Held.ChildClientID != "") && !foundBrokerOrders[o.ID] {
+				if err := c.appendAndFold(OrderCanceled{V: o.Venue, OID: o.ID, Ts: c.now(), Reason: "simulator engine restarted"}, SrcReconcile); err != nil {
+					return err
+				}
+			}
+		}
+	}
 	for _, id := range c.heldOrderIDs() {
 		o := c.order(id)
 		if o.Held == nil {
@@ -667,6 +683,9 @@ func (c *Core) Recover(ctx context.Context) error {
 		for _, p := range c.state.Venue(v).Positions {
 			c.emitProjectedPosition(p)
 		}
+		if _, ok := c.brokers[v].(stockPaperBroker); ok {
+			c.emitProjectedAccount(v)
+		}
 	}
 	return nil
 }
@@ -712,12 +731,12 @@ func (c *Core) recoverCycles(ctx context.Context) {
 
 // seedTrades rebuilds today's closed round-trips from persisted fills, so a
 // restart doesn't lose Trade History for the current trading day (round trips
-// themselves are derived, not persisted — only the underlying fills are).
+// themselves are derived, not persisted â€” only the underlying fills are).
 // Scoped to the 20:00-ET pool day (session.PoolDay), NOT the ET-midnight
-// boundary Recover's event replay above uses for orders — those are
+// boundary Recover's event replay above uses for orders â€” those are
 // deliberately different windows. LIMITATION: a position opened before the
 // 20:00-ET roll and closed today is misattributed (its opening fills fall
-// outside this window) — acceptable for an intraday tool; a documented
+// outside this window) â€” acceptable for an intraday tool; a documented
 // follow-up, not fixed here.
 func (c *Core) seedTrades(ctx context.Context) {
 	if ctx.Err() != nil {
@@ -731,6 +750,9 @@ func (c *Core) seedTrades(ctx context.Context) {
 	}
 	parsed := make([]Fill, 0, len(fills))
 	for _, f := range fills {
+		if _, paper := c.brokers[VenueID(f.Venue)].(stockPaperBroker); paper {
+			continue
+		}
 		side, ok := sideFromString(f.Side)
 		if !ok {
 			c.syslog("exec.recover", "seed trades: unparseable Side "+f.Side+" for "+f.Symbol+"@"+string(f.Venue))
@@ -756,12 +778,13 @@ func (c *Core) seedTrades(ctx context.Context) {
 // and processes commands, broker events, and marks one at a time until ctx ends.
 //
 // Deliberately no panic recovery here: this plan's architecture treats process
-// crash+restart as the safe recovery path — Recover reconstructs State
+// crash+restart as the safe recovery path â€” Recover reconstructs State
 // deterministically from the durable event log plus each venue's broker
 // snapshot on every boot. Catching a panic and continuing would risk running
 // on in-memory state left inconsistent by whatever the panic interrupted
 // mid-mutation, which is a worse failure mode than a visible crash.
 func (c *Core) Run(ctx context.Context) error {
+	defer c.paperCalls.Wait()
 	for v, b := range c.brokers {
 		go c.pump(ctx, v, b)
 	}
@@ -784,6 +807,7 @@ func (c *Core) Run(ctx context.Context) error {
 		}
 		select {
 		case <-ctx.Done():
+			c.paperCalls.Wait()
 			c.shutdownHeldOrders()
 			return ctx.Err()
 		case req := <-c.cmds:
@@ -916,6 +940,10 @@ func (c *Core) pump(ctx context.Context, _ VenueID, b Broker) {
 // appendAndFold persists an event synchronously (append failure is returned so
 // the submit path can block), then folds it and emits the matching Update.
 func (c *Core) appendAndFold(ev Event, src Source) error {
+	return c.foldEvent(ev, src, 0)
+}
+
+func (c *Core) foldEvent(ev Event, src Source, seq int64) error {
 	var prior Order
 	var hadPrior bool
 	if filled, ok := ev.(OrderFilled); ok {
@@ -923,17 +951,20 @@ func (c *Core) appendAndFold(ev Event, src Source) error {
 		_, hadPrior = c.state.OrderVenue(filled.F.OrderID)
 		qtyDelta := filled.CumQty - prior.ExecutedQty
 		// A broker snapshot can already account for part of a queued fill.
-		if hadPrior && prior.Venue == filled.F.Venue && qtyDelta > 0 && finitePositive(filled.F.Qty) &&
+		if seq == 0 && hadPrior && prior.Venue == filled.F.Venue && qtyDelta > 0 && finitePositive(filled.F.Qty) &&
 			normalizedStockQuantity(filled.F.Symbol, qtyDelta-filled.F.Qty) == 0 {
 			filled.F.EntryPrice = c.fillEntryPrice(filled)
 		}
 		ev = filled
 	}
-	env := EnvelopeOf(ev, src, 0)
-	fill, _ := FillRowOf(ev)
-	seq, err := c.store.AppendExecEvent(env, fill)
-	if err != nil {
-		return err
+	if seq == 0 {
+		env := EnvelopeOf(ev, src, 0)
+		fill, _ := FillRowOf(ev)
+		var err error
+		seq, err = c.store.AppendExecEvent(env, fill)
+		if err != nil {
+			return err
+		}
 	}
 	c.state.Apply(ev)
 	c.protectionRevision[ev.Venue()]++
@@ -1048,8 +1079,10 @@ func (c *Core) emitForEvent(ev Event) {
 		c.positionOpens.Apply(f.F.Venue, f.F.Symbol, f.F.Side, f.F.Qty, f.F.Price, f.F.TsMs)
 		c.cycles.applyFill(f.F)
 		c.emit(FillUpdate{Fill: f.F})
-		for _, t := range c.trades.applyTradeFill(f.F) {
-			c.emit(TradeUpdate{Trade: t})
+		if f.F.Paper == nil {
+			for _, t := range c.trades.applyTradeFill(f.F) {
+				c.emit(TradeUpdate{Trade: t})
+			}
 		}
 		c.emitProjectedAccount(f.F.Venue)
 	}
@@ -1120,6 +1153,9 @@ func (c *Core) handleCmd(ctx context.Context, cmd Command) CmdAck {
 }
 
 func (c *Core) handleSubmit(ctx context.Context, cm SubmitOrder) CmdAck {
+	if !c.paperReady(cm.Venue) {
+		return CmdAck{Reason: "simulator account is still reconciling"}
+	}
 	if cm.Type == TypeTrailingStop {
 		return CmdAck{Reason: "use SubmitTrail with a trailing configuration"}
 	}
@@ -1265,7 +1301,7 @@ func (c *Core) handleSubmit(ctx context.Context, cm SubmitOrder) CmdAck {
 	// An explicit Overnight session requires the venue's broker to support it
 	// natively (Alpaca's Blue Ocean ATS); TradeZero/sim do not. Block here rather
 	// than let the adapter silently fall back to a different session than the
-	// trader chose. Auto/RTH/Extended never hit this — only an explicit
+	// trader chose. Auto/RTH/Extended never hit this â€” only an explicit
 	// Overnight choice can be capability-blocked.
 	if req.Session == SessionOvernight && (b == nil || !b.Capabilities().OvernightSession) {
 		reason := "venue does not support overnight session"
@@ -1277,7 +1313,7 @@ func (c *Core) handleSubmit(ctx context.Context, cm SubmitOrder) CmdAck {
 	}
 	// A raw MARKET order outside regular hours cannot be placed on a real venue
 	// (TradeZero hard-rejects with R78; Alpaca silently queues it to the next
-	// open — worse). The UI converts these to marketable limits before they get
+	// open â€” worse). The UI converts these to marketable limits before they get
 	// here; this is the backstop for a bug or a bypassing client. Sim venues are
 	// exempt (Capabilities.MarketOutsideRTH) so demo/practice at night fill.
 	if req.Type == TypeMarket && session.PhaseAt(c.clk.Now()) != session.RTH &&
@@ -1318,10 +1354,14 @@ func (c *Core) handleSubmit(ctx context.Context, cm SubmitOrder) CmdAck {
 	if guarded {
 		o.Action = &OrderAction{Kind: ActionSubmit, Phase: ActionRequested}
 	}
+	if !c.stampPaperRequest(&req, o, 0) {
+		return CmdAck{Reason: "simulator account is unavailable", OrderID: o.ID}
+	}
+	o.Session = req.Session
 	if err := c.appendAndFold(OrderSubmitted{Order: o}, SrcLocal); err != nil {
 		return CmdAck{Accepted: false, Reason: "event append failed: " + err.Error(), OrderID: req.ClientOrderID}
 	}
-	go c.postSubmit(ctx, b, req, guarded)
+	c.startBrokerCall(b, func() { c.postSubmit(ctx, b, req, guarded) })
 	return CmdAck{Accepted: true, OrderID: req.ClientOrderID, Reason: bookReason}
 }
 
@@ -1383,6 +1423,13 @@ func (c *Core) postSubmit(ctx context.Context, b Broker, req OrderRequest, guard
 		return
 	}
 	ack, err := b.SubmitOrder(ctx, req)
+	if _, local := b.(stockPaperBroker); local && err != nil {
+		select {
+		case c.bevents <- OrderRejected{V: req.Venue, OID: req.ClientOrderID, Reason: err.Error(), Ts: c.now()}:
+		case <-ctx.Done():
+		}
+		return
+	}
 	var declined PerpetualSubmitDeclined
 	if errors.As(err, &declined) {
 		select {
@@ -1583,8 +1630,29 @@ func (c *Core) handleReplaceSingle(ctx context.Context, cm ReplaceOrder) CmdAck 
 	return CmdAck{Accepted: true, OrderID: cm.OrderID}
 }
 
+func (c *Core) startBrokerCall(b Broker, call func()) {
+	paper, ok := b.(stockPaperBroker)
+	if !ok {
+		go call()
+		return
+	}
+	// Keep the core's dispatch order for local submit, replace and cancel.
+	if c.paperCallTails == nil {
+		c.paperCallTails = make(map[stockPaperBroker]chan struct{})
+	}
+	prior, done := c.paperCallTails[paper], make(chan struct{})
+	c.paperCallTails[paper] = done
+	c.paperCalls.Go(func() {
+		defer close(done)
+		if prior != nil {
+			<-prior
+		}
+		call()
+	})
+}
+
 func (c *Core) startVenueAction(ctx context.Context, b Broker, venue VenueID, orderID string, kind OrderActionKind, req ReplaceRequest) {
-	go func() {
+	c.startBrokerCall(b, func() {
 		var err error
 		if kind == ActionCancel {
 			err = b.CancelOrder(ctx, orderID)
@@ -1598,7 +1666,7 @@ func (c *Core) startVenueAction(ctx context.Context, b Broker, venue VenueID, or
 		case c.bevents <- BrokerActionOutcome{V: venue, OID: orderID, Kind: kind, Reason: err.Error()}:
 		case <-ctx.Done():
 		}
-	}()
+	})
 }
 
 func (c *Core) handleFlatten(ctx context.Context, cm Flatten) CmdAck {
@@ -1625,12 +1693,28 @@ func (c *Core) handleFlatten(ctx context.Context, cm Flatten) CmdAck {
 	}
 	c.pauseHeldReducingVenue(cm.Venue, "venue flatten requested; resume manually after reconciliation")
 	vs.flattenInFlight = true
+	if paper, ok := b.(stockPaperBroker); ok {
+		err := paper.FlattenPaper(paper.PaperPeriodID())
+		vs.flattenInFlight = false
+		if err != nil && !errors.Is(err, ErrFlattenRejected) {
+			if clearErr := c.appendAndFold(FlattenPendingChanged{V: cm.Venue, Pending: false, Ts: c.now()}, SrcLocal); clearErr != nil {
+				c.syslog("exec.flatten", clearErr.Error())
+			}
+			return CmdAck{Reason: err.Error()}
+		}
+		if err != nil {
+			return CmdAck{Accepted: true, Reason: "Some shares remain open because simulator liquidity was unavailable"}
+		}
+		return CmdAck{Accepted: true}
+	}
 	go func() {
+		err := b.Flatten(ctx)
 		select {
-		case c.bevents <- flattenOutcome{venue: cm.Venue, attemptID: attemptID, err: b.Flatten(ctx)}:
+		case c.bevents <- flattenOutcome{venue: cm.Venue, attemptID: attemptID, err: err}:
 		case <-ctx.Done():
 		}
 	}()
+
 	return CmdAck{Accepted: true}
 }
 
@@ -1643,6 +1727,21 @@ func (c *Core) handleResetBalance(ctx context.Context, cm ResetBalance) CmdAck {
 		return CmdAck{Accepted: false, Reason: "reset balance unsupported on venue"}
 	}
 	amount := c.startingBalance[cm.Venue]
+	if paper, ok := b.(stockPaperBroker); ok {
+		if cm.Period == "" || paper.PaperPeriodID() != cm.Period {
+			return CmdAck{Reason: "simulator period changed; review the account and retry"}
+		}
+		var ids []string
+		for id, o := range c.state.Venue(cm.Venue).Orders {
+			if o.Working() {
+				ids = append(ids, id)
+			}
+		}
+		if err := paper.ResetPaper(cm.Period, amount, ids); err != nil {
+			return CmdAck{Reason: err.Error()}
+		}
+		return CmdAck{Accepted: true, Reason: fmt.Sprintf("Simulator reset to $%.2f", amount)}
+	}
 	go func() {
 		if err := b.ResetBalance(ctx, amount); err != nil {
 			slog.Warn("exec: reset balance failed", "venue", cm.Venue, "err", err)
@@ -1717,6 +1816,33 @@ func (c *Core) emitStatus() {
 }
 
 func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
+	switch batch := be.(type) {
+	case PaperCommit:
+		for i, event := range batch.Events {
+			var seq int64
+			if i < len(batch.Sequences) {
+				seq = batch.Sequences[i]
+			}
+			c.handleBrokerEventAt(ctx, event, seq)
+		}
+		if batch.Flatten != "" && c.state.Venue(batch.Flatten).FlattenPending {
+			if err := c.appendAndFold(FlattenPendingChanged{V: batch.Flatten, Pending: false, Ts: c.now()}, SrcReconcile); err != nil {
+				c.syslog("exec.flatten", err.Error())
+			}
+		}
+	case PaperOrderDetails:
+		vs := c.state.Venue(batch.Venue)
+		if o, ok := vs.Orders[batch.OrderID]; ok && o.Working() {
+			o.PaperAhead, o.PaperWaiting = batch.Ahead, batch.Waiting
+			vs.Orders[o.ID] = o
+			c.emit(OrderUpdate{Order: o})
+		}
+	default:
+		c.handleBrokerEventAt(ctx, be, 0)
+	}
+}
+
+func (c *Core) handleBrokerEventAt(ctx context.Context, be BrokerEvent, storedSeq int64) {
 	switch result := be.(type) {
 	case flattenOutcome:
 		c.handleFlattenOutcome(ctx, result)
@@ -1834,7 +1960,7 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 		if err := c.appendAndFold(OrderActionChanged{V: e.V, OID: e.OID, Action: action, Ts: c.now()}, SrcLocal); err != nil {
 			c.syslog("exec.order-action", "persist submit outcome "+e.OID+": "+err.Error())
 		}
-	case Event: // order-lifecycle or StreamGap — persist + fold + emit
+	case Event: // order-lifecycle or StreamGap â€” persist + fold + emit
 		before := c.order(e.OrderID())
 		fill, filled := e.(OrderFilled)
 		retiredExitFill := false
@@ -1856,10 +1982,13 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 			(!before.Working() || before.Venue != e.Venue() || before.Held.ChildClientID != before.ID || before.Held.ChildBrokerID != "") {
 			return // The close can reconcile before its acknowledgement reaches the core.
 		}
+		if _, rejected := e.(OrderRejected); rejected && before.Status == StatusCanceled && before.RejectReason == "simulator account reset" {
+			return
+		}
 		if _, rejected := e.(OrderRejected); rejected && before.Perpetual != nil && before.Status == StatusRejected {
 			return // The durable perpetual poller can deliver the rejection first.
 		}
-		if err := c.appendAndFold(e, SrcWS); err != nil {
+		if err := c.foldEvent(e, SrcWS, storedSeq); err != nil {
 			slog.Error("exec: append broker event failed", "kind", e.Kind(), "err", err)
 			return
 		}
@@ -1909,7 +2038,11 @@ func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 			e.Account.DayPnLSource = previous.DayPnLSource
 			e.Account.DayPnLProvisional = previous.DayPnLProvisional
 		}
+		previous := c.state.Venue(e.Account.Venue).Account.Paper
 		c.state.ReconcileAccount(e.Account)
+		if e.Account.Paper != nil && previous != nil && e.Account.Paper.Period != previous.Period {
+			c.cycles.reset(e.Account.Venue, session.TradingCycleStart(c.clk.Now()).UnixMilli(), nil)
+		}
 		if BreachedDayLoss(c.state, c.gate) && c.state.MasterArmed {
 			c.disarmRiskEntries(ctx, "", false)
 			c.state.SetMasterArmed(false)

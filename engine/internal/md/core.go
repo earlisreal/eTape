@@ -441,6 +441,9 @@ func (c *Core) applyEventAt(ev feed.Event, at time.Time) {
 		}
 	case feed.QuoteEvent:
 		quote := c.quotes.set(e.Quote)
+		if c.execution != nil && (quote.ProviderSuspended || quote.ProviderStatus != feed.ProviderStatusUnknown) {
+			c.executionEmit(ExecutionEvent{Status: &quote})
+		}
 		c.bars.anchorSource = e.Quote.Source
 		c.bars.seedAnchor(quote.Symbol, quote.Last, quote.PrevClose, quote.TsMs, quoteAnchorOrigin)
 		c.emit(QuoteUpdate{Quote: quote})

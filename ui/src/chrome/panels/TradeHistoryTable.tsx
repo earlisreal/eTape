@@ -3,7 +3,7 @@ import { useMemo, useState, useSyncExternalStore } from "react";
 import type { PanelProps } from "./registry";
 import type { ClosedTradeRow } from "../../wire/contract";
 import { useTheme } from "../ThemeProvider";
-import { formatPrice, formatClock, formatDuration, quoteDecimals } from "../../render/format";
+import { formatPrice, formatClock, formatEtDateTime, formatDuration, quoteDecimals } from "../../render/format";
 import { bareSymbol } from "../exec/orderStatus";
 import { toggleSort, sortRows, sortIndicator, type SortState } from "../sortColumns";
 import { ColumnGroup, ColumnResizeHandle, useResizableColumns, type ResizableColumn } from "./ResizableColumns";
@@ -52,7 +52,7 @@ const SORT_ACCESSORS: Record<string, (r: ClosedTradeRow) => number | string | nu
 };
 
 export function TradeHistoryTable({
-  stores, palette, config, onConfigChange, venue, availableWidth,
+  stores, palette, config, onConfigChange, venue, availableWidth, history, onOpenCycle,
 }: {
   stores: PanelProps["stores"];
   palette: ReturnType<typeof useTheme>["palette"];
@@ -60,9 +60,11 @@ export function TradeHistoryTable({
   onConfigChange: PanelProps["onConfigChange"];
   venue: string;
   availableWidth: number;
+  history?: ClosedTradeRow[];
+  onOpenCycle?: (id: string) => void;
 }): JSX.Element {
   useSyncExternalStore((cb) => stores.trades.subscribe(cb), () => stores.trades.getSnapshot());
-  const rows0 = stores.trades.trades().filter((r) => r.venue === venue);
+  const rows0 = history ?? stores.trades.trades().filter((r) => r.venue === venue);
   const [sort, setSort] = useState<SortState>(() => readSort(config.settings));
   const resize = useResizableColumns(config.settings, "tradesColumnWidths", COLUMNS, onConfigChange, availableWidth);
   const rows = useMemo(() => sortRows(rows0, sort, SORT_ACCESSORS), [rows0, sort]);
@@ -100,14 +102,14 @@ export function TradeHistoryTable({
           <tbody>
             {rows.map((r) => (
               <tr key={r.seq} data-testid={`trade-${r.seq}`} style={{ textAlign: "center", borderTop: `1px solid ${palette.border}` }}>
-                <td data-column="symbol" style={{ padding: "2px 8px" }}>{bareSymbol(r.symbol)}</td>
+                <td data-column="symbol" style={{ padding: "2px 8px" }}>{r.paperCycle && onOpenCycle ? <button type="button" title="View executions" onClick={() => onOpenCycle(r.paperCycle!)}>{bareSymbol(r.symbol)}</button> : bareSymbol(r.symbol)}{r.forcedReset && <span title="Includes a forced reset exit"> · Forced reset</span>}</td>
                 <td data-column="qty">{formatExecutionQuantity(r.qty, 4)}</td>
                 <td data-column="entryPrice">{formatPrice(r.entryPrice, quoteDecimals(r.entryPrice, 2))}</td>
                 <td data-column="exitPrice">{formatPrice(r.exitPrice, quoteDecimals(r.exitPrice, 2))}</td>
                 <td data-column="diff">{formatPrice(r.exitPrice - r.entryPrice, quoteDecimals(Math.abs(r.exitPrice - r.entryPrice), 2))}</td>
                 <td data-column="realized" style={{ color: r.realized >= 0 ? palette.up : palette.down }}>{formatPrice(r.realized, 2)}{r.symbol.startsWith("PERP.") ? " USDT" : ""}</td>
-                <td data-column="openMs" style={{ color: palette.textMuted }}>{formatClock(r.openMs)}</td>
-                <td data-column="closeMs" style={{ color: palette.textMuted }}>{formatClock(r.closeMs)}</td>
+                <td data-column="openMs" style={{ color: palette.textMuted }}>{history ? formatEtDateTime(r.openMs, Date.now()) : formatClock(r.openMs)}</td>
+                <td data-column="closeMs" style={{ color: palette.textMuted }}>{history ? formatEtDateTime(r.closeMs, Date.now()) : formatClock(r.closeMs)}</td>
                 <td data-column="duration" style={{ color: palette.textMuted }}>{formatDuration(r.closeMs - r.openMs)}</td>
               </tr>
             ))}

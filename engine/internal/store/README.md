@@ -1,5 +1,11 @@
 # Store
 
+For the stock Simulator, one SQLite transaction commits the active period
+checkpoint, execution events, fill identities and newly closed Position
+Cycles. Reset archives the prior period in the same transaction as its close
+executions and the new period's funding. Period queries use durable cursors
+and keep archived fills out of live chart queries.
+
 The execution store also persists close-to-close account-cycle checkpoints; `QueryCycleFills` returns one venue's boundary, carried quantities, and chronological fills.
 It reads the optional pre-fill average entry price from each fill's own execution
 event. Older fills may omit the reference.

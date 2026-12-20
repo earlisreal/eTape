@@ -71,9 +71,10 @@ type OrderFilled struct {
 	EstimatedPrice bool `json:",omitempty"`
 }
 type OrderCanceled struct {
-	V   VenueID
-	OID string
-	Ts  int64
+	Reason string `json:",omitempty"`
+	V      VenueID
+	OID    string
+	Ts     int64
 }
 type OrderExpired struct {
 	V   VenueID

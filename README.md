@@ -112,8 +112,9 @@ and the broker of your choice for execution, and everything else is free and ope
 - Hotkey deck: configurable one-keystroke order templates with price offsets and
   position sizing by buying-power % or position %
 - Account, positions, open/closed orders, and trade-history panels
-- Built-in **paper simulator with realistic fills**: orders walk the live book,
-  partial fills, resting limit orders, configurable slippage and fill latency
+- Built-in **paper simulator** with a persistent account, Level 2 book walks,
+  estimated resting-limit fills from Time & Sales, and configurable slippage
+  and fill latency
 
 **Workspace**
 - Dockable, drag-and-drop panel layout ([dockview](https://dockview.dev/)) — arrange
@@ -384,7 +385,7 @@ Forced-liquidation modeling is pending for the local simulator.
 
 | Venue | Environments | Status |
 |---|---|---|
-| **Built-in simulator** (`sim`) | paper | ✅ Realistic fills: book-walk pricing, partials, slippage & latency models |
+| **Built-in simulator** (`sim`) | paper | ✅ Persistent U.S. stock account with Level 2 and optional Time & Sales matching |
 | **Alpaca** | paper + live | ✅ Fully supported (REST + streaming) |
 | **TradeZero** | live | ✅ Fully supported (REST + WebSocket) |
 | **moomoo** | paper + live | ✅ Fully supported (native OpenD trade connection) |
@@ -393,6 +394,28 @@ Execution is **off by default** — with no venues configured, every order is bl
 The easiest way to add one is in-app: **Settings → Venues** lets you add a venue,
 enter API credentials, and test the connection; it writes the config for you (with an
 automatic backup of your previous `config.toml`).
+
+### Built-in stock Simulator
+
+In **Settings → Venues & creds → Simulator**, **Realistic fills** is on by
+default when using live OpenD market data. Save and restart to change it. Both
+modes use visible Level 2 liquidity for marketable orders. Realistic fills also
+uses eligible Time & Sales prints to estimate how much volume trades ahead of
+resting limits. The estimate uses aggregate depth and can differ from a broker
+fill. Open Orders shows the estimated shares ahead and data waits.
+
+The Account panel shows since-reset and Day P&L. Cash, positions, average cost
+and executions survive restart. Working simulator orders are canceled at
+startup, so review protection on any restored position. New accounts start
+from the configured balance. Previous fills remain in **Legacy history**.
+
+**Reset balance** cancels simulator orders and closes remaining positions. It
+uses available book liquidity first, then records a **Forced reset** execution
+for any remaining shares. These exits appear in archived P&L and export. In
+**Account → Trade History**, choose a period to inspect or export executions.
+The CSV preserves its Generic CSV columns and adds simulator execution details.
+Repeated imports through eJournal's current Generic CSV importer can duplicate
+fills.
 
 Credentials are stored locally in `~/.eTape/credentials.json` and are only ever sent
 to the broker they belong to. moomoo is the exception — it has no API key/secret at

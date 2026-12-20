@@ -116,6 +116,7 @@ type Mark struct {
 // EligiblePrint is the separate execution-grade lane for new, real-time
 // Last-Eligible prints. It is never coalesced into chart bars or marks.
 type EligiblePrint struct {
+	Tick      feed.Tick // normalized real-time evidence on the ordered execution lane
 	Symbol    string
 	ReceiptMs int64 // local frame arrival, independent of provider clocks/recording
 	Price     float64

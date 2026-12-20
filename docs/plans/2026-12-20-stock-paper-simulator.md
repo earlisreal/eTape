@@ -1,6 +1,6 @@
 # Persistent stock paper account and realistic fills
 
-Approved on 2026-12-20. Implementation is pending.
+Approved on 2026-12-20. Implemented in eTape.
 
 Practice in eTape’s built-in U.S. stock Simulator using live OpenD data.
 Keep the account until an explicit reset, make resting limits respond to

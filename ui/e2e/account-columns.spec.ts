@@ -19,6 +19,59 @@ async function addAccountPanel(page: Page, waitForLatency = true): Promise<void>
   await expect(page.getByTestId("acct-equity")).toBeVisible({ timeout: 15_000 });
 }
 
+test("paper history follows reset across streaming account updates", async ({ page }) => {
+  const now = Date.now();
+  let active = "period-1";
+  let publishAccount: (() => void) | undefined;
+  const archived = { id: "period-1", startedMs: now - 86_400_000, endedMs: now };
+  const trade: ClosedTradeRow = { venue: "sim-paper", symbol: "US.AAPL", isLong: true, qty: 2,
+    entryPrice: 10, exitPrice: 11, realized: 2, openMs: now - 2000, closeMs: now - 1000, seq: 10,
+    paperCycle: "cycle-1", paperPeriod: "period-1", forcedReset: true };
+  const forced: Fill = { venue: "sim-paper", orderId: "reset-1", symbol: "US.AAPL", side: "SELL", qty: 2,
+    price: 11, tsMs: now - 1000, paper: { id: "fill-1", period: "period-1", model: "book+tape", reason: "forced-reset" } };
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    publishAccount = () => {
+      const total = active === "period-1" ? 2 : 0;
+      socket.send(JSON.stringify({ kind: "delta", topic: "exec.account", key: "sim-paper", payload: {
+        venue: "sim-paper", equity: 100_000 + total, availableCash: 100_000 + total, buyingPower: 100_000 + total,
+        dayPnl: total, realized: total, tsMs: now, paper: { period: active, startedMs: now, funding: 100_000, total, realized: total, unrealized: 0 },
+      } }));
+    };
+    server.onMessage((message) => {
+      if (typeof message === "string" && JSON.parse(message).topic === "exec.account") publishAccount?.();
+      else socket.send(message);
+    });
+    socket.onMessage((message) => {
+      if (typeof message !== "string") { server.send(message); return; }
+      const frame = JSON.parse(message);
+      const send = (payload: unknown) => socket.send(JSON.stringify({ kind: "result", corrId: frame.corrId, payload }));
+      if (frame.kind === "query" && frame.name === "QueryPaperPeriods") {
+        send({ periods: active === "period-1" ? [] : [archived] });
+      } else if (frame.kind === "query" && frame.name === "QueryPaperHistory") {
+        const old = frame.args.period === "period-1";
+        send({ trades: old && !frame.args.fills ? [trade] : [], fills: old && frame.args.fills ? [forced] : [] });
+      } else server.send(message);
+    });
+  });
+  await addAccountPanel(page);
+  await page.getByRole("button", { name: "link group", exact: true }).click();
+  await page.getByRole("button", { name: "Blue group", exact: true }).click();
+  await page.getByTestId("acct-venue").selectOption("sim-paper");
+  await expect(page.getByTestId("acct-since-reset")).toHaveText("$2.00");
+  await page.getByRole("button", { name: "Trade History", exact: true }).click();
+  await expect(page.getByTestId("trade-10")).toBeVisible();
+
+  active = "period-2";
+  publishAccount?.();
+  await expect(page.getByTestId("acct-since-reset")).toHaveText("$0.00");
+  await expect(page.getByTestId("trade-10")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Trading period" }).selectOption("period-1");
+  await expect(page.getByTestId("trade-10")).toContainText("Forced reset");
+  await page.getByRole("button", { name: "AAPL", exact: true }).click();
+  await expect(page.getByTestId("fills-table")).toContainText("Forced reset");
+});
+
 test("Account keeps protection warnings visible across tabs and clears resolved exposure", async ({ page }) => {
   let warnings: ProtectionWarning[] = [{ symbol:"US.AAPL", qty:2, reason:"Protection interrupted", state:"open" }];
   let publishWarnings: (() => void) | undefined;

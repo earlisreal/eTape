@@ -75,14 +75,15 @@ type TickRecording struct {
 
 // Venue is one configured execution venue.  ->  [[venue]]
 type Venue struct {
-	ID              string  `toml:"id"`               // slug used in events, topics, commands, gate config
-	Broker          string  `toml:"broker"`           // tradezero | alpaca | moomoo | sim
-	Env             string  `toml:"env"`              // paper | live
-	Credentials     string  `toml:"credentials"`      // key into ~/.eTape/credentials.json
-	AccountID       string  `toml:"account_id"`       // broker-specific (TZ accountId, moomoo accID)
-	StartingBalance float64 `toml:"starting_balance"` // sim only; <=0 => DefaultSimStartingBalance
-	SlippageBps     float64 `toml:"slippage_bps"`     // sim only; extra adverse bps applied to marketable fills; <=0 => off
-	FillLatencyMs   int     `toml:"fill_latency_ms"`  // sim only; submit->fill delay, event-time gated; <=0 => off
+	ID              string  `toml:"id"`                   // slug used in events, topics, commands, gate config
+	Broker          string  `toml:"broker"`               // tradezero | alpaca | moomoo | sim
+	Env             string  `toml:"env"`                  // paper | live
+	Credentials     string  `toml:"credentials"`          // key into ~/.eTape/credentials.json
+	AccountID       string  `toml:"account_id"`           // broker-specific (TZ accountId, moomoo accID)
+	StartingBalance float64 `toml:"starting_balance"`     // sim only; <=0 => DefaultSimStartingBalance
+	SlippageBps     float64 `toml:"slippage_bps"`         // sim only; extra adverse bps applied to marketable fills; <=0 => off
+	FillModel       string  `toml:"fill_model,omitempty"` // stock simulator; empty defaults to realistic
+	FillLatencyMs   int     `toml:"fill_latency_ms"`      // sim only; submit->fill delay, event-time gated; <=0 => off
 }
 
 // DefaultSimStartingBalance is what a sim venue is funded with when
@@ -375,6 +376,9 @@ func ValidateVenueConfig(vc VenueConfig, credKeys []string) error {
 		}
 		if v.SlippageBps < 0 {
 			return fmt.Errorf("venue %q: slippage_bps must be >= 0 (0 = off)", v.ID)
+		}
+		if v.FillModel != "" && (v.Broker != "sim" || v.FillModel != "book" && v.FillModel != "realistic") {
+			return fmt.Errorf("venue %q: invalid stock simulator fill model", v.ID)
 		}
 		if v.FillLatencyMs < 0 {
 			return fmt.Errorf("venue %q: fill_latency_ms must be >= 0 (0 = off)", v.ID)

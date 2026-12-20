@@ -114,6 +114,7 @@ func (s *State) Apply(ev Event) {
 		s.mutate(e.V, e.OID, e.Ts, func(o *Order) {
 			if o.Working() {
 				o.Status = StatusCanceled
+				o.RejectReason = e.Reason
 			}
 			if o.RiskEntry != nil && o.RiskEntry.Immediate != nil {
 				o.LeavesQty = 0

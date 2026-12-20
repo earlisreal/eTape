@@ -144,6 +144,9 @@ func tighterRiskStop(side Side, a, b float64) float64 {
 }
 
 func (c *Core) handleRiskEntry(ctx context.Context, cm SubmitRiskEntry, immediate *immediateRiskAdmission) CmdAck {
+	if !c.paperReady(cm.Venue) {
+		return CmdAck{Reason: "simulator account is still reconciling"}
+	}
 	blocked := func(reason string) CmdAck { return CmdAck{Reason: reason} }
 	if cm.Side != SideBuy && cm.Side != SideShort {
 		return blocked("invalid risk entry side")

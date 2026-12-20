@@ -9,16 +9,60 @@ import "math"
 // (SHORT). EntryPrice/ExitPrice are quantity-weighted averages across every
 // fill that contributed to the opening/closing side, respectively.
 type ClosedTrade struct {
-	Venue      VenueID
-	Symbol     string
-	IsLong     bool
-	Qty        float64
-	EntryPrice float64
-	ExitPrice  float64
-	Realized   float64
-	OpenMs     int64
-	CloseMs    int64
-	Seq        int64
+	PaperCloseFill string
+	PaperCycle     string
+	PaperPeriod    string
+	ForcedReset    bool
+	Venue          VenueID
+	Symbol         string
+	IsLong         bool
+	Qty            float64
+	EntryPrice     float64
+	ExitPrice      float64
+	Realized       float64
+	OpenMs         int64
+	CloseMs        int64
+	Seq            int64
+}
+
+// PaperTrip checkpoints the open accumulator independently of the trading day.
+type PaperTrip struct {
+	ID                                                            string
+	OpenMs                                                        int64
+	OpenQty, OpenNotional, CloseQty, CloseNotional, Cash, Running float64
+}
+
+func FoldPaperTrade(trips map[string]PaperTrip, f *Fill) *ClosedTrade {
+	prior := trips[f.Symbol]
+	a := NewRoundTripAggregator()
+	key := roundTripKey{f.Venue, f.Symbol}
+	if prior.ID != "" {
+		a.trips[key] = &openTrip{isLong: prior.Running > 0, openMs: prior.OpenMs, openQty: prior.OpenQty,
+			openNotional: prior.OpenNotional, closeQty: prior.CloseQty, closeNotional: prior.CloseNotional, cash: prior.Cash, running: prior.Running}
+	}
+	rows := a.applyTradeFill(*f)
+	f.Paper.Cycle = prior.ID
+	if prior.ID == "" {
+		f.Paper.Cycle = f.Paper.ID
+	}
+	if next := a.trips[key]; next != nil {
+		id := f.Paper.Cycle
+		if len(rows) > 0 {
+			id = f.Paper.ID
+			f.Paper.NextCycle = id
+			f.Paper.NextQty = math.Abs(next.running)
+		}
+		trips[f.Symbol] = PaperTrip{ID: id, OpenMs: next.openMs, OpenQty: next.openQty, OpenNotional: next.openNotional,
+			CloseQty: next.closeQty, CloseNotional: next.closeNotional, Cash: next.cash, Running: next.running}
+	} else {
+		delete(trips, f.Symbol)
+	}
+	if len(rows) == 0 {
+		return nil
+	}
+	rows[0].PaperCycle, rows[0].PaperPeriod, rows[0].ForcedReset = f.Paper.Cycle, f.Paper.Period, f.Paper.Reason == "forced-reset"
+	rows[0].PaperCloseFill = f.Paper.ID
+	return &rows[0]
 }
 
 // roundTripKey identifies one independent position accumulator.

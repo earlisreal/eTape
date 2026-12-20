@@ -114,6 +114,8 @@ type IndicatorPoint struct {
 // ---- execution payloads (timestamps are epoch-ms numbers) ----
 
 type Order struct {
+	PaperAhead          *float64     `json:"paperAhead,omitempty"`
+	PaperWaiting        string       `json:"paperWaiting,omitempty"`
 	Venue               string       `json:"venue"`
 	ID                  string       `json:"id"`
 	Symbol              string       `json:"symbol"`
@@ -402,29 +404,33 @@ type ClosedOrder struct {
 }
 
 type Fill struct {
-	Venue      string  `json:"venue"`
-	OrderID    string  `json:"orderId"`
-	Symbol     string  `json:"symbol"`
-	Side       Side    `json:"side"`
-	Qty        float64 `json:"qty"`
-	Price      float64 `json:"price"`
-	TsMs       int64   `json:"tsMs"`
-	EntryPrice float64 `json:"entryPrice,omitempty"`
+	Paper      *PaperFill `json:"paper,omitempty"`
+	Venue      string     `json:"venue"`
+	OrderID    string     `json:"orderId"`
+	Symbol     string     `json:"symbol"`
+	Side       Side       `json:"side"`
+	Qty        float64    `json:"qty"`
+	Price      float64    `json:"price"`
+	TsMs       int64      `json:"tsMs"`
+	EntryPrice float64    `json:"entryPrice,omitempty"`
 }
 
 // ClosedTradeRow is one completed round trip: a position that opened from flat
 // and returned to flat, with weighted-average entry/exit and net realized P&L.
 type ClosedTradeRow struct {
-	Venue      string  `json:"venue"`
-	Symbol     string  `json:"symbol"`
-	IsLong     bool    `json:"isLong"`
-	Qty        float64 `json:"qty"`
-	EntryPrice float64 `json:"entryPrice"`
-	ExitPrice  float64 `json:"exitPrice"`
-	Realized   float64 `json:"realized"`
-	OpenMs     int64   `json:"openMs"`
-	CloseMs    int64   `json:"closeMs"`
-	Seq        int64   `json:"seq"`
+	PaperCycle  string  `json:"paperCycle,omitempty"`
+	PaperPeriod string  `json:"paperPeriod,omitempty"`
+	ForcedReset bool    `json:"forcedReset,omitempty"`
+	Venue       string  `json:"venue"`
+	Symbol      string  `json:"symbol"`
+	IsLong      bool    `json:"isLong"`
+	Qty         float64 `json:"qty"`
+	EntryPrice  float64 `json:"entryPrice"`
+	ExitPrice   float64 `json:"exitPrice"`
+	Realized    float64 `json:"realized"`
+	OpenMs      int64   `json:"openMs"`
+	CloseMs     int64   `json:"closeMs"`
+	Seq         int64   `json:"seq"`
 }
 
 // PositionRow.Venue is a pointer so a cross-venue net row serializes venue:null.
@@ -443,22 +449,23 @@ type PositionRow struct {
 }
 
 type AccountRow struct {
-	Currency          string  `json:"currency,omitempty"`
-	MarginUsed        float64 `json:"marginUsed,omitempty"`
-	FundingPnl        float64 `json:"fundingPnl,omitempty"`
-	Venue             string  `json:"venue"`
-	Equity            float64 `json:"equity"`
-	BuyingPower       float64 `json:"buyingPower"`
-	AvailableCash     float64 `json:"availableCash"`
-	SodEquity         float64 `json:"sodEquity"`
-	Realized          float64 `json:"realized"`
-	DayPnl            float64 `json:"dayPnl"`
-	DayPnlSource      string  `json:"dayPnlSource,omitempty"`
-	DayPnlProvisional bool    `json:"dayPnlProvisional,omitempty"`
-	Leverage          float64 `json:"leverage"`
-	TsMs              int64   `json:"tsMs"`
-	CycleStartMs      int64   `json:"cycleStartMs"`
-	CycleRealized     float64 `json:"cycleRealized"`
+	Paper             *PaperAccount `json:"paper,omitempty"`
+	Currency          string        `json:"currency,omitempty"`
+	MarginUsed        float64       `json:"marginUsed,omitempty"`
+	FundingPnl        float64       `json:"fundingPnl,omitempty"`
+	Venue             string        `json:"venue"`
+	Equity            float64       `json:"equity"`
+	BuyingPower       float64       `json:"buyingPower"`
+	AvailableCash     float64       `json:"availableCash"`
+	SodEquity         float64       `json:"sodEquity"`
+	Realized          float64       `json:"realized"`
+	DayPnl            float64       `json:"dayPnl"`
+	DayPnlSource      string        `json:"dayPnlSource,omitempty"`
+	DayPnlProvisional bool          `json:"dayPnlProvisional,omitempty"`
+	Leverage          float64       `json:"leverage"`
+	TsMs              int64         `json:"tsMs"`
+	CycleStartMs      int64         `json:"cycleStartMs"`
+	CycleRealized     float64       `json:"cycleRealized"`
 }
 
 type GateLimitsView struct {
@@ -851,7 +858,8 @@ type FlattenArgs struct {
 }
 
 type ResetBalanceArgs struct {
-	Venue string `json:"venue"`
+	Period string `json:"period,omitempty"`
+	Venue  string `json:"venue"`
 }
 
 type KillSwitchArgs struct {
@@ -992,6 +1000,7 @@ type QueryCycleFillsResult struct {
 // Preset is one of "today"|"week"|"month"|"all"|"custom"; From/To are
 // "YYYY-MM-DD" ET calendar dates, used only when Preset is "custom".
 type ExportFillsArgs struct {
+	Period string `json:"period,omitempty"`
 	Venue  string `json:"venue"`
 	Preset string `json:"preset"`
 	From   string `json:"from,omitempty"`
@@ -1171,7 +1180,8 @@ type Venue struct {
 	AccountID       string  `json:"accountId"`
 	StartingBalance float64 `json:"startingBalance"` // sim only; <=0 => engine default
 	SlippageBps     float64 `json:"slippageBps"`     // sim only; <=0 => off
-	FillLatencyMs   int     `json:"fillLatencyMs"`   // sim only; <=0 => off
+	FillModel       string  `json:"fillModel,omitempty"`
+	FillLatencyMs   int     `json:"fillLatencyMs"` // sim only; <=0 => off
 }
 
 // Gate mirrors config.Gate; reuses the existing limit-view shapes.

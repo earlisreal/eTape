@@ -540,6 +540,23 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		_ = st.Close()
 		return 1, false, nil
 	}
+	var stockPapers []*sim.Stock
+	if live {
+		for i := range vbs {
+			if _, ok := vbs[i].Broker.(*sim.Broker); !ok {
+				continue
+			}
+			v := cfg.Venues[i]
+			paper, err := sim.OpenStock(vbs[i].ID, execClk, v.EffectiveStartingBalance(), sim.Options{SlippageBps: v.SlippageBps, FillLatencyMs: v.FillLatencyMs}, v.FillModel != "book", st)
+			if err != nil {
+				log.Error("restore stock simulator", "venue", vbs[i].ID, "err", err)
+				_ = st.Close()
+				return 1, false, nil
+			}
+			vbs[i].Broker, vbs[i].Run = paper, func(ctx context.Context) { paper.Run(ctx) }
+			stockPapers = append(stockPapers, paper)
+		}
+	}
 	locateProviders := locateRegistry(vbs)
 	brokers := map[exec.VenueID]exec.Broker{}
 	venueIDs := make([]exec.VenueID, 0, len(vbs))
@@ -732,7 +749,12 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	// Non-sim live venues (tradezero/alpaca/moomoo) are fed by their own
 	// broker connection and don't implement simSink, so the type assertion in
 	// simSinksOf selects the right set.
-	go markBridge(ctx, core, execCore, simSinksOf(vbs), alerts)
+	var marketBridgeWG sync.WaitGroup
+	paperMarket := newPaperMarket(stockPapers)
+	if paperMarket != nil {
+		marketBridgeWG.Go(func() { paperMarket.run(ctx) })
+	}
+	marketBridgeWG.Go(func() { marketBridge(ctx, core, execCore, simSinksOf(vbs), paperMarket, alerts) })
 
 	// --- feed (live OpenD or synthetic demo) ---
 	var pipeWG sync.WaitGroup
@@ -866,6 +888,25 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 				waitExecution: fd.WaitExecutionActive, bookCoverage: fd.TrailBookCoverage, bookLoss: fd.BookLoss}})
 		}
 		for _, vb := range vbs {
+			if paper, ok := vb.Broker.(*sim.Stock); ok {
+				var coverage func(string) uint64
+				var loss func() uint64
+				if fd, ok := feedForHub.(*opend.OpenDFeed); ok {
+					coverage, loss = fd.TrailBookCoverage, fd.BookLoss
+				}
+				paper.AttachDemand(func(symbol string, ticker, book bool) {
+					id := "stock-paper/" + string(vb.ID) + "/" + symbol
+					if !ticker {
+						router.Release(id)
+						return
+					}
+					subs := []feed.SubType{feed.SubTicker}
+					if book {
+						subs = append(subs, feed.SubBook, feed.SubQuote)
+					}
+					router.Ensure(feed.Demand{ID: id, Symbol: symbol, Focused: true, Subs: subs})
+				}, coverage, loss)
+			}
 			if paper, ok := vb.Broker.(*sim.PerpetualSimulator); ok {
 				paper.AttachDemand(func(symbol string, required bool) {
 					id := "perpetual-paper/" + string(vb.ID) + "/" + symbol
@@ -1079,7 +1120,8 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	}
 	forwardWG.Wait() // forwardMD + demo's forwardDailyBars stopped: no more ArchiveDaily
 	dropWG.Wait()    // dropped-updates watcher stopped: no more AppendSysEvent from it
-	<-execDone       // exec.Core.Run returned: no more AppendExecEvent
+	marketBridgeWG.Wait()
+	<-execDone // exec.Core.Run returned: no more AppendExecEvent
 	if len(onShutdownSummary) > 0 {
 		onShutdownSummary[0](execCore.ShutdownHeldSummary())
 	}
@@ -1319,6 +1361,10 @@ func simSinksOf(vbs []venueBroker) []simSink {
 // get marks/books from their own broker feed instead and are excluded from
 // sinks by simSinksOf.
 func markBridge(ctx context.Context, core *md.Core, execCore *exec.Core, sinks []simSink, alerts ...*pricealert.Manager) {
+	marketBridge(ctx, core, execCore, sinks, nil, alerts...)
+}
+
+func marketBridge(ctx context.Context, core *md.Core, execCore *exec.Core, sinks []simSink, paper *paperMarketLane, alerts ...*pricealert.Manager) {
 	for {
 		select {
 		case <-ctx.Done():
@@ -1357,6 +1403,9 @@ func markBridge(ctx context.Context, core *md.Core, execCore *exec.Core, sinks [
 			}
 			if b := e.Book; b != nil {
 				execCore.FeedTrailBook(ctx, exec.TrailBook{Symbol: b.Symbol, Bid: b.Bid, Ask: b.Ask, Bids: b.Bids, Asks: b.Asks, Loss: b.Loss, Seed: b.Seed, Generation: b.Generation, Coverage: b.Coverage, ReceiptMs: b.ReceiptMs, BidTsMs: b.BidTsMs, AskTsMs: b.AskTsMs})
+			}
+			if paper != nil {
+				paper.feed(e)
 			}
 			if b := e.Candle; b != nil {
 				execCore.FeedTrailCandle(ctx, exec.TrailCandle{Symbol: b.Symbol, Timeframe: b.Timeframe, StartMs: b.StartMs, EndMs: b.EndMs, Low: b.Low, High: b.High, Verified: b.Verified})

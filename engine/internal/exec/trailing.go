@@ -236,6 +236,9 @@ func (s TrailSessions) orderSession() OrderSession {
 }
 
 func (c *Core) handleSubmitTrail(ctx context.Context, cm SubmitTrail) CmdAck {
+	if !c.paperReady(cm.Venue) {
+		return CmdAck{Reason: "simulator account is still reconciling"}
+	}
 	blocked := func(reason string) CmdAck { return CmdAck{Reason: reason, OrderID: cm.ClientOrderID} }
 	if c.brokers[cm.Venue] == nil || cm.Symbol == "" {
 		return blocked("unknown venue or missing symbol")

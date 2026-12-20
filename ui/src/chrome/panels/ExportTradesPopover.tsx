@@ -21,6 +21,7 @@ export interface ExportTradesPopoverProps {
   palette: Palette;
   anchor: HTMLElement | null;
   venue: string;
+  period?: string | undefined;
   commands: { sendQuery(name: string, args: unknown): Promise<unknown> };
   toast: ToastApi;
   onClose: () => void;
@@ -33,7 +34,7 @@ const WIDTH = 220;
 // comment): the trigger sits inside PanelFrame's overflow:hidden header
 // slot, so an absolutely-positioned child would be clipped.
 export function ExportTradesPopover(
-  { palette, anchor, venue, commands, toast, onClose }: ExportTradesPopoverProps,
+  { palette, anchor, venue, period, commands, toast, onClose }: ExportTradesPopoverProps,
 ): JSX.Element | null {
   const ref = useRef<HTMLDivElement | null>(null);
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
@@ -60,7 +61,7 @@ export function ExportTradesPopover(
 
   const download = () => {
     void commands.sendQuery("ExportFills", {
-      venue, preset, from: preset === "custom" ? from : "", to: preset === "custom" ? to : "",
+      venue, ...(period ? { period } : {}), preset, from: preset === "custom" ? from : "", to: preset === "custom" ? to : "",
     }).then((payload) => {
       const { csv, count } = payload as ExportFillsResult;
       if (!count) { toast.push({ level: "info", text: `No fills to export for ${venue}` }); return; }
@@ -69,7 +70,7 @@ export function ExportTradesPopover(
       const a = document.createElement("a");
       a.href = url;
       const label = preset === "custom" ? `${from}_${to}` : preset;
-      a.download = `etape-${venue}-${label}.csv`;
+      a.download = `etape-${venue}-${period ? period + "-" : ""}${label}.csv`;
       a.click();
       URL.revokeObjectURL(url);
       onClose();

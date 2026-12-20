@@ -85,6 +85,16 @@ _Avoid_: Gross P&L, realized P&L
 The eTape-tracked profit or loss from completed local trade cycles, retained after a position returns flat and reset at the scheduled trading-day close. Trades made outside eTape are not included.
 _Avoid_: Broker Day P&L
 
+**Simulator Period**:
+The lifetime of one funded stock Simulator account between initial funding
+and a reset, or between two resets. The active period owns cash, positions
+and since-reset P&L. Archived periods retain executions and closed Position Cycles.
+
+**Forced Reset Exit**:
+A recorded execution that closes Simulator exposure left after Reset attempts
+ordinary matching. Its price source is retained and its result contributes to
+the archived period.
+
 **Monitoring Workspace**:
 eTape's reserved stock workspace for following Scanner rankings or the shared Watchlist with Chart Panels. It cannot be renamed or deleted, while its Panel Groups remain user-editable.
 _Avoid_: Monitoring window, monitoring layout

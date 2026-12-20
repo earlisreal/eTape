@@ -139,6 +139,7 @@ export function VenuesSection({ commands, engineState, health, exec, session }: 
   // Alpaca/TradeZero slot — never populated from a refresh.
   const [secretDrafts, setSecretDrafts] = useState<Record<string, SecretDraft>>({});
   const [restarting, setRestarting] = useState(false);
+  const [resetting, setResetting] = useState(false);
   // Stable per-row identity for risk-limit caps, independent of the venue's
   // `id` — see capsByRow's own note below.
   const [rowKeys, setRowKeys] = useState<string[]>([]);
@@ -297,16 +298,20 @@ export function VenuesSection({ commands, engineState, health, exec, session }: 
     });
   };
 
-  const resetBalance = async (v: Venue) => {
+  const resetBalance = async (v: Venue, period?: string) => {
+    if (resetting) return;
+    setResetting(true);
     try {
-      const ack = await commands.sendCommand("ResetBalance", { venue: v.id });
+      const ack = await commands.sendCommand("ResetBalance", { venue: v.id, ...(period ? { period } : {}) });
       if (ack.status !== "accepted") {
         toast.push({ level: "danger", text: ack.reason || "rejected" });
         return;
       }
-      toast.push({ level: "info", text: `${v.id} reset to $${v.startingBalance.toLocaleString()}` });
+      toast.push({ level: "info", text: ack.reason || `${v.id} reset to $${v.startingBalance.toLocaleString()}` });
     } catch {
-      toast.push({ level: "danger", text: "Reset failed (transport)." });
+      toast.push({ level: "danger", text: "Reset confirmation was interrupted. Check the current period before retrying." });
+    } finally {
+      setResetting(false);
     }
   };
 
@@ -592,6 +597,10 @@ export function VenuesSection({ commands, engineState, health, exec, session }: 
       <div className="serif" style={{ fontSize: 14, fontWeight: 600, marginBottom: 8 }}>Venues</div>
 
       <SimulatorCard
+        demo={sessionMode === "demo"} resetting={resetting}
+        period={exec?.accounts().find((a) => a.venue === draft.venues[slots.sim]?.id)?.paper?.period}
+        runningVenue={setup?.running.venues.find((rv) => rv.id === draft.venues[slots.sim]?.id && rv.broker === "sim")}
+        positions={(exec?.positions() ?? []).filter((p) => p.venue === draft.venues[slots.sim]?.id && p.qty !== 0).map((p) => `${p.symbol.replace(/^US\./, "")} ${p.qty} shares`)}
         palette={palette} venue={slots.sim !== -1 ? draft.venues[slots.sim] : null}
         running={slots.sim !== -1 ? (setup?.running.venues ?? []).some((rv) => rv.id === draft.venues[slots.sim].id && rv.broker === "sim") : false}
         rowKey={slots.sim !== -1 ? rowKeys[slots.sim] : undefined}
@@ -601,7 +610,7 @@ export function VenuesSection({ commands, engineState, health, exec, session }: 
         onUpdateCap={(cap, value) => updateCap(rowKeys[slots.sim], cap, value)}
         onPatch={(over) => patchVenue(slots.sim, over)}
         onAdd={() => addSimulator()}
-        onReset={() => void resetBalance(draft.venues[slots.sim])}
+        onReset={(period) => void resetBalance(draft.venues[slots.sim], period)}
         fieldWrap={fieldWrap} groupLabel={groupLabel}
       />
       <div className={`broker-card ${stripeClass(perpetualPaper >= 0, false)}`}>
@@ -857,13 +866,18 @@ function RiskLimits({ caps, expanded, onToggle, onUpdateCap, fieldWrap, groupLab
 
 // ---- Simulator -------------------------------------------------------------
 
-function SimulatorCard({ palette, venue, running, rowKey, caps, limitsExpanded, onToggleLimits, onUpdateCap, onPatch, onAdd, onReset, fieldWrap, groupLabel }: {
+function SimulatorCard({ palette, venue, running, rowKey, caps, limitsExpanded, onToggleLimits, onUpdateCap, onPatch, onAdd, onReset, fieldWrap, groupLabel, demo, runningVenue, resetting, positions, period }: {
+  period: string | undefined; demo: boolean; runningVenue: Venue | undefined; resetting: boolean; positions: string[];
   palette: Palette; venue: Venue | null; running: boolean; rowKey: string | undefined;
   caps: GateLimitsView; limitsExpanded: boolean; onToggleLimits: () => void;
   onUpdateCap: (cap: (typeof GATE_CAPS)[number], value: number) => void;
-  onPatch: (over: Partial<Venue>) => void; onAdd: () => void; onReset: () => void;
+  onPatch: (over: Partial<Venue>) => void; onAdd: () => void; onReset: (period?: string) => void;
   fieldWrap: object; groupLabel: object;
 }): JSX.Element {
+  const [confirmation, setConfirmation] = useState<{ venue: string; period: string | undefined }>();
+  const confirmReset = confirmation?.venue === venue?.id && confirmation?.period === period && confirmation !== undefined;
+  const savedFunding = runningVenue?.startingBalance || 100_000;
+  const runningModel = runningVenue?.fillModel === "book" ? "Book only" : "Realistic fills";
   return (
     <div className={`broker-card ${stripeClass(!!venue, false)}`} data-testid="sim-card">
       <CardHeader title="Simulator">
@@ -903,12 +917,21 @@ function SimulatorCard({ palette, venue, running, rowKey, caps, limitsExpanded, 
                   onChange={(e) => onPatch({ fillLatencyMs: Number(e.target.value) || 0 })}
                   style={{ width: 90 }} />
               </label>
-              {running && (
-                <Button variant="danger" confirm confirmLabel="Confirm reset" data-testid="sim-reset" onClick={onReset}>
-                  Reset balance
-                </Button>
-              )}
+              {!demo && <label style={fieldWrap} title="Use Time & Sales to estimate fills for resting limits. Both modes use Level 2.">
+                <input type="checkbox" data-testid="sim-realistic-fills" checked={venue.fillModel !== "book"}
+                  onChange={(e) => onPatch({ fillModel: e.target.checked ? "realistic" : "book" })} /> Realistic fills
+                {running && <small>Running: {runningModel}</small>}
+              </label>}
+              {running && (demo ? <Button variant="danger" confirm confirmLabel="Confirm reset" data-testid="sim-reset" onClick={() => onReset()}>Reset balance</Button>
+                : <Button variant="danger" loading={resetting} /* confirm-external: opens the reset review. */ data-testid="sim-reset" onClick={() => setConfirmation({ venue: venue.id, period })}>Reset balance</Button>)}
             </div>
+            {venue && confirmReset && !demo && <div role="alertdialog" aria-label="Confirm simulator reset">
+              <p>Reset {venue.id} to ${savedFunding.toLocaleString()} and archive the current trading period.</p>
+              <p>Working orders and protection will be canceled. Remaining shares will close at the latest available bid or ask, last trade, or average cost.</p>
+              {positions.length > 0 && <ul>{positions.map((position) => <li key={position}>{position}</li>)}</ul>}
+              <Button variant="danger" onClick={() => {setConfirmation(undefined); onReset(confirmation.period);}} /* confirm-external: the reset review is open. */>Confirm reset</Button>{" "}
+              <Button onClick={() => setConfirmation(undefined)}>Cancel</Button>
+            </div>}
             {rowKey && (
               <RiskLimits caps={caps} expanded={limitsExpanded} onToggle={onToggleLimits} onUpdateCap={onUpdateCap}
                 fieldWrap={fieldWrap} groupLabel={groupLabel} testIdPrefix="sim" />

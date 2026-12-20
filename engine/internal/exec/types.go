@@ -259,6 +259,8 @@ type OrderAction struct {
 // Order is one order's full lifecycle state. Working = Status in
 // {Submitted, Accepted, PartiallyFilled}.
 type Order struct {
+	PaperAhead          *float64 `json:",omitempty"`
+	PaperWaiting        string   `json:",omitempty"`
 	Venue               VenueID
 	ID                  string
 	BrokerOrderID       string `json:",omitempty"`
@@ -292,6 +294,7 @@ func (o Order) Working() bool {
 }
 
 type Fill struct {
+	Paper      *PaperExecution `json:"paper,omitempty"`
 	Venue      VenueID
 	OrderID    string
 	Symbol     string
@@ -323,6 +326,7 @@ type Position struct {
 }
 
 type AccountSnapshot struct {
+	Paper                *PaperAccount `json:",omitempty"`
 	StockShortingEnabled bool
 	Currency             string
 	MarginUsed           float64
@@ -350,6 +354,9 @@ type AccountSnapshot struct {
 // OrderRequest is a fully-specified order to one venue. ClientOrderID is set by
 // the Core before the gate runs; adapters echo it back on order events.
 type OrderRequest struct {
+	PaperDeadline int64      `json:"-"`
+	PaperPeriod   string     `json:"-"`
+	PaperRisk     *PaperRisk `json:"-"`
 	Venue         VenueID
 	Symbol        string
 	Side          Side
@@ -485,6 +492,7 @@ type EventEnvelope struct {
 // FillRow is the fills-projection row written in the same transaction as an
 // OrderFilled event.
 type FillRow struct {
+	Paper      *PaperExecution
 	OrderID    string
 	Symbol     string
 	Side       string
@@ -501,6 +509,7 @@ type FillRow struct {
 // FillRow (which has no PK) so the export path is the only reader of
 // fill_id.
 type ExportFillRow struct {
+	Paper  *PaperExecution
 	FillID int64
 	Symbol string
 	Side   string

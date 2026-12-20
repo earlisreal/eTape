@@ -183,7 +183,7 @@ describe("VenuesSection — Simulator card", () => {
 
     fireEvent.click(screen.getByTestId("sim-reset"));
     expect(commands.sent.some((s) => s.name === "ResetBalance")).toBe(false);
-    fireEvent.click(screen.getByTestId("sim-reset"));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm reset" }));
     await waitFor(() => expect(commands.sent.some((s) => s.name === "ResetBalance")).toBe(true));
     expect(commands.sent.find((s) => s.name === "ResetBalance")?.args).toEqual({ venue: "sim-1" });
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("sim-1"));

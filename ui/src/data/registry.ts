@@ -100,6 +100,9 @@ export function routeToStore(stores: Stores, m: SnapshotMsg | DeltaMsg): void {
     case "news.item": stores.news.apply(m); return;
     case "stock.detail": stores.stockDetail.apply(m); return;
     case "exec.account":
+      stores.exec.apply(m);
+      for (const a of stores.exec.accounts()) if (a.paper) stores.fills.setPaperPeriod(a.venue, a.paper.period);
+      return;
     case "exec.positions":
     case "exec.orders":
     case "exec.closedOrders":

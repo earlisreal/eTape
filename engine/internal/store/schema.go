@@ -93,6 +93,8 @@ CREATE TABLE IF NOT EXISTS fills (
   ts       INTEGER NOT NULL,
   venue    TEXT    NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_fills_seq ON fills(seq);
+CREATE INDEX IF NOT EXISTS idx_fills_venue_seq ON fills(venue,seq);
 CREATE INDEX IF NOT EXISTS idx_fills_symbol_ts ON fills(symbol, ts);
 CREATE INDEX IF NOT EXISTS idx_fills_venue_ts ON fills(venue, ts);
 CREATE TABLE IF NOT EXISTS exec_cycle_checkpoints (
@@ -100,4 +102,19 @@ CREATE TABLE IF NOT EXISTS exec_cycle_checkpoints (
   start_ts INTEGER NOT NULL,
   payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS paper_periods (
+  id TEXT PRIMARY KEY, venue TEXT NOT NULL, started_ms INTEGER NOT NULL,
+  ended_ms INTEGER, payload TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS paper_active_venue ON paper_periods(venue) WHERE ended_ms IS NULL;
+CREATE TABLE IF NOT EXISTS paper_executions (
+  id TEXT PRIMARY KEY, period TEXT NOT NULL REFERENCES paper_periods(id),
+  seq INTEGER NOT NULL UNIQUE REFERENCES exec_events(seq)
+);
+CREATE INDEX IF NOT EXISTS paper_executions_period ON paper_executions(period,seq);
+CREATE TABLE IF NOT EXISTS paper_trades (
+  seq INTEGER PRIMARY KEY REFERENCES exec_events(seq),
+  period TEXT NOT NULL REFERENCES paper_periods(id), cycle TEXT NOT NULL UNIQUE, payload TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS paper_trades_period ON paper_trades(period,seq DESC);
 `

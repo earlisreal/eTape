@@ -24,7 +24,7 @@ describe("FillStore", () => {
     const s = new FillStore();
     const f = fill({ orderId: "ET1", tsMs: 1000, price: 3.5, qty: 10 });
     s.ingest([f]);
-    s.ingest([f]);                                  // duplicate — ignored
+    s.ingest([f]);                                  // duplicate â€” ignored
     s.ingest([fill({ orderId: "ET4", symbol: "US.MSFT", tsMs: 1300 })]);
     s.apply(snap([f]));                             // reconnect re-snapshot merges, doesn't wipe MSFT
     expect(s.forSymbol("US.AAPL")).toHaveLength(1);
@@ -54,6 +54,19 @@ describe("FillStore.forSymbolFills", () => {
 });
 
 describe("FillStore.onNewFill", () => {
+  it("keeps distinct same-time executions and rejects old paper markers after reset", () => {
+    const store = new FillStore();
+    const paper = { id: "a", period: "old", reason: "book", model: "book+tape" };
+    const old = fill({ venue: "sim", paper });
+    const live = fill({ venue: "alpaca-live" });
+    store.setPaperPeriod("sim", "old");
+    store.ingest([old, fill({ venue: "sim", paper: { ...paper, id: "b" } }), live]);
+    expect(store.forVenue("sim")).toHaveLength(2);
+    store.setPaperPeriod("sim", "new");
+    store.ingest([old]);
+    expect(store.forVenue("sim")).toHaveLength(0);
+    expect(store.forVenue("alpaca-live")).toEqual([live]);
+  });
   it("fires once per newly-ingested fill and never for deduped re-ingests", () => {
     const s = new FillStore();
     const cb = vi.fn();

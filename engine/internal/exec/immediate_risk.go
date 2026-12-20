@@ -31,6 +31,7 @@ func (SubmitImmediateRiskEntry) isCommand() {}
 type immediateRiskAdmission struct {
 	cmd          SubmitImmediateRiskEntry
 	acquired     []Order
+	paperPeriod  string
 	entryID      string
 	stopID       string
 	session      OrderSession
@@ -148,6 +149,9 @@ func (c *Core) handleImmediateRiskEntry(ctx context.Context, admission *immediat
 
 func (c *Core) preflightImmediateRisk(ctx context.Context, a *immediateRiskAdmission, entry Order, acquire []Order, reference float64) {
 	a.entryID, a.session = entry.ID, entry.Session
+	if paper, ok := c.brokers[entry.Venue].(stockPaperBroker); ok {
+		a.paperPeriod = paper.PaperPeriodID()
+	}
 	if len(acquire) == 2 {
 		a.stopID = acquire[1].ID
 	}
@@ -189,6 +193,9 @@ func (c *Core) preflightImmediateRisk(ctx context.Context, a *immediateRiskAdmis
 
 func (c *Core) finishImmediateRisk(ctx context.Context, a *immediateRiskAdmission) CmdAck {
 	result := CmdAck{Reason: a.reason}
+	if paper, ok := c.brokers[a.cmd.Venue].(stockPaperBroker); ok && paper.PaperPeriodID() != a.paperPeriod {
+		result.Reason = "simulator account was reset; review a new entry"
+	}
 	if result.Reason == "" {
 		result = c.handleImmediateRiskEntry(ctx, a)
 	}
@@ -235,12 +242,19 @@ func (c *Core) dispatchImmediateRisk(ctx context.Context, cmd SubmitImmediateRis
 	entry.CreatedMs, entry.UpdatedMs = now, now
 	req := OrderRequest{Venue: entry.Venue, Symbol: entry.Symbol, Side: entry.Side, Type: TypeLimit,
 		TIF: entry.TIF, Session: entry.Session, Qty: entry.Qty, LimitPrice: entry.LimitPrice, ClientOrderID: entry.ID}
+	if !c.stampPaperRequest(&req, entry, c.lastEligible[entry.Symbol].Price) {
+		return CmdAck{Reason: "simulator account is still reconciling"}
+	}
+	if req.PaperRisk != nil {
+		req.PaperRisk.ExitLimit = stop.LimitPrice
+	}
 	if err := c.appendAndFold(RiskEntryChanged{Entry: entry, Stop: stop}, SrcLocal); err != nil {
 		return CmdAck{Reason: "event append failed: " + err.Error()}
 	}
 	c.requestProtectionBook(stop)
 	c.observeProtectionPrice(c.lastEligible[entry.Symbol])
-	go c.postHeldChild(ctx, c.brokers[entry.Venue], req)
+	b := c.brokers[entry.Venue]
+	c.startBrokerCall(b, func() { c.postHeldChild(ctx, b, req) })
 	return CmdAck{Accepted: true, OrderID: entry.ID}
 }
 

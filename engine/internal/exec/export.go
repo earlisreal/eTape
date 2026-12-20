@@ -2,6 +2,7 @@ package exec
 
 import (
 	"encoding/csv"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -67,7 +68,14 @@ var exportHeader = []string{"datetime", "symbol", "action", "price", "shares", "
 func BuildFillsCSV(rows []ExportFillRow) (string, error) {
 	var b strings.Builder
 	w := csv.NewWriter(&b)
-	if err := w.Write(exportHeader); err != nil {
+	header := exportHeader
+	for _, r := range rows {
+		if r.Paper != nil {
+			header = append(append([]string{}, exportHeader...), "executionTimeUtc", "period", "fillReason", "execution")
+			break
+		}
+	}
+	if err := w.Write(header); err != nil {
 		return "", err
 	}
 	loc := session.Loc()
@@ -80,6 +88,16 @@ func BuildFillsCSV(rows []ExportFillRow) (string, error) {
 			strconv.FormatFloat(r.Qty, 'f', -1, 64),
 			"0",
 			"etape:" + r.Venue + ":" + strconv.FormatInt(r.FillID, 10),
+		}
+		if r.Paper != nil {
+			raw, err := json.Marshal(r.Paper)
+			if err != nil {
+				return "", err
+			}
+			rec[6] = "etape:paper:" + r.Paper.ID
+			rec = append(rec, time.UnixMilli(r.TsMs).UTC().Format(time.RFC3339Nano), r.Paper.Period, r.Paper.Reason, string(raw))
+		} else if len(header) > len(exportHeader) {
+			rec = append(rec, "", "", "", "")
 		}
 		if err := w.Write(rec); err != nil {
 			return "", err

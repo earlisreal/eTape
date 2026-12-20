@@ -497,6 +497,9 @@ func (c *Core) activateHeldAt(ctx context.Context, o Order, trigger EligiblePrin
 		c.releaseHeld(o.ID)
 		return
 	}
+	if !c.stampPaperRequest(&child, o, trigger.Price) {
+		return
+	}
 	h := *o.Held
 	h.Phase, h.PausedReason, h.CancelRequested = HeldActivating, "", false
 	if o.DeferredPositionPct > 0 {
@@ -517,7 +520,8 @@ func (c *Core) activateHeldAt(ctx context.Context, o Order, trigger EligiblePrin
 		c.syslog("exec.held", "persist activation intent "+o.ID+": "+err.Error())
 		return
 	}
-	go c.postHeldChild(ctx, c.brokers[o.Venue], child)
+	b := c.brokers[o.Venue]
+	c.startBrokerCall(b, func() { c.postHeldChild(ctx, b, child) })
 }
 
 func (c *Core) postHeldChild(ctx context.Context, b Broker, req OrderRequest) {

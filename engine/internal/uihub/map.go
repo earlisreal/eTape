@@ -180,6 +180,7 @@ func mapOrder(o exec.Order) wsmsg.Order {
 		}
 	}
 	return wsmsg.Order{
+		PaperAhead: o.PaperAhead, PaperWaiting: o.PaperWaiting,
 		Venue: string(o.Venue), ID: o.ID, Symbol: o.Symbol,
 		Side: sideToWire(o.Side), Type: orderTypeToWire(o.Type), TIF: tifToWire(o.TIF),
 		Session: sessionToWire(o.Session),
@@ -228,6 +229,7 @@ func mapClosedOrder(row exec.ClosedOrder) wsmsg.ClosedOrder {
 
 func mapFill(f exec.Fill) wsmsg.Fill {
 	return wsmsg.Fill{
+		Paper: mapPaperFill(f.Paper),
 		Venue: string(f.Venue), OrderID: f.OrderID, Symbol: f.Symbol,
 		Side: sideToWire(f.Side), Qty: f.Qty, Price: f.Price, TsMs: f.TsMs,
 		EntryPrice: f.EntryPrice,
@@ -236,6 +238,7 @@ func mapFill(f exec.Fill) wsmsg.Fill {
 
 func mapClosedTrade(t exec.ClosedTrade) wsmsg.ClosedTradeRow {
 	return wsmsg.ClosedTradeRow{
+		PaperCycle: t.PaperCycle, PaperPeriod: t.PaperPeriod, ForcedReset: t.ForcedReset,
 		Venue: string(t.Venue), Symbol: t.Symbol, IsLong: t.IsLong,
 		Qty: t.Qty, EntryPrice: t.EntryPrice, ExitPrice: t.ExitPrice, Realized: t.Realized,
 		OpenMs: t.OpenMs, CloseMs: t.CloseMs, Seq: t.Seq,
@@ -262,7 +265,12 @@ func mapPosition(p exec.Position, mark float64) wsmsg.PositionRow {
 }
 
 func mapAccount(a exec.AccountSnapshot) wsmsg.AccountRow {
+	var paper *wsmsg.PaperAccount
+	if p := a.Paper; p != nil {
+		paper = &wsmsg.PaperAccount{Restored: p.Restored, Period: p.Period, StartedMs: p.StartedMs, Funding: p.Funding, Total: p.Total, Realized: p.Realized, Unrealized: p.Unrealized, Valuation: p.Valuation}
+	}
 	return wsmsg.AccountRow{
+		Paper: paper,
 		Venue: string(a.Venue), Equity: a.Equity, BuyingPower: a.BuyingPower,
 		AvailableCash: a.AvailableCash, SodEquity: a.SodEquity, Realized: a.Realized,
 		DayPnl: a.DayPnL, DayPnlSource: a.DayPnLSource, DayPnlProvisional: a.DayPnLProvisional,

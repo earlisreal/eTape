@@ -5,7 +5,7 @@ import { Dialog } from "../controls/Dialog";
 import { Button } from "../controls/Button";
 import type { PanelProps } from "./registry";
 import { HoverButton } from "../controls/HoverButton";
-import type { ClosedOrder, Fill, Order, PositionRow, Quote, TrailConfig } from "../../wire/contract";
+import type { ClosedOrder, Fill, Order, PaperHistoryResult, PaperPeriodsResult, PositionRow, Quote, TrailConfig } from "../../wire/contract";
 import { TrailEditor } from "../exec/TrailEditor";
 import { useTheme } from "../ThemeProvider";
 import { useToasts } from "../Toast";
@@ -322,6 +322,8 @@ function OrdersTable({
                 : variant ? <span className={`chip chip-${variant}`} data-chip={variant}>{STATUS_LABEL[ds]}</span>
                 : <span style={{ color: palette.textMuted }}>{STATUS_LABEL[ds]}</span>}
                 {custody && <div style={{ color: palette.textMuted, fontSize: 10 }}>{custody}</div>}
+                {order.paperWaiting && <div style={{ color: palette.warn, fontSize: 10 }}>{order.paperWaiting}</div>}
+                {order.paperAhead !== undefined && <div style={{ color: palette.textMuted, fontSize: 10 }}>{formatExecutionQuantity(order.paperAhead)} estimated shares ahead</div>}
                 {order.held?.bookPriceReason && <div style={{ color: palette.textMuted, fontSize: 10 }}>{order.held.bookPriceReason}</div>}</td>
               <td data-column="actions">{order.held?.trail && !order.held.trail.retired && !order.held.trail.triggered && ["WAITING","ARMED"].includes(order.held.phase) && <button type="button" aria-label="Edit trail" onClick={()=>{const current=stores.exec.liveOrder(order.id)??order;setTrailEdit({order:current,config:current.held!.trail!.config});}}>Edit</button>}{order.held?.trail && !order.held.trail.retired && order.held.phase==="PAUSED" && <button type="button" aria-label="Resume trail" onClick={()=>void oc.resumeHeld(order.venue,order.id)}>Resume</button>}
                 {(order.symbol.startsWith("PERP.MEXC.") || order.wholePositionProtection || order.perpetualRisk?.wholePosition) &&
@@ -399,8 +401,9 @@ function StatsStrip({
   const cash = account?.availableCash ?? null;
   const bp = account?.buyingPower ?? null;
   const dayPnl = account?.dayPnl ?? null;
-  const realized = account?.realized ?? null;
-  const stale = !!account && (account.tsMs <= 0 || Date.now() - account.tsMs > 5000);
+  const paper = account?.paper;
+  const realized = paper?.realized ?? account?.realized ?? null;
+  const stale = !paper && !!account && (account.tsMs <= 0 || Date.now() - account.tsMs > 5000);
   const unrealized = stores.exec.positions()
     .filter((p) => p.venue === venue && p.qty !== 0)
     .reduce((sum, p) => sum + displayUnrealized(stores.quote.get(p.symbol), p.avgPrice, p.qty, p.unrealizedPnl), 0);
@@ -427,7 +430,7 @@ function StatsStrip({
   const displayEquity = positionOpen ? held?.equity ?? equity : equity;
   const displayBp = positionOpen ? held?.bp ?? bp : bp;
   const perpetual = account?.currency === "USDT" || account?.currency === "VST";
-  const estimatedPnL = perpetual && account.dayPnlProvisional;
+  const estimatedPnL = (perpetual || !!paper) && account?.dayPnlProvisional;
   const value = (amount: number | null) => perpetual && amount !== null ? `${amount.toFixed(2)} ${account.currency}` : money(amount);
 
   const cell = (label: string, testid: string, value: string, tone?: number) => (
@@ -439,12 +442,14 @@ function StatsStrip({
 
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 4, padding: "4px 8px", background: palette.surface, borderBottom: `1px solid ${palette.border}` }}>
-      {cell("Equity", "acct-equity", value(perpetual ? equity : displayEquity))}
+      {cell("Equity", "acct-equity", value(perpetual || paper ? equity : displayEquity))}
       {cell(perpetual ? "Available margin" : "Cash", "acct-cash", value(cash))}
       {cell(perpetual ? "Margin used" : "Buying Power", "acct-bp", value(perpetual ? account.marginUsed ?? 0 : displayBp))}
       {cell(perpetual ? "Since-start P&L" : "Day P&L", "acct-daypnl", value(estimatedPnL ? null : dayPnl), dayPnl ?? 0)}
-      {cell("Unrealized", "acct-unrealized", value(unrealized), unrealized)}
-      {cell("Realized", "acct-realized", value(estimatedPnL ? null : realized), realized ?? 0)}
+      {paper && cell("Since reset", "acct-since-reset", value(paper.total), paper.total)}
+      {cell("Unrealized", "acct-unrealized", value(paper?.unrealized ?? unrealized), paper?.unrealized ?? unrealized)}
+      {cell("Realized", "acct-realized", value(!paper && estimatedPnL ? null : realized), realized ?? 0)}
+      {paper?.valuation && <span style={{ color: palette.warn, fontSize: 10 }}>{paper.valuation === "storage-error" ? "Simulator storage unavailable" : paper.valuation === "stale" ? "Stale valuation" : "Incomplete valuation"}</span>}
       {stale && account && <span data-testid="acct-stale" style={{ fontSize: 10, color: palette.warn }} title={`Last account update ${formatEtDateTime(account.tsMs)}`}>Stale · {formatEtDateTime(account.tsMs)}</span>}
       <div style={{ flex: 1 }} />
     </div>
@@ -616,34 +621,110 @@ function readFillsSort(settings:Record<string, unknown>):SortState {
   return raw && typeof raw.col === "string" && (raw.dir === "asc" || raw.dir === "desc") ? { col:raw.col, dir:raw.dir } : FILLS_DEFAULT_SORT;
 }
 
-function FillsTable({ stores, palette, venue, cycleStartMs, config, onConfigChange, availableWidth }: {
+function FillsTable({ stores, palette, venue, cycleStartMs, config, onConfigChange, availableWidth, history }: {
   stores: PanelProps["stores"]; palette: ReturnType<typeof useTheme>["palette"];
   venue: string; cycleStartMs:number; config:PanelProps["config"]; onConfigChange:PanelProps["onConfigChange"];
   availableWidth: number;
+  history?: Fill[];
 }): JSX.Element {
   const [sort, setSort] = useState<SortState>(() => readFillsSort(config.settings));
-  const resize = useResizableColumns(config.settings, "fillsColumnWidths", FILLS_COLUMNS, onConfigChange, availableWidth);
-  const fills = sortRows(stores.fills.forVenue(venue, cycleStartMs), sort, FILLS_SORT_ACCESSORS);
+  const sourceRows = history ?? stores.fills.forVenue(venue, cycleStartMs);
+  const paper = history !== undefined;
+  const columns = paper ? [...FILLS_COLUMNS, { col: "paper", label: "Execution", defaultWidth: 160, minWidth: 115 }] : FILLS_COLUMNS;
+  const resize = useResizableColumns(config.settings, "fillsColumnWidths", columns, onConfigChange, availableWidth);
+  const fills = sortRows(sourceRows, sort, FILLS_SORT_ACCESSORS);
   const cell = { textAlign:"center" as const, padding:"2px 8px" };
   const clickSort = (col:string) => { const next = toggleSort(sort, col); setSort(next); onConfigChange({ fillsSort:next }); };
   return <div data-testid="fills-table" style={{ overflow:"auto", flex:1, fontSize:12 }}>
-    <table ref={resize.tableRef} style={{ width:"100%", minWidth:resize.totalWidth, tableLayout:"fixed", borderCollapse:"collapse", whiteSpace:"nowrap" }}><ColumnGroup columns={FILLS_COLUMNS} widths={resize.widths} /><thead><tr style={{ color:palette.textMuted, background:palette.surface }}>
-      {FILLS_COLUMNS.map((c) => <th key={c.col} data-column={c.col} className={`col-head${sort?.col === c.col ? " sort-active" : ""}`}
+    <table ref={resize.tableRef} style={{ width:"100%", minWidth:resize.totalWidth, tableLayout:"fixed", borderCollapse:"collapse", whiteSpace:"nowrap" }}><ColumnGroup columns={columns} widths={resize.widths} /><thead><tr style={{ color:palette.textMuted, background:palette.surface }}>
+      {columns.map((c) => <th key={c.col} data-column={c.col} className={`col-head${sort?.col === c.col ? " sort-active" : ""}`}
         style={{ ...cell, position:"sticky", top:0, zIndex:1, cursor:"pointer" }} onClick={() => clickSort(c.col)}>{c.label} {sortIndicator(sort, c.col)}
         <ColumnResizeHandle column={c} width={resize.widths[c.col]} testId={`fills-resize-${c.col}`}
           onMouseDown={(event) => resize.startResize(c.col, event)} onDoubleClick={() => resize.autoFit(c.col)}
           onKeyDown={(event) => resize.onKeyDown(c.col, event)} />
       </th>)}
-    </tr></thead><tbody>{fills.map((f, n) => <tr key={`${f.orderId}-${f.tsMs}-${n}`} style={{ borderTop:`1px solid ${palette.border}` }}>
+    </tr></thead><tbody>{fills.map((f, n) => <tr key={f.paper?.id ?? `${f.orderId}-${f.tsMs}-${n}`} style={{ borderTop:`1px solid ${palette.border}` }}>
       <td data-column="symbol" style={cell}>{bareSymbol(f.symbol)}</td><td data-column="side" style={cell}>{sideLabel(f.side)}</td>
       <td data-column="qty" style={cell}>{formatExecutionQuantity(f.qty)}</td><td data-column="price" style={cell}>{formatPrice(f.price, quoteDecimals(f.price, 2))}</td>
       <FillDiffCell fill={f} palette={palette} style={cell} />
-      <td data-column="time" style={cell}>{formatClock(f.tsMs)}</td><td data-column="orderId" style={cell}>{f.orderId}</td>
+      <td data-column="time" style={cell}>{paper ? formatEtDateTime(f.tsMs, Date.now()) : formatClock(f.tsMs)}</td><td data-column="orderId" style={cell}>{f.orderId}</td>
+      {paper && <td data-column="paper" style={cell} title={f.paper?.priceSource}>{paperFillLabel(f)}</td>}
     </tr>)}</tbody></table>
   </div>;
 }
 
 type Tab = "positions" | "history" | "fills";
+
+function paperFillLabel(fill: Fill): string {
+  const paper = fill.paper;
+  if (!paper) return "Legacy fill";
+  if (paper.reason === "forced-reset") return "Forced reset";
+  if (paper.reason === "reset-book") return "Reset · Level 2";
+  if (paper.reason === "tape") return "Time & Sales";
+  return paper.model === "book+tape" ? "Level 2 · Realistic" : "Level 2";
+}
+
+function PaperHistory({ venue, period, current, fillsOnly, commands, stores, palette, config, onConfigChange, availableWidth }: {
+  venue: string;
+  period: string;
+  current: string;
+  fillsOnly: boolean;
+  commands: PanelProps["commands"];
+  stores: PanelProps["stores"];
+  palette: ReturnType<typeof useTheme>["palette"];
+  config: PanelProps["config"];
+  onConfigChange: PanelProps["onConfigChange"];
+  availableWidth: number;
+}): JSX.Element {
+  const [cycle, setCycle] = useState("");
+  const [page, setPage] = useState<PaperHistoryResult>();
+  const [request, setRequest] = useState(0);
+  const [before, setBefore] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const fills = fillsOnly || period === "legacy" || !!cycle;
+  useEffect(() => {
+    let live = true;
+    void commands.sendQuery("QueryPaperHistory", { venue, period, cycle, before, fills })
+      .then((raw) => {
+        if (!live) return;
+        const result = raw as PaperHistoryResult;
+        setPage((previous) => before && previous && !result.error ? {
+          ...result,
+          trades: [...previous.trades, ...result.trades],
+          fills: [...previous.fills, ...result.fills],
+        } : result);
+      })
+      .catch(() => { if (live) setPage({ trades: [], fills: [], error: "Could not load simulator history" }); })
+      .finally(() => { if (live) setLoading(false); });
+    return () => { live = false; };
+  }, [commands, venue, period, cycle, before, fills, request]);
+  useEffect(() => {
+    if (period !== current) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = stores.fills.onNewFill((fill) => {
+      if (fill.paper?.period !== current || timer !== undefined) return;
+      timer = setTimeout(() => { timer = undefined; setBefore(0); setRequest((n) => n + 1); }, 150);
+    });
+    return () => { off(); clearTimeout(timer); };
+  }, [stores.fills, period, current]);
+  const openCycle = (id: string) => {
+    setPage(undefined);
+    setCycle(id);
+    setLoading(true);
+    setBefore(0);
+  };
+  return <>
+    {cycle && <button type="button" onClick={() => openCycle("")}>Back to trades</button>}
+    {page?.error && <span role="alert">{page.error}</span>}
+    {loading && !page && <span role="status">Loading simulator history…</span>}
+    {fills
+      ? <FillsTable stores={stores} palette={palette} venue={venue} cycleStartMs={0} config={config}
+        onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.fills ?? []} />
+      : <TradeHistoryTable stores={stores} palette={palette} venue={venue} config={config}
+        onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.trades ?? []} onOpenCycle={openCycle} />}
+    {!!page?.before && <button type="button" disabled={loading} onClick={() => { setLoading(true); setBefore(page.before!); }}>Load older</button>}
+  </>;
+}
 
 export function AccountPanel({ config, stores, commands, onConfigChange, linkGroups, group: groupProp, width, height }: PanelProps): JSX.Element {
   const { palette } = useTheme();
@@ -700,10 +781,23 @@ export function AccountPanel({ config, stores, commands, onConfigChange, linkGro
     return typeof raw === "number" && raw >= 80 ? raw : 200;
   });
   const [activeTab, setActiveTab] = useState<Tab>(() => config.settings.tab === "history" || config.settings.tab === "fills" ? config.settings.tab : "positions");
-  const accountCycleStart = stores.exec.accounts().find((a) => a.venue === venue)?.cycleStartMs ?? 0;
+  const selectedAccount = stores.exec.accounts().find((a) => a.venue === venue);
+  const paperPeriod = selectedAccount?.paper?.period;
+  const [archive, setArchive] = useState<{ venue: string; current: string; selected: string }>();
+  const [paperPeriods, setPaperPeriods] = useState<PaperPeriodsResult>();
+  const selectedPeriod = archive?.venue === venue && archive.current === paperPeriod ? archive.selected : paperPeriod;
+  useEffect(() => {
+    if (!paperPeriod || activeTab !== "history") return;
+    let live = true;
+    void commands.sendQuery("QueryPaperPeriods", { venue }).then((raw) => {
+      if (live) setPaperPeriods(raw as PaperPeriodsResult);
+    }).catch(() => { if (live) setPaperPeriods({ periods: [], error: "Could not load past periods" }); });
+    return () => { live = false; };
+  }, [venue, paperPeriod, activeTab, commands]);
+  const accountCycleStart = selectedAccount?.cycleStartMs ?? 0;
   const [fillCycleStart, setFillCycleStart] = useState(accountCycleStart);
   useEffect(() => {
-    if (!venue) {
+    if (!venue || paperPeriod) {
       setFillCycleStart(0);
       return;
     }
@@ -715,7 +809,7 @@ export function AccountPanel({ config, stores, commands, onConfigChange, linkGro
       setFillCycleStart(r.cycleStartMs ?? accountCycleStart);
     }).catch(() => { /* reconnect settles the next cycle query */ });
     return () => { live = false; };
-  }, [venue, accountCycleStart, commands, stores.fills]);
+  }, [venue, accountCycleStart, commands, stores.fills, paperPeriod]);
 
   // Pinned per the reference implementation (task brief): `finalHeight` is a
   // plain closure-captured variable, not React state, so `onUp` always reads
@@ -758,6 +852,18 @@ export function AccountPanel({ config, stores, commands, onConfigChange, linkGro
       {actionsSlot === undefined ? headerActions : actionsSlot ? createPortal(headerActions, actionsSlot) : null}
       {oldOrders > 0 && <div data-testid="venue-switch-warning" style={{ padding: "3px 8px", color: palette.warn, fontSize: 11 }}>Working orders remain on {previousVenue} ({oldOrders}).</div>}
       <StatsStrip stores={stores} palette={palette} venue={venue} />
+      {(selectedAccount?.paper?.restored ?? []).filter((symbol) => {
+        const qty = stores.exec.positions().find((position) => position.venue === venue && position.symbol === symbol)?.qty ?? 0;
+        if (qty === 0) return false;
+        const covered = stores.exec.orders().reduce((sum, { order, optimistic }) =>
+          !optimistic && order.venue === venue && order.symbol === symbol && isWorking(order.status) &&
+          order.side === (qty > 0 ? "SELL" : "COVER") && ["STOP", "STOP_LIMIT", "TRAILING_STOP"].includes(order.type) &&
+          (!order.held || order.held.phase === "ARMED") ? sum + order.leavesQty : sum, 0);
+        return covered + 1e-9 < Math.abs(qty);
+      }).filter((symbol) => !(venueStatus?.protectionWarnings ?? []).some((warning) => warning.symbol === symbol)).map((symbol) =>
+        <div key={symbol} role="alert" style={{ padding: "4px 8px", fontSize: 11, color: palette.warn }}>
+          {bareSymbol(symbol)} · Position restored after restart. Review protection.
+        </div>)}
       {(venueStatus?.protectionWarnings ?? []).map((warning) => <div key={warning.symbol} role="alert" data-testid="account-protection-warning"
         style={{ padding:"4px 8px", fontSize:11, color:palette.warn, borderBottom:`1px solid ${palette.border}` }}>
         {bareSymbol(warning.symbol)} · {warning.state === "open" && venueStatus?.positionDataReady
@@ -775,18 +881,29 @@ export function AccountPanel({ config, stores, commands, onConfigChange, linkGro
           <div style={{ flex: 1 }} />
           {activeTab === "history" && (
             <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 8px" }}>
+              {paperPeriod && <select aria-label="Trading period" value={selectedPeriod} onChange={(event) => setArchive({ venue, current: paperPeriod, selected: event.target.value })}>
+                <option value={paperPeriod}>Current period</option>
+                {paperPeriods?.periods?.filter((p) => p.endedMs && p.id !== paperPeriod).map((p) => <option key={p.id} value={p.id}>
+                  {formatEtDateTime(p.startedMs)} – {formatEtDateTime(p.endedMs!)} ET
+                </option>)}
+                <option value="legacy">Legacy history</option>
+              </select>}
+              {paperPeriod && paperPeriods?.error && <span role="status">{paperPeriods.error}</span>}
               <HoverButton ref={exportBtnRef} data-testid="acct-export" className="ctl mono" aria-haspopup="menu" aria-expanded={exportOpen}
                 onClick={() => setExportOpen((v) => !v)} style={{ background: "transparent" }}>
                 Export
               </HoverButton>
               {exportOpen && (
-                <ExportTradesPopover palette={palette} anchor={exportBtnRef.current} venue={venue} commands={commands} toast={toast}
+                <ExportTradesPopover palette={palette} anchor={exportBtnRef.current} venue={venue} period={selectedPeriod} commands={commands} toast={toast}
                   onClose={() => setExportOpen(false)} />
               )}
             </div>
           )}
         </div>
         {activeTab === "positions" ? <PositionsTable stores={stores} commands={commands} oc={oc} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} extBufferPct={extBufferPct} onOpenSymbol={openPositionSymbol} availableWidth={width} />
+          : paperPeriod && selectedPeriod ? <PaperHistory key={`${venue}:${activeTab}:${paperPeriod}:${selectedPeriod}`}
+            venue={venue} period={activeTab === "history" ? selectedPeriod : paperPeriod} fillsOnly={activeTab === "fills"}
+            current={paperPeriod} commands={commands} stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} availableWidth={width} />
           : activeTab === "history" ? <TradeHistoryTable stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} availableWidth={width} />
           : <FillsTable stores={stores} palette={palette} venue={venue} cycleStartMs={fillCycleStart} config={config} onConfigChange={onConfigChange} availableWidth={width} />}
       </div>

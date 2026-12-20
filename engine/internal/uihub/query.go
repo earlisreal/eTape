@@ -87,6 +87,7 @@ func newQueries(f fillsQuerier, clk clock.Clock, charts ...interface {
 
 func fillRowToWire(r exec.FillRow) wsmsg.Fill {
 	return wsmsg.Fill{
+		Paper: mapPaperFill(r.Paper),
 		Venue: r.Venue, OrderID: r.OrderID, Symbol: r.Symbol,
 		Side: wsmsg.Side(r.Side), Qty: r.Qty, Price: r.Price, TsMs: r.TsMs,
 		EntryPrice: r.EntryPrice,
@@ -265,6 +266,18 @@ func (q *queries) handleContext(ctx context.Context, name string, args json.RawM
 			out.Fills = append(out.Fills, fillRowToWire(row))
 		}
 		return out
+	case "QueryPaperPeriods":
+		var a wsmsg.PaperHistoryArgs
+		if json.Unmarshal(args, &a) != nil || a.Venue == "" {
+			return wsmsg.PaperPeriodsResult{Error: "Invalid simulator venue"}
+		}
+		return q.paperPeriods(ctx, a.Venue)
+	case "QueryPaperHistory":
+		var a wsmsg.PaperHistoryArgs
+		if json.Unmarshal(args, &a) != nil || a.Venue == "" || a.Period == "" {
+			return wsmsg.PaperHistoryResult{Error: "Invalid simulator period"}
+		}
+		return q.paperHistory(ctx, a)
 	case "ExportFills":
 		var a wsmsg.ExportFillsArgs
 		if err := json.Unmarshal(args, &a); err != nil {
@@ -274,7 +287,12 @@ func (q *queries) handleContext(ctx context.Context, name string, args json.RawM
 		if err != nil {
 			return wsmsg.ExportFillsResult{}
 		}
-		rows, err := q.fills.ExportFills(context.Background(), a.Venue, fromMs, toMs)
+		var rows []exec.ExportFillRow
+		if paper, ok := q.fills.(paperHistoryReader); ok && a.Period != "" {
+			rows, err = paper.ExportPaperFills(ctx, a.Venue, a.Period, fromMs, toMs)
+		} else {
+			rows, err = q.fills.ExportFills(ctx, a.Venue, fromMs, toMs)
+		}
 		if err != nil {
 			return wsmsg.ExportFillsResult{}
 		}
