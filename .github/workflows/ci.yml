@@ -1,10 +1,5 @@
 name: CI
 
-# Runs on every push to main and every pull request. Unlike release.yml
-# (tag-triggered artifact build), this is the PR/push gate: engine tests,
-# vet, lint, and the tygo TS-contract-drift check, plus the UI lint/test/
-# build suite — all of which were previously hand-run only.
-
 on:
   push:
     branches:
@@ -15,7 +10,26 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      prose: ${{ steps.scope.outputs.prose }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # Compare the PR merge result with its base, or the push with its
+          # previous tip. A missing base always selects the full suite.
+          fetch-depth: 2
+      - name: Identify prose and check local links and whitespace
+        id: scope
+        shell: pwsh
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: ./scripts/check-docs.ps1 -CI -Base $env:BASE_SHA
+
   engine:
+    needs: changes
+    if: needs.changes.outputs.prose != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -29,9 +43,6 @@ jobs:
 
       - name: go test (full)
         run: make -C engine test
-
-      - name: go test -race (short)
-        run: make -C engine test-race
 
       - name: go vet
         run: make -C engine vet
@@ -51,8 +62,34 @@ jobs:
       - name: TS contract drift check (gen-ts-check)
         run: make -C engine gen-ts-check
 
+      # Exercise the same PowerShell environment as the changes job.
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: CI helper tests
+        run: node --test scripts/ci.test.mjs
+
+  engine-race:
+    needs: changes
+    if: needs.changes.outputs.prose != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: engine/go.mod
+          cache-dependency-path: engine/go.sum
+      - name: go test -race (short)
+        run: make -C engine test-race
+
   engine-windows:
+    needs: changes
+    if: needs.changes.outputs.prose != 'true'
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [general, capacity]
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -63,15 +100,16 @@ jobs:
           go-version-file: engine/go.mod
           cache-dependency-path: engine/go.sum
 
-      - name: go test (full)
-        working-directory: engine
-        # Capacity tests must not compete with other package load generators.
-        run: go test -p 1 ./...
+      - name: go test (full, ${{ matrix.group }})
+        run: ./scripts/test-windows-engine.ps1 -Group ${{ matrix.group }}
 
       - name: Windows launcher regression
+        if: matrix.group == 'general'
         run: ./scripts/test-windows-launcher.ps1
 
   ui:
+    needs: changes
+    if: needs.changes.outputs.prose != 'true'
     # Golden PNGs are generated on Windows. Cairo/Pango text rasterization is
     # OS-specific even with the same bundled TTF, so strict pixel comparison
     # must run on the baseline platform.

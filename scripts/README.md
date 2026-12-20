@@ -19,6 +19,31 @@ including paths with spaces. UI building and icon-tool downloads are stubbed;
 the engine compilation and launch use the installed Go toolchain. This check
 also runs in the Windows CI job.
 
+## CI helpers
+
+Run these commands from the repository root. The [CI workflow](../.github/workflows/ci.yml)
+and [validation guide](../AGENTS.md#validation) describe when to use them.
+
+- `./scripts/check-docs.ps1` uses PowerShell 7 to check the working tree
+  against `HEAD`, including staged changes. Stage new pages first. It checks
+  whitespace, links in changed pages and links into those pages, including
+  Markdown headings. External URLs are skipped. In Actions, `-CI -Base <sha>`
+  compares the previous push tip or PR base with the checkout and selects
+  lightweight checks only for recognized prose.
+- `./scripts/test-windows-engine.ps1 -Group capacity` runs `synth` and
+  `tickstore`. `-Group general` runs all other packages discovered by
+  `go list ./...`. Run them one at a time on a single machine.
+- `node --test scripts/ci.test.mjs` exercises the watcher with simulated
+  responses and checks documentation routing in a temporary Git repository.
+- `node scripts/wait-for-ci.mjs <full-pushed-main-sha>` needs Node 24 and
+  `gh` with Actions read access. Copy the SHA from `git rev-parse main` at
+  push time. The watcher gives GitHub two minutes to index the push and
+  waits up to 15 minutes overall. It returns nonzero on failure, cancellation,
+  timeout or API errors. Recheck the same SHA if monitoring is interrupted.
+  Inspect the reported failed steps before retrying. After a targeted rerun,
+  append the previous attempt number (for example, `1`) to ignore the old
+  result. The watcher never triggers a rerun.
+
 ## Linux release smoke check
 
 Run it from the repository root with a staged archive:

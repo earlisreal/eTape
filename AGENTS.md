@@ -27,11 +27,13 @@ eTape is a local-first US-stock trading platform with a Go engine and a TypeScri
 
 ## Validation
 
-Run `git diff --check` for every task. In the handoff, list checks run, their results, and the reason for each skipped required check.
+Run `git diff --check` for every task. Keep successful command output short and retain failures for diagnosis. In the handoff, summarize checks and results and explain each skipped required check.
 
-- For prose-only changes, local validation consists of Markdown link and whitespace checks. Hand off after local validation and report hosted CI as pending if it is still running.
+- For prose-only changes, stage new pages and run `./scripts/check-docs.ps1` from the root in PowerShell 7 for local Markdown links and whitespace. Hand off after local validation and push, reporting hosted CI as pending if still running.
 - For code and executable inputs, run focused tests and applicable lint, type, install, and build checks for the changed behavior and its callers. Include race tests for concurrency or lifecycle changes and `gen-ts-check` for WebSocket contract changes. Broaden local checks when impact is unclear or failures reveal wider regressions.
-- Full hosted CI runs on pushes to `main` and pull requests. For code and executable inputs, resolve failures and verify a successful full run for the pushed `main` commit before handoff. Use [the CI workflow](.github/workflows/ci.yml) for the full suite and the [Windows checklist](README.md#ci-equivalent-validation-on-windows) for broader local verification or CI diagnosis.
+- [Hosted CI](.github/workflows/ci.yml) runs the full suite on pushes to `main` and pull requests except for [recognized prose](README.md#ci-equivalent-validation-on-windows). For code and executable inputs, require full success for the exact pushed `main` commit before handoff.
+- Run `node scripts/wait-for-ci.mjs <full-pushed-main-sha>` once. Share its run link, wait quietly in the same process with a long timeout, then report the result and elapsed time. Avoid repeated status calls and progress logs. Investigate errors or stalls.
+- On failure, inspect only the failed steps and relevant log lines first. Fix real regressions. For a likely transient failure, retry only failed jobs once, pass the previous attempt number as the watcher's second argument, and report the retry. A timeout or cancellation is never a pass.
 
 ## Live-order safety
 

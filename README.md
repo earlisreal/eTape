@@ -632,10 +632,24 @@ prototypes/ Python research scripts (latency benchmarks, tick aggregation, …)
 
 The executable source of truth is [.github/workflows/ci.yml](.github/workflows/ci.yml).
 Follow [AGENTS.md](AGENTS.md#validation) for focused local checks and hosted CI
-requirements. Full hosted CI continues to run on every push to `main` and
-every pull request. The checklist below is available for broader local
-verification and CI failure diagnosis; if it drifts from the workflow, follow
-the workflow and update this guide.
+requirements. Pushes to `main` and pull requests use the same checks.
+
+- For prose alone, [check-docs.ps1](scripts/check-docs.ps1) checks whitespace
+  and local Markdown links. Eligible paths are root guides, Markdown under
+  `docs/` and `.scratch/`, and recognized README locations in the project.
+  Both sides of a rename count. Mixed changes, unfamiliar paths and missing
+  comparisons get the full suite.
+- Full CI runs the Linux engine suite and short race tests in parallel.
+  Two Windows runners divide the full Go package list. The recorder and
+  synthetic feed packages run sequentially together, isolated from the other
+  packages. The launcher runs with the general group. UI tests and golden
+  images stay on Windows.
+- After pushing code, run `node scripts/wait-for-ci.mjs <full-pushed-main-sha>`
+  from the repository root with Node 24 and the GitHub CLI. It prints a link
+  and a result with elapsed time. See [CI helpers](scripts/README.md#ci-helpers)
+  for failure diagnosis and reruns.
+
+Use the checklist below for broader local verification and CI diagnosis.
 
 Install the pinned linter once, then verify it before using the fast command:
 
@@ -659,6 +673,8 @@ golangci-lint run
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.12.2 run
 Set-Location ..
 mingw32-make -C engine gen-ts-check
+./scripts/test-windows-launcher.ps1
+node --test scripts/ci.test.mjs
 Set-Location ui
 npm ci
 npm run lint
@@ -676,9 +692,9 @@ changes, verify that `ui/src/gen/wsmsg.ts` has no generated drift. Before every
 handoff, run `git diff --check`, verify that no credentials or runtime data were
 introduced, and list checks run and results plus every skipped required check
 and its reason. Hosted CI remains authoritative for its Ubuntu and Windows
-environments. Prose-only documentation changes need Markdown link validation
-and `git diff --check`; they may be handed off while hosted CI is pending, as
-described in [AGENTS.md](AGENTS.md#validation).
+environments. For prose alone, stage new pages and run
+`./scripts/check-docs.ps1` from the root in PowerShell 7. This includes
+`git diff --check`. Prose may be handed off while hosted CI is pending.
 
 The Go structs are the single source of truth for the engine↔UI protocol —
 `ui/src/gen/wsmsg.ts` is generated, never hand-edited.
