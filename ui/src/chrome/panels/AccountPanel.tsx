@@ -433,9 +433,9 @@ function StatsStrip({
   const estimatedPnL = (perpetual || !!paper) && account?.dayPnlProvisional;
   const value = (amount: number | null) => perpetual && amount !== null ? `${amount.toFixed(2)} ${account.currency}` : money(amount);
 
-  const cell = (label: string, testid: string, value: string, tone?: number) => (
+  const cell = (label: string, testid: string, value: string, tone?: number, labelTitle?: string) => (
     <div style={{ display: "flex", flexDirection: "column", padding: "2px 10px" }}>
-      <span style={{ fontSize: 10, color: palette.textMuted }}>{label}</span>
+      <span title={labelTitle} style={{ fontSize: 10, color: palette.textMuted, whiteSpace: labelTitle ? "nowrap" : undefined }}>{label}</span>
       <span data-testid={testid} className="mono" style={{ fontSize: 13, whiteSpace: "nowrap", color: tone === undefined ? palette.text : tone >= 0 ? palette.up : palette.down }}>{value}</span>
     </div>
   );
@@ -446,7 +446,7 @@ function StatsStrip({
       {cell(perpetual ? "Available margin" : "Cash", "acct-cash", value(cash))}
       {cell(perpetual ? "Margin used" : "Buying Power", "acct-bp", value(perpetual ? account.marginUsed ?? 0 : displayBp))}
       {cell(perpetual ? "Since-start P&L" : "Day P&L", "acct-daypnl", value(estimatedPnL ? null : dayPnl), dayPnl ?? 0)}
-      {paper && cell("Since reset", "acct-since-reset", value(paper.total), paper.total)}
+      {paper && cell("Total P&L", "acct-since-reset", value(paper.total), paper.total, "Profit and loss since the last simulator reset")}
       {cell("Unrealized", "acct-unrealized", value(paper?.unrealized ?? unrealized), paper?.unrealized ?? unrealized)}
       {cell("Realized", "acct-realized", value(!paper && estimatedPnL ? null : realized), realized ?? 0)}
       {paper?.valuation && <span style={{ color: palette.warn, fontSize: 10 }}>{paper.valuation === "storage-error" ? "Simulator storage unavailable" : paper.valuation === "stale" ? "Stale valuation" : "Incomplete valuation"}</span>}

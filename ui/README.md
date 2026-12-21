@@ -429,7 +429,8 @@ Charts offer an opt-in visible-range Volume Profile on intraday timeframes. Add 
 ### Stock Simulator account
 
 The Simulator settings show the saved and running fill model. Save and restart
-to apply a change. Account shows since-reset P&L, daily P&L and matching
+to apply a change. Account shows **Total P&L** since the last reset alongside
+**Day P&L**, **Unrealized**, and **Realized**. Open Orders shows matching
 details. Trade History requests selected periods and older pages on demand.
 Simulator fill markers follow the active period when a reset arrives, including
 in windows with charts only.

@@ -58,6 +58,10 @@ test("paper history follows reset across streaming account updates", async ({ pa
   await page.getByRole("button", { name: "link group", exact: true }).click();
   await page.getByRole("button", { name: "Blue group", exact: true }).click();
   await page.getByTestId("acct-venue").selectOption("sim-paper");
+  await expect(page.getByText("Total P&L", { exact: true })).toHaveAttribute("title", "Profit and loss since the last simulator reset");
+  for (const label of ["Day P&L", "Unrealized", "Realized"]) {
+    await expect(page.getByText(label, { exact: true })).toBeVisible();
+  }
   await expect(page.getByTestId("acct-since-reset")).toHaveText("$2.00");
   await page.getByRole("button", { name: "Trade History", exact: true }).click();
   await expect(page.getByTestId("trade-10")).toBeVisible();

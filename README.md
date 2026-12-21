@@ -404,8 +404,8 @@ uses eligible Time & Sales prints to estimate how much volume trades ahead of
 resting limits. The estimate uses aggregate depth and can differ from a broker
 fill. Open Orders shows the estimated shares ahead and data waits.
 
-The Account panel shows since-reset and Day P&L. Cash, positions, average cost
-and executions survive restart. Working simulator orders are canceled at
+The Account panel shows **Total P&L** since the last reset and **Day P&L**.
+Cash, positions, average cost and executions survive restart. Working simulator orders are canceled at
 startup, so review protection on any restored position. New accounts start
 from the configured balance. Previous fills remain in **Legacy history**.
 
