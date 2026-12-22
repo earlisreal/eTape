@@ -369,8 +369,8 @@ function OrdersTable({
               <td data-column="symbol" style={{ padding: "2px 8px" }}>{bareSymbol(order.symbol)}</td>
               <td data-column="side" style={{ color: order.side === "BUY" || order.side === "COVER" ? palette.up : palette.down }}>{sideLabel(order.side)}</td>
               <td data-column="qty">{order.deferredPositionPct !== undefined && !order.held?.resolvedQty
-                ? `${order.deferredPositionPct}% position` : formatExecutionQuantity(order.qty)}</td>
-              <td data-column="executedQty">{formatExecutionQuantity(order.executedQty)}</td>
+                ? `${order.deferredPositionPct}% position` : formatExecutionQuantity(order.qty, 4)}</td>
+              <td data-column="executedQty">{formatExecutionQuantity(order.executedQty, 4)}</td>
               <OrderPriceCells order={order} />
               <td data-column="avgFillPrice">{order.executedQty > 0 ? formatPrice(order.avgFillPrice, quoteDecimals(order.avgFillPrice)) : "—"}</td>
               <td data-column="state">{danger ? <span className="chip chip-rejected" data-chip="rejected">{STATUS_LABEL[order.status]}</span>
@@ -645,7 +645,7 @@ function FillsTable({ stores, palette, venue, cycleStartMs, config, onConfigChan
       </th>)}
     </tr></thead><tbody>{fills.map((f, n) => <tr key={f.paper?.id ?? `${f.orderId}-${f.tsMs}-${n}`} style={{ borderTop:`1px solid ${palette.border}` }}>
       <td data-column="symbol" style={cell}>{bareSymbol(f.symbol)}</td><td data-column="side" style={cell}>{sideLabel(f.side)}</td>
-      <td data-column="qty" style={cell}>{formatExecutionQuantity(f.qty)}</td><td data-column="price" style={cell}>{formatPrice(f.price, quoteDecimals(f.price, 2))}</td>
+      <td data-column="qty" style={cell}>{formatExecutionQuantity(f.qty, 4)}</td><td data-column="price" style={cell}>{formatPrice(f.price, quoteDecimals(f.price, 2))}</td>
       <FillDiffCell fill={f} palette={palette} style={cell} />
       <td data-column="time" style={cell}>{paper ? formatEtDateTime(f.tsMs, Date.now()) : formatClock(f.tsMs)}</td><td data-column="orderId" style={cell}>{f.orderId}</td>
       {paper && <td data-column="paper" style={cell} title={f.paper?.priceSource}>{paperFillLabel(f)}</td>}

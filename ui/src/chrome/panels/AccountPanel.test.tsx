@@ -167,13 +167,14 @@ describe("AccountPanel", () => {
     },
   );
 
-  it("formats sub-dollar position and fill prices while keeping account and position P&L at two decimals", () => {
+  it("formats sub-dollar prices and fractional fill quantities while keeping P&L at two decimals", () => {
     const { props, stores } = mkProps();
     stores.exec.apply({ kind: "snapshot", topic: "exec.status", payload: status(true) });
     stores.exec.apply({ kind: "snapshot", topic: "exec.account", key: "alpaca-paper", payload: acct("alpaca-paper", { equity: 0.1234 }) });
     const prices = [0.1234, 0.5, 1, 0];
     stores.exec.apply({ kind: "snapshot", topic: "exec.positions", payload: prices.map((avgPrice, i) => pos({ symbol: `US.P${i}`, avgPrice, unrealizedPnl: 0.1234 })) });
-    stores.fills.ingest(prices.map((price, i) => ({ venue: "alpaca-paper", orderId: `fill-${i}`, symbol: `US.P${i}`, side: "BUY", qty: 1, price, tsMs: i + 1 })));
+    const quantities = [0.294117648, 735, 0.588235293, 1470];
+    stores.fills.ingest(prices.map((price, i) => ({ venue: "alpaca-paper", orderId: `fill-${i}`, symbol: `US.P${i}`, side: "BUY", qty: quantities[i], price, tsMs: i + 1 })));
     wrap(props);
     expect(screen.getByTestId("acct-equity").textContent).toBe("$0.12");
     for (const [i, want] of ["0.1234", "0.5000", "1.00", "0.00"].entries()) {
@@ -182,8 +183,11 @@ describe("AccountPanel", () => {
       expect(tr.querySelector('[data-column="unrealizedPnl"]')?.textContent).toBe("0.12");
     }
     fireEvent.click(screen.getByRole("button", { name: "Fills" }));
-    expect([...screen.getByTestId("fills-table").querySelectorAll('tbody [data-column="price"]')].map((cell) => cell.textContent))
+    const table = screen.getByTestId("fills-table");
+    expect([...table.querySelectorAll('tbody [data-column="price"]')].map((cell) => cell.textContent))
       .toEqual(["0.00", "1.00", "0.5000", "0.1234"]);
+    expect([...table.querySelectorAll('tbody [data-column="qty"]')].map((cell) => cell.textContent))
+      .toEqual(["1,470", "0.5882", "735", "0.2941"]);
   });
   it("shows and sorts signed closing fill differences after an older fill is enriched", async () => {
     const { props, stores } = mkProps();
@@ -1222,7 +1226,8 @@ describe("AccountPanel", () => {
         stores.exec.apply({ kind: "snapshot", topic: "exec.closedOrders" as never, payload: [
           closed({ id: "market", type: "MARKET", updatedMs: Date.parse("2026-08-15T13:31:42Z"), rejectReason: reason }),
           closed({ id: "stop", type: "STOP", stopPrice: 2.5, status: "REJECTED", rejectReason: reason }),
-          closed({ id: "stop-limit", type: "STOP_LIMIT", stopPrice: 2.5, limitPrice: 2.45, status: "FILLED", executedQty: 2, avgFillPrice: 2.123 }),
+          closed({ id: "stop-limit", type: "STOP_LIMIT", stopPrice: 2.5, limitPrice: 2.45,
+            status: "FILLED", qty: 1470.588235293, executedQty: 1470.588235293, avgFillPrice: 2.123 }),
         ] });
       });
       fireEvent.click(screen.getByTestId("closed-orders-tab"));
@@ -1235,6 +1240,8 @@ describe("AccountPanel", () => {
       const stopLimitRow = [...table.querySelectorAll("tbody tr")].find((row) => row.querySelector('[data-column="type"]')?.textContent === "STPLMT")!;
       expect(stopLimitRow.querySelector('[data-column="stopPrice"]')?.textContent).toBe("2.500");
       expect(stopLimitRow.querySelector('[data-column="price"]')?.textContent).toBe("2.450");
+      expect(stopLimitRow.querySelector('[data-column="qty"]')?.textContent).toBe("1,470.5882");
+      expect(stopLimitRow.querySelector('[data-column="executedQty"]')?.textContent).toBe("1,470.5882");
       expect(table.textContent).toContain("2.123");
       expect(table.textContent).toContain("—");
       expect(screen.getAllByText("Rejected").some((el) => el.className.includes("chip-rejected"))).toBe(true);
