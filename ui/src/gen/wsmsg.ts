@@ -130,19 +130,9 @@ export interface PaperFill {
   priceSource?: string;
   evidenceMs?: number /* int64 */;
 }
-export interface PaperPeriod {
-  id: string;
-  startedMs: number /* int64 */;
-  endedMs?: number /* int64 */;
-}
-export interface PaperPeriodsResult {
-  periods: PaperPeriod[];
-  error?: string;
-}
 export interface PaperHistoryArgs {
   venue: string;
   period: string;
-  cycle?: string;
   before?: number /* int64 */;
   fills?: boolean;
 }
@@ -900,6 +890,7 @@ export interface BookSizing {
   value: number /* float64 */;
 }
 export interface SubmitOrderArgs {
+  paperPeriod?: string;
   bookPrice?: BookPrice;
   bookSizing?: BookSizing;
   venue: string;

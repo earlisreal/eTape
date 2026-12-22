@@ -1,16 +1,22 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { ExecStore } from "../../data/ExecStore";
 import { LIGHT } from "../../render/palette";
 import { ThemeProvider } from "../ThemeProvider";
 import { ToastProvider, useToasts } from "../Toast";
 import { ExportTradesPopover } from "./ExportTradesPopover";
 
-function Harness({ commands, onClose = () => {} }: { commands: { sendQuery: (name: string, args: unknown) => Promise<unknown> }; onClose?: () => void }) {
+function Harness({ commands, onClose = () => {}, exec = new ExecStore(), period }: {
+  commands: { sendQuery: (name: string, args: unknown) => Promise<unknown> };
+  onClose?: () => void;
+  exec?: ExecStore;
+  period?: string;
+}) {
   const toast = useToasts();
   const anchor = document.createElement("button");
   document.body.appendChild(anchor);
-  return <ExportTradesPopover palette={LIGHT} anchor={anchor} venue="sim" commands={commands} toast={toast} onClose={onClose} />;
+  return <ExportTradesPopover exec={exec} period={period} palette={LIGHT} anchor={anchor} venue="sim" commands={commands} toast={toast} onClose={onClose} />;
 }
 
 function wrap(commands: { sendQuery: (name: string, args: unknown) => Promise<unknown> }, onClose: () => void = () => {}) {
@@ -116,5 +122,26 @@ describe("ExportTradesPopover", () => {
     wrap({ sendQuery }, onClose);
     fireEvent.keyDown(window, { key: "Escape" });
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("discards a Simulator CSV response that arrives after the account resets", async () => {
+    const exec = new ExecStore();
+    const account = (period: string) => exec.apply({ kind: "snapshot", topic: "exec.account", payload: {
+      venue: "sim", paper: { period },
+    } });
+    account("before");
+    let finish!: (value: unknown) => void;
+    const result = new Promise<unknown>((resolve) => { finish = resolve; });
+    const sendQuery = vi.fn(() => result);
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<ThemeProvider><ToastProvider><Harness exec={exec} period="before" commands={{ sendQuery }} /></ToastProvider></ThemeProvider>);
+    fireEvent.click(screen.getByTestId("export-download"));
+    expect(sendQuery).toHaveBeenCalledWith("ExportFills", expect.objectContaining({ period: "before" }));
+    await act(async () => {
+      account("after");
+      finish({ count: 1, csv: "old data" });
+    });
+    expect(clickSpy).not.toHaveBeenCalled();
+    clickSpy.mockRestore();
   });
 });

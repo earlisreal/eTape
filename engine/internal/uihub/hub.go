@@ -199,6 +199,7 @@ type Hub struct {
 	pendKeep        map[string]staged                         // classMDKeep, flushed on md ticker
 	tapePend        map[string][]wsmsg.Tick                   // symbol -> accumulated ticks
 	acctPend        map[string]staged                         // venue -> latest account frame
+	execRevision    uint64                                    // outbound coalescing boundary on Simulator reset
 	posLatest       staged
 	posDirty        bool
 
@@ -1106,6 +1107,17 @@ func (h *Hub) stageMD(s staged) {
 }
 
 func (h *Hub) stageExec(s staged) {
+	if s.Snap {
+		switch s.Topic {
+		case wsmsg.TopicExecAccount:
+			h.execRevision++
+			delete(h.acctPend, dedupOf(s))
+		case wsmsg.TopicExecPositions:
+			h.posDirty = false
+		}
+		h.broadcast(s, true)
+		return
+	}
 	switch classify(s.Topic) {
 	case classAccount:
 		h.acctPend[dedupOf(s)] = s
@@ -1158,6 +1170,11 @@ func (h *Hub) broadcastTo(s staged, snap bool, connID uint64) {
 	// (every event topic, and every snapshot); non-empty => a latest-wins delta
 	// a slow client may supersede in place instead of overflowing (see outbox).
 	ck := outboundCoalesceKey(s, snap)
+	if ck != "" && (s.Topic == wsmsg.TopicExecAccount || s.Topic == wsmsg.TopicExecPositions) {
+		// A slow client can still have a delta queued before the reset
+		// snapshots. A newer delta must not overwrite that older slot.
+		ck += ":" + strconv.FormatUint(h.execRevision, 10)
+	}
 	// Collect every drop from this pass before emitting any ui-drop event
 	// (the reentrancy guard emitUIDrop's doc comment describes): iterating
 	// h.clients to completion first means `dead` is the complete original

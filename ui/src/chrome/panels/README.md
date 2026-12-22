@@ -15,6 +15,10 @@ market-data demand. Ambiguous request failures retain the idempotency key for
 safe retry; definitive broker rejections start a new request. The Account panel shows custom NYSE close-to-close
 Day/Realized P&L and a persisted flat Fills table for the selected venue. It
 backfills `QueryCycleFills` and merges deduplicated live `exec.fills`.
+For the built-in stock Simulator, Trade History and Fills page the active
+Simulator Period and Export uses the same account. The period changes when
+Reset balance clears order history, fills, and chart execution markers across
+windows.
 The Fills table shows **Diff** beside **Price** for new closing fills with a known pre-fill
 average entry price. Positive values are favorable for longs and shorts. A
 reversal shows the difference for the closing portion. Hover the value to see

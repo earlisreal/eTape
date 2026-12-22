@@ -309,7 +309,7 @@ export function VenuesSection({ commands, engineState, health, exec, session }: 
       }
       toast.push({ level: "info", text: ack.reason || `${v.id} reset to $${v.startingBalance.toLocaleString()}` });
     } catch {
-      toast.push({ level: "danger", text: "Reset confirmation was interrupted. Check the current period before retrying." });
+      toast.push({ level: "danger", text: "Reset confirmation was interrupted. Review the Simulator account before retrying." });
     } finally {
       setResetting(false);
     }
@@ -926,8 +926,8 @@ function SimulatorCard({ palette, venue, running, rowKey, caps, limitsExpanded, 
                 : <Button variant="danger" loading={resetting} /* confirm-external: opens the reset review. */ data-testid="sim-reset" onClick={() => setConfirmation({ venue: venue.id, period })}>Reset balance</Button>)}
             </div>
             {venue && confirmReset && !demo && <div role="alertdialog" aria-label="Confirm simulator reset">
-              <p>Reset {venue.id} to ${savedFunding.toLocaleString()} and archive the current trading period.</p>
-              <p>Working orders and protection will be canceled. Remaining shares will close at the latest available bid or ask, last trade, or average cost.</p>
+              <p>Reset {venue.id} to ${savedFunding.toLocaleString()} and permanently delete all its order, trade, and fill history, including older records.</p>
+              <p>Working orders and protection will be canceled. Remaining positions will be cleared.</p>
               {positions.length > 0 && <ul>{positions.map((position) => <li key={position}>{position}</li>)}</ul>}
               <Button variant="danger" onClick={() => {setConfirmation(undefined); onReset(confirmation.period);}} /* confirm-external: the reset review is open. */>Confirm reset</Button>{" "}
               <Button onClick={() => setConfirmation(undefined)}>Cancel</Button>

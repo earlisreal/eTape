@@ -9,6 +9,7 @@ type ClosedOrderUpdate struct{ ClosedOrder ClosedOrder }
 type FillUpdate struct{ Fill Fill }
 type AccountUpdate struct {
 	Account         AccountSnapshot
+	PaperReset      bool
 	MasterArmed     bool
 	CycleStartMs    int64
 	CycleRealized   float64

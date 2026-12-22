@@ -61,10 +61,10 @@ func TestStockPaperRestingFillSurvivesRestart(t *testing.T) {
 	}
 }
 
-func TestStockPaperBookOnlySharesDepthAndArchivesForcedReset(t *testing.T) {
+func TestStockPaperBookOnlySharesDepthAndResetClearsHistory(t *testing.T) {
 	ctx := t.Context()
 	clk := clock.NewFake(time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC))
-	db, err := store.Open(store.Options{Path: filepath.Join(t.TempDir(), "paper.db")})
+	db, err := store.Open(store.Options{Path: filepath.ToSlash(filepath.Join(t.TempDir(), "paper.db"))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,13 +122,13 @@ func TestStockPaperBookOnlySharesDepthAndArchivesForcedReset(t *testing.T) {
 	if acct.Equity != 20_000 || acct.Paper.Total != 0 || acct.Paper.Period == period || len(positions) != 0 || len(orders) != 0 {
 		t.Fatalf("reset account=%+v positions=%+v orders=%+v", acct, positions, orders)
 	}
-	trades, _, _, err := db.PaperHistory(ctx, "paper", period, "", 0, false)
-	if err != nil || len(trades) != 1 || !trades[0].ForcedReset {
-		t.Fatalf("archived trades=%+v err=%v", trades, err)
+	trades, _, _, err := db.PaperHistory(ctx, "paper", period, 0, false)
+	if err != nil || len(trades) != 0 {
+		t.Fatalf("old trades=%+v err=%v", trades, err)
 	}
-	_, archived, _, err := db.PaperHistory(ctx, "paper", period, trades[0].PaperCycle, 0, true)
-	if err != nil || len(archived) != 4 || archived[0].Paper.Reason != "forced-reset" || archived[0].Qty != 50 {
-		t.Fatalf("archived fills=%+v err=%v", archived, err)
+	fills, err = db.ExportFills(ctx, "paper", 0, clk.Now().UnixMilli()+1)
+	if err != nil || len(fills) != 0 {
+		t.Fatalf("old fills=%+v err=%v", fills, err)
 	}
 	markers, err := db.QueryFills(symbol, 0, clk.Now().UnixMilli()+1)
 	if err != nil || len(markers) != 0 {
@@ -136,9 +136,73 @@ func TestStockPaperBookOnlySharesDepthAndArchivesForcedReset(t *testing.T) {
 	}
 }
 
+func TestStockPaperResetRejectsStaleConfirmationAndQueuedExecution(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC))
+	db, err := store.Open(store.Options{Path: filepath.ToSlash(filepath.Join(t.TempDir(), "paper.db"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const venue = exec.VenueID("sim")
+	paper, err := sim.OpenStock(venue, clk, 10000, sim.Options{}, false, db)
+	if err != nil {
+		t.Fatal(err)
+	}
+	core := exec.NewCore(exec.CoreConfig{
+		Venues: []exec.VenueID{venue}, Brokers: map[exec.VenueID]exec.Broker{venue: paper},
+		Store: db, Clock: clk, StartingBalance: map[exec.VenueID]float64{venue: 20000},
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if err := core.Recover(ctx); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = core.Run(ctx)
+	}()
+	defer func() { cancel(); <-done }()
+
+	before := paper.PaperPeriodID()
+	command := exec.ResetBalance{Venue: venue, Period: before}
+	if ack := core.DoContext(ctx, command); !ack.Accepted {
+		t.Fatalf("reset failed: %+v", ack)
+	}
+	if ack := core.DoContext(ctx, command); ack.Accepted {
+		t.Fatalf("stale confirmation reset the new account: %+v", ack)
+	}
+	if ack := core.DoContext(ctx, exec.SubmitOrder{Venue: venue, PaperPeriod: before}); ack.Reason != "Simulator account changed. Review the order and retry." {
+		t.Fatalf("stale order reached admission: %+v", ack)
+	}
+	core.PublishBrokerEvent(exec.PaperCommit{Venue: venue, Period: before, Events: []exec.BrokerEvent{
+		exec.OrderRejected{V: venue, OID: "old-request", Ts: clk.Now().UnixMilli()},
+	}})
+	current, _, _, err := paper.Snapshot(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current.TsMs++
+	core.PublishBrokerEvent(exec.BrokerAccount{Account: current})
+	for {
+		select {
+		case update := <-core.Updates():
+			if a, ok := update.(exec.AccountUpdate); ok && a.Account.TsMs == current.TsMs {
+				events, err := db.ReadExecEventsSince(0)
+				if err != nil || len(events) != 0 {
+					t.Fatalf("late outcome restored journal rows: %+v, err=%v", events, err)
+				}
+				return
+			}
+		case <-ctx.Done():
+			t.Fatal("core did not process the post-reset account update")
+		}
+	}
+}
+
 func TestStockPaperStopObservesCrossingBeforeDepthAndLatency(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC))
-	db, err := store.Open(store.Options{Path: filepath.Join(t.TempDir(), "paper.db")})
+	db, err := store.Open(store.Options{Path: filepath.ToSlash(filepath.Join(t.TempDir(), "paper.db"))})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +236,7 @@ func TestStockPaperStopObservesCrossingBeforeDepthAndLatency(t *testing.T) {
 
 func TestStockPaperDoesNotReuseDepthDisplacedByABetterPrice(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC))
-	db, err := store.Open(store.Options{Path: filepath.Join(t.TempDir(), "paper.db")})
+	db, err := store.Open(store.Options{Path: filepath.ToSlash(filepath.Join(t.TempDir(), "paper.db"))})
 	if err != nil {
 		t.Fatal(err)
 	}

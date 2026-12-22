@@ -1,6 +1,6 @@
 # Simplify stock Simulator history and clear it on reset
 
-Approved on 2026-12-22. Applies to eTape’s persistent built-in U.S. stock
+Approved and implemented on 2026-12-22. Applies to eTape’s persistent built-in U.S. stock
 Simulator and the Execution Venue selected for reset.
 
 ## Account and Settings

@@ -384,9 +384,10 @@ func (cd *commands) handle(ctx context.Context, name string, args json.RawMessag
 			perpetual = &exec.PerpetualOrder{Leverage: a.Perpetual.Leverage, ProtectionPrice: a.Perpetual.ProtectionPrice}
 		}
 		return ackFromCmd(cd.ex.Do(exec.SubmitOrder{
-			BookPrice:  bookPriceFromWire(a.BookPrice),
-			BookSizing: (*exec.BookSizing)(a.BookSizing),
-			Venue:      exec.VenueID(a.Venue), Symbol: a.Symbol,
+			PaperPeriod: a.PaperPeriod,
+			BookPrice:   bookPriceFromWire(a.BookPrice),
+			BookSizing:  (*exec.BookSizing)(a.BookSizing),
+			Venue:       exec.VenueID(a.Venue), Symbol: a.Symbol,
 			Side: sideFromWire(a.Side), Type: orderTypeFromWire(a.Type), TIF: tifFromWire(a.TIF),
 			Session: sessionFromWire(a.Session),
 			Qty:     a.Qty, DeferredPositionPct: a.DeferredPositionPct, LimitPrice: a.LimitPrice, StopPrice: a.StopPrice,

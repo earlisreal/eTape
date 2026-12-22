@@ -29,6 +29,7 @@ const defaultRecoverSnapshotTimeout = 5 * time.Second
 type Command interface{ isCommand() }
 
 type SubmitOrder struct {
+	PaperPeriod         string
 	BookPrice           *BookPrice
 	BookSizing          *BookSizing
 	Perpetual           *PerpetualOrder
@@ -898,6 +899,11 @@ func (c *Core) emitProjectedAccount(v VenueID) {
 	if acct.TsMs == 0 && acct.Equity == 0 && acct.BuyingPower == 0 && acct.AvailableCash == 0 && acct.Realized == 0 && acct.DayPnL == 0 {
 		return
 	}
+	c.emit(c.projectedAccount(v))
+}
+
+func (c *Core) projectedAccount(v VenueID) AccountUpdate {
+	acct := c.state.Venue(v).Account
 	start, open, realized, day := c.cycles.account(v)
 	if acct.Currency == "USDT" || acct.Currency == "VST" {
 		open, realized, day = acct.Realized, acct.Realized, acct.DayPnL
@@ -905,8 +911,8 @@ func (c *Core) emitProjectedAccount(v VenueID) {
 	if b := c.brokers[v]; b != nil && (b.Capabilities().AuthoritativeDayPnL || b.Capabilities().CalculatedDayPnL) {
 		day = acct.DayPnL
 	}
-	c.emit(AccountUpdate{Account: acct, MasterArmed: c.state.MasterArmed,
-		CycleStartMs: start, CycleRealized: realized, DisplayRealized: open, DisplayDayPnL: day})
+	return AccountUpdate{Account: acct, MasterArmed: c.state.MasterArmed,
+		CycleStartMs: start, CycleRealized: realized, DisplayRealized: open, DisplayDayPnL: day}
 }
 
 func (c *Core) emitProjectedPosition(p Position) {
@@ -1153,6 +1159,9 @@ func (c *Core) handleCmd(ctx context.Context, cmd Command) CmdAck {
 }
 
 func (c *Core) handleSubmit(ctx context.Context, cm SubmitOrder) CmdAck {
+	if cm.PaperPeriod != "" && !c.currentPaperPeriod(cm.Venue, cm.PaperPeriod) {
+		return CmdAck{Reason: "Simulator account changed. Review the order and retry."}
+	}
 	if !c.paperReady(cm.Venue) {
 		return CmdAck{Reason: "simulator account is still reconciling"}
 	}
@@ -1425,7 +1434,7 @@ func (c *Core) postSubmit(ctx context.Context, b Broker, req OrderRequest, guard
 	ack, err := b.SubmitOrder(ctx, req)
 	if _, local := b.(stockPaperBroker); local && err != nil {
 		select {
-		case c.bevents <- OrderRejected{V: req.Venue, OID: req.ClientOrderID, Reason: err.Error(), Ts: c.now()}:
+		case c.bevents <- paperResponse(req.Venue, req.PaperPeriod, OrderRejected{V: req.Venue, OID: req.ClientOrderID, Reason: err.Error(), Ts: c.now()}):
 		case <-ctx.Done():
 		}
 		return
@@ -1446,7 +1455,7 @@ func (c *Core) postSubmit(ctx context.Context, b Broker, req OrderRequest, guard
 			outcome.Reason = "submit acknowledgement did not confirm acceptance"
 		}
 		select {
-		case c.bevents <- outcome:
+		case c.bevents <- paperResponse(req.Venue, req.PaperPeriod, outcome):
 		case <-ctx.Done():
 		}
 		return
@@ -1640,6 +1649,7 @@ func (c *Core) startBrokerCall(b Broker, call func()) {
 	if c.paperCallTails == nil {
 		c.paperCallTails = make(map[stockPaperBroker]chan struct{})
 	}
+	period := paper.PaperPeriodID()
 	prior, done := c.paperCallTails[paper], make(chan struct{})
 	c.paperCallTails[paper] = done
 	c.paperCalls.Go(func() {
@@ -1647,11 +1657,17 @@ func (c *Core) startBrokerCall(b Broker, call func()) {
 		if prior != nil {
 			<-prior
 		}
-		call()
+		if paper.PaperPeriodID() == period {
+			call()
+		}
 	})
 }
 
 func (c *Core) startVenueAction(ctx context.Context, b Broker, venue VenueID, orderID string, kind OrderActionKind, req ReplaceRequest) {
+	var period string
+	if paper, ok := b.(stockPaperBroker); ok {
+		period = paper.PaperPeriodID()
+	}
 	c.startBrokerCall(b, func() {
 		var err error
 		if kind == ActionCancel {
@@ -1663,7 +1679,7 @@ func (c *Core) startVenueAction(ctx context.Context, b Broker, venue VenueID, or
 			return // only the authoritative broker order event confirms an action.
 		}
 		select {
-		case c.bevents <- BrokerActionOutcome{V: venue, OID: orderID, Kind: kind, Reason: err.Error()}:
+		case c.bevents <- paperResponse(venue, period, BrokerActionOutcome{V: venue, OID: orderID, Kind: kind, Reason: err.Error()}):
 		case <-ctx.Done():
 		}
 	})
@@ -1729,17 +1745,13 @@ func (c *Core) handleResetBalance(ctx context.Context, cm ResetBalance) CmdAck {
 	amount := c.startingBalance[cm.Venue]
 	if paper, ok := b.(stockPaperBroker); ok {
 		if cm.Period == "" || paper.PaperPeriodID() != cm.Period {
-			return CmdAck{Reason: "simulator period changed; review the account and retry"}
+			return CmdAck{Reason: "Simulator account changed. Review it and confirm the reset again."}
 		}
-		var ids []string
-		for id, o := range c.state.Venue(cm.Venue).Orders {
-			if o.Working() {
-				ids = append(ids, id)
-			}
-		}
-		if err := paper.ResetPaper(cm.Period, amount, ids); err != nil {
+		account, err := paper.ResetPaper(cm.Period, amount)
+		if err != nil {
 			return CmdAck{Reason: err.Error()}
 		}
+		c.resetPaperState(ctx, account)
 		return CmdAck{Accepted: true, Reason: fmt.Sprintf("Simulator reset to $%.2f", amount)}
 	}
 	go func() {
@@ -1818,6 +1830,9 @@ func (c *Core) emitStatus() {
 func (c *Core) handleBrokerEvent(ctx context.Context, be BrokerEvent) {
 	switch batch := be.(type) {
 	case PaperCommit:
+		if !c.currentPaperPeriod(batch.Venue, batch.Period) {
+			return
+		}
 		for i, event := range batch.Events {
 			var seq int64
 			if i < len(batch.Sequences) {
@@ -1883,6 +1898,17 @@ func (c *Core) handleBrokerEventAt(ctx context.Context, be BrokerEvent, storedSe
 	if result, ok := be.(protectionCheckResult); ok {
 		c.finishProtectionCheck(ctx, result)
 		c.refreshProtectionWarnings(ctx)
+		return
+	}
+	// Polls and reconciliation can complete after the venue's reset.
+	var account AccountSnapshot
+	switch event := be.(type) {
+	case BrokerAccount:
+		account = event.Account
+	case BrokerSnapshot:
+		account = event.Account
+	}
+	if account.Paper != nil && !c.currentPaperPeriod(account.Venue, account.Paper.Period) {
 		return
 	}
 	beforeExposure := c.trailExposure()
@@ -1981,9 +2007,6 @@ func (c *Core) handleBrokerEventAt(ctx context.Context, be BrokerEvent, storedSe
 		if _, accepted := e.(OrderAccepted); accepted && before.isPerpetualRiskStop() && before.Perpetual.WholePosition &&
 			(!before.Working() || before.Venue != e.Venue() || before.Held.ChildClientID != before.ID || before.Held.ChildBrokerID != "") {
 			return // The close can reconcile before its acknowledgement reaches the core.
-		}
-		if _, rejected := e.(OrderRejected); rejected && before.Status == StatusCanceled && before.RejectReason == "simulator account reset" {
-			return
 		}
 		if _, rejected := e.(OrderRejected); rejected && before.Perpetual != nil && before.Status == StatusRejected {
 			return // The durable perpetual poller can deliver the rejection first.

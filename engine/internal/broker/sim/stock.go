@@ -20,7 +20,8 @@ import (
 
 type StockStore interface {
 	LoadPaper(exec.VenueID) (exec.PaperCheckpoint, error)
-	CommitPaper(exec.PaperCheckpoint, *exec.PaperCheckpoint, []exec.Event) ([]int64, error)
+	CommitPaper(exec.PaperCheckpoint, []exec.Event) ([]int64, error)
+	ResetPaper(string, exec.PaperCheckpoint) error
 }
 
 // Stock is the live-data paper broker. Its book and queue are observations
@@ -98,7 +99,7 @@ func OpenStock(venue exec.VenueID, clk clock.Clock, cash float64, opts Options, 
 	}
 	var canceled []exec.Event
 	if cp.Period == "" {
-		s.startPeriod(cash)
+		s.restore(s.newPeriod(cash))
 	} else {
 		s.restore(cp)
 		s.restored = map[string]bool{}
@@ -114,7 +115,7 @@ func OpenStock(venue exec.VenueID, clk clock.Clock, cash float64, opts Options, 
 		s.refreshDay(true)
 	}
 	s.revalue()
-	_, err = store.CommitPaper(s.checkpoint(), nil, canceled)
+	_, err = store.CommitPaper(s.checkpoint(), canceled)
 	if err != nil {
 		return nil, err
 	}
@@ -123,11 +124,16 @@ func OpenStock(venue exec.VenueID, clk clock.Clock, cash float64, opts Options, 
 	return s, nil
 }
 
-func (s *Stock) startPeriod(cash float64) {
+func (s *Stock) newPeriod(cash float64) exec.PaperCheckpoint {
 	b := s.b
-	s.period, s.started, s.sequence = rand.Text(), b.now(), 0
-	s.cycle, s.dayEquity, s.dayUnknown = session.TradingCycleStart(b.clk.Now()).UnixMilli(), cash, false
-	b.acct = exec.AccountSnapshot{Venue: b.venue, AvailableCash: cash, SodEquity: cash}
+	period, now := rand.Text(), b.now()
+	return exec.PaperCheckpoint{
+		Period: period, StartedMs: now,
+		CycleMs: session.TradingCycleStart(b.clk.Now()).UnixMilli(), DayEquity: cash,
+		Account: exec.AccountSnapshot{Venue: b.venue, AvailableCash: cash, SodEquity: cash, Equity: cash,
+			BuyingPower: cash, TsMs: now, DayPnLSource: "simulator",
+			Paper: &exec.PaperAccount{Period: period, StartedMs: now, Funding: cash}},
+	}
 }
 
 func (s *Stock) checkpoint() exec.PaperCheckpoint {
@@ -289,13 +295,13 @@ func (s *Stock) updateDemand() {
 	s.demanded = next
 }
 
-func (s *Stock) commit(before stockCheckpoint, archive *exec.PaperCheckpoint, events []exec.Event, flatten ...bool) error {
+func (s *Stock) commit(before stockCheckpoint, events []exec.Event, flatten ...bool) error {
 	s.revalue()
 	next := s.checkpoint()
 	next.Closed = s.closed
 	s.closed = nil
 	s.lastStorageAttempt = s.b.now()
-	seqs, err := s.store.CommitPaper(next, archive, events)
+	seqs, err := s.store.CommitPaper(next, events)
 	if err != nil {
 		s.restore(before.PaperCheckpoint)
 		s.working = before.working
@@ -323,11 +329,7 @@ func (s *Stock) commit(before stockCheckpoint, archive *exec.PaperCheckpoint, ev
 		s.details("")
 		return err
 	}
-	if archive != nil {
-		period := s.period
-		s.committedPeriod.Store(&period)
-	}
-	batch := exec.PaperCommit{Sequences: seqs}
+	batch := exec.PaperCommit{Venue: s.b.venue, Period: s.period, Sequences: seqs}
 	if len(flatten) > 0 && flatten[0] {
 		batch.Flatten = s.b.venue
 	}
@@ -406,7 +408,7 @@ func (s *Stock) SubmitOrder(ctx context.Context, req exec.OrderRequest) (exec.Or
 	s.working[o.ID], b.orders[o.ID] = w, o
 	events := []exec.Event{exec.OrderAccepted{V: b.venue, OID: o.ID, BrokerOrderID: o.ID, Ts: b.now()}}
 	events = append(events, s.matchBook(o.Symbol)...)
-	if err := s.commit(before, nil, events); err != nil {
+	if err := s.commit(before, events); err != nil {
 		return exec.OrderAck{}, err
 	}
 	s.details(o.Symbol)
@@ -437,7 +439,7 @@ func (s *Stock) ReplaceOrder(ctx context.Context, id string, r exec.ReplaceReque
 	o.Qty, o.LeavesQty, o.LimitPrice, o.StopPrice, o.UpdatedMs = r.Qty, r.Qty-o.ExecutedQty, r.LimitPrice, r.StopPrice, b.now()
 	events := []exec.Event{exec.OrderReplaced{V: b.venue, OID: id, NewQty: r.Qty, NewLimit: r.LimitPrice, NewStop: r.StopPrice, Ts: b.now()}}
 	events = append(events, s.matchBook(o.Symbol)...)
-	if err := s.commit(before, nil, events); err != nil {
+	if err := s.commit(before, events); err != nil {
 		return err
 	}
 	s.details(o.Symbol)
@@ -466,7 +468,7 @@ func (s *Stock) cancel(id, symbol string) error {
 	if len(events) == 0 {
 		return nil
 	}
-	if err := s.commit(before, nil, events); err != nil {
+	if err := s.commit(before, events); err != nil {
 		return err
 	}
 	s.details(symbol)
@@ -480,40 +482,49 @@ func (s *Stock) remove(id string) {
 
 func (s *Stock) Flatten(context.Context) error { return s.FlattenPaper("") }
 func (s *Stock) ResetBalance(_ context.Context, cash float64) error {
-	return s.ResetPaper("", cash, nil)
-}
-func (s *Stock) FlattenPaper(period string) error { return s.closePositions(period, false, 0, nil) }
-func (s *Stock) ResetPaper(period string, cash float64, orderIDs []string) error {
-	return s.closePositions(period, true, cash, orderIDs)
+	_, err := s.ResetPaper(s.PaperPeriodID(), cash)
+	return err
 }
 
-func (s *Stock) closePositions(period string, reset bool, cash float64, orderIDs []string) error {
+func (s *Stock) ResetPaper(period string, cash float64) (exec.AccountSnapshot, error) {
+	b := s.b
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if period != s.period {
+		return exec.AccountSnapshot{}, errors.New("simulator account period changed")
+	}
+	if cash <= 0 || math.IsNaN(cash) || math.IsInf(cash, 0) {
+		return exec.AccountSnapshot{}, errors.New("invalid simulator funding")
+	}
+	next := s.newPeriod(cash)
+	if err := s.store.ResetPaper(period, next); err != nil {
+		return exec.AccountSnapshot{}, err
+	}
+	s.restore(next)
+	clear(s.working)
+	clear(s.restored)
+	s.closed, s.pending = nil, nil
+	s.lastStorageAttempt, s.lastMarkSave, s.lastAccountPublish = next.StartedMs, next.StartedMs, next.StartedMs
+	s.storageFailed, s.marksDirty = false, false
+	s.committedPeriod.Store(&next.Period)
+	s.updateDemand()
+	return b.acct, nil
+}
+
+func (s *Stock) FlattenPaper(period string) error {
 	b := s.b
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if period != "" && period != s.period {
 		return exec.ErrFlattenRejected
 	}
-	if reset && (cash <= 0 || math.IsNaN(cash) || math.IsInf(cash, 0)) {
-		return errors.New("invalid simulator funding")
-	}
 	before := s.before()
 	var events []exec.Event
-	if reset {
-		for _, o := range before.Orders {
-			orderIDs = append(orderIDs, o.ID)
-		}
-		slices.Sort(orderIDs)
-		for _, id := range slices.Compact(orderIDs) {
-			s.remove(id)
-			events = append(events, exec.OrderCanceled{V: b.venue, OID: id, Ts: b.now(), Reason: "simulator account reset"})
-		}
-	}
 	positions := before.Positions
 	sort.Slice(positions, func(i, j int) bool { return positions[i].Symbol < positions[j].Symbol })
 	for _, p := range positions {
 		phase := session.PhaseAt(b.clk.Now())
-		if p.Qty == 0 || (!reset && (phase != session.PreMarket && phase != session.RTH && phase != session.PostMarket || !s.bookReady(p.Symbol))) {
+		if p.Qty == 0 || (phase != session.PreMarket && phase != session.RTH && phase != session.PostMarket) || !s.bookReady(p.Symbol) {
 			continue
 		}
 		side := exec.SideSell
@@ -524,63 +535,25 @@ func (s *Stock) closePositions(period string, reset bool, cash float64, orderIDs
 			Type: exec.TypeMarket, Session: orderSession(exec.SessionAuto, b.clk.Now()), TIF: exec.TIFIOC,
 			Qty: math.Abs(p.Qty), LeavesQty: math.Abs(p.Qty), CreatedMs: b.now(), UpdatedMs: b.now(), Status: exec.StatusAccepted}
 		events = append(events, exec.OrderSubmitted{Order: *o}, exec.OrderAccepted{V: b.venue, OID: o.ID, BrokerOrderID: o.ID, Ts: b.now()})
-		if s.bookReady(p.Symbol) && (phase == session.PreMarket || phase == session.RTH || phase == session.PostMarket) {
-			reason := "book"
-			if reset {
-				reason = "reset-book"
+		if phase != session.RTH {
+			book := s.sides[p.Symbol].book
+			touch := book.Bids[0].Price
+			if side == exec.SideCover {
+				touch = book.Asks[0].Price
 			}
-			if phase != session.RTH {
-				book := s.sides[p.Symbol].book
-				touch := book.Bids[0].Price
-				if side == exec.SideCover {
-					touch = book.Asks[0].Price
-				}
-				o.Type, o.LimitPrice = exec.TypeLimit, slippedPrice(side, touch, b.slippageBps)
-				events[len(events)-2] = exec.OrderSubmitted{Order: *o}
-			}
-			events = append(events, s.walk(o, reason)...)
+			o.Type, o.LimitPrice = exec.TypeLimit, slippedPrice(side, touch, b.slippageBps)
+			events[len(events)-2] = exec.OrderSubmitted{Order: *o}
 		}
-		if o.LeavesQty > 0 && reset {
-			px, evidence := s.resetPrice(p)
-			events = append(events, s.fill(o, o.LeavesQty, px, evidence))
-		}
+		events = append(events, s.walk(o, "book")...)
 		if o.LeavesQty > 0 {
 			events = append(events, exec.OrderCanceled{V: b.venue, OID: o.ID, Ts: b.now(), Reason: "insufficient simulator liquidity"})
 		}
 	}
-	if !reset {
-		if err := s.commit(before, nil, events, true); err != nil {
-			return err
-		}
-		if len(b.pos) > 0 {
-			return exec.ErrFlattenRejected
-		}
-		return nil
-	}
-	s.revalue()
-	archive := s.checkpoint()
-	clear(b.pos)
-	clear(s.savedMarks)
-	clear(b.marks)
-	s.startPeriod(cash)
-	if err := s.commit(before, &archive, events); err != nil {
+	if err := s.commit(before, events, true); err != nil {
 		return err
 	}
-	clear(s.restored)
+	if len(b.pos) > 0 {
+		return exec.ErrFlattenRejected
+	}
 	return nil
-}
-
-func (s *Stock) resetPrice(p exec.Position) (float64, exec.PaperExecution) {
-	book := s.sides[p.Symbol].book
-	levels, source := book.Bids, "bid"
-	if p.Qty < 0 {
-		levels, source = book.Asks, "ask"
-	}
-	if s.bookReady(p.Symbol) && len(levels) > 0 {
-		return levels[0].Price, exec.PaperExecution{Reason: "forced-reset", PriceSource: source, EvidenceMs: book.Source.ReceiptMs}
-	}
-	if mark := s.savedMarks[p.Symbol]; mark.Price > 0 {
-		return mark.Price, exec.PaperExecution{Reason: "forced-reset", PriceSource: "last-trade", EvidenceMs: mark.TsMs}
-	}
-	return p.AvgPrice, exec.PaperExecution{Reason: "forced-reset", PriceSource: "average-cost"}
 }

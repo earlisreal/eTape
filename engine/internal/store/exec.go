@@ -134,12 +134,19 @@ func (s *Store) commitExecAppend(op execAppendOp) execAppendResult {
 	return execAppendResult{seq: seq}
 }
 
+const activeOrderHistorySQL = `NOT EXISTS (
+ SELECT 1 FROM paper_periods p WHERE p.venue=e.venue AND p.ended_ms IS NULL AND e.ts<p.started_ms
+) AND NOT EXISTS (
+ SELECT 1 FROM exec_events prior JOIN paper_executions x ON x.seq=prior.seq JOIN paper_periods p ON p.id=x.period
+ WHERE prior.order_id=e.order_id AND prior.venue=e.venue AND p.ended_ms IS NOT NULL
+)`
+
 // ReadExecEventsSince returns events with ts >= fromMs, ordered by seq (the boot
 // recovery order). Payload bytes are copied out of the row scan.
 func (s *Store) ReadExecEventsSince(fromMs int64) ([]exec.EventEnvelope, error) {
 	rows, err := s.db.Query(
 		`SELECT seq, ts, source, venue, type, order_id, payload
-         FROM exec_events WHERE ts >= ? ORDER BY seq`, fromMs)
+         FROM exec_events e WHERE ts >= ? AND `+activeOrderHistorySQL+` ORDER BY seq`, fromMs)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +179,7 @@ func (s *Store) ReadExecOrderHistoriesSince(fromMs int64) ([]exec.EventEnvelope,
 		SELECT e.seq, e.ts, e.source, e.venue, e.type, e.order_id, e.payload
 		FROM exec_events e
 		JOIN touched t ON t.order_id = e.order_id
+  WHERE `+activeOrderHistorySQL+`
 		ORDER BY e.seq`, fromMs)
 	if err != nil {
 		return nil, err
@@ -295,7 +303,7 @@ func (s *Store) QueryFillsSince(ctx context.Context, fromMs int64) ([]exec.FillR
 		`SELECT f.order_id, f.symbol, f.side, f.qty, f.price, f.ts, f.venue,
                 COALESCE(json_extract(e.payload, '$.F.multiplier'), 0)
          FROM fills f JOIN exec_events e ON e.seq = f.seq
-         WHERE f.ts >= ? ORDER BY f.ts, f.seq`, fromMs)
+         WHERE f.ts >= ? AND `+activeFillSQL+` ORDER BY f.ts, f.seq`, fromMs)
 	if err != nil {
 		return nil, err
 	}
@@ -317,20 +325,5 @@ func (s *Store) QueryFillsSince(ctx context.Context, fromMs int64) ([]exec.FillR
 // venue-scoped, range-bounded, and carries fill_id so the exporter can mint
 // stable externalIds. ctx-aware so a slow/canceled export doesn't hang.
 func (s *Store) ExportFills(ctx context.Context, venue string, fromMs, toMs int64) ([]exec.ExportFillRow, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT fill_id, symbol, side, qty, price, ts, venue
-         FROM fills WHERE venue = ? AND ts >= ? AND ts < ? ORDER BY ts, fill_id`, venue, fromMs, toMs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []exec.ExportFillRow
-	for rows.Next() {
-		var f exec.ExportFillRow
-		if err := rows.Scan(&f.FillID, &f.Symbol, &f.Side, &f.Qty, &f.Price, &f.TsMs, &f.Venue); err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
+	return s.exportFills(ctx, venue, "", fromMs, toMs)
 }

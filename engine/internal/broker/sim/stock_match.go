@@ -189,7 +189,7 @@ func (s *Stock) processBook(symbol string) {
 	before := s.before()
 	rolled := s.refreshDay(false)
 	if events := s.matchBook(symbol); len(events) > 0 || rolled {
-		_ = s.commit(before, nil, events)
+		_ = s.commit(before, events)
 	}
 	s.details(symbol)
 }
@@ -432,7 +432,7 @@ func (s *Stock) LivePrint(t feed.Tick) {
 		events = append(events, s.matchBook(t.Symbol)...)
 	}
 	if len(events) > 0 || triggered || rolled {
-		_ = s.commit(before, nil, events)
+		_ = s.commit(before, events)
 	}
 	s.details(t.Symbol)
 }
@@ -520,7 +520,7 @@ func (s *Stock) advance() {
 	before := s.before()
 	if s.storageFailed {
 		if b.now()-s.lastStorageAttempt >= 5000 {
-			_ = s.commit(before, nil, nil)
+			_ = s.commit(before, nil)
 		}
 		return
 	}
@@ -543,7 +543,7 @@ func (s *Stock) advance() {
 		events = append(events, s.matchBook(symbol)...)
 	}
 	if len(events) > 0 || rolled || s.marksDirty && b.now()-s.lastMarkSave >= 5000 {
-		if s.commit(before, nil, events) == nil {
+		if s.commit(before, events) == nil {
 			s.lastMarkSave = b.now()
 			s.marksDirty = false
 		}

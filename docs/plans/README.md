@@ -4,12 +4,12 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 **Approved**
 
-- [Simplify stock Simulator history and clear it on reset](2026-12-22-simulator-history-reset.md)
 - [Move a protective stop with a modifier and chart click](2026-12-16-chart-protective-stop-move.md)
 - [U.S. stock overnight trading](2026-12-05-us-stock-overnight-trading.md)
 
 Implemented:
 
+- [Simplify stock Simulator history and clear it on reset](2026-12-22-simulator-history-reset.md)
 - [Restore chart indicators after a timeframe change](2026-12-20-chart-indicators-on-timeframe-switch.md)
 - [Persistent stock paper account and realistic fills](2026-12-20-stock-paper-simulator.md)
 

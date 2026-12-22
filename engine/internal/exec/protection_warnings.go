@@ -24,6 +24,7 @@ type protectionCheck struct {
 
 type protectionCheckResult struct {
 	venue    VenueID
+	check    *protectionCheck
 	revision uint64
 	snapshot BrokerSnapshot
 	err      error
@@ -236,7 +237,7 @@ func (c *Core) startProtectionCheck(ctx context.Context, v VenueID, check *prote
 		queryCtx, cancel := context.WithTimeout(ctx, defaultRecoverSnapshotTimeout)
 		defer cancel()
 		account, positions, orders, err := broker.Snapshot(queryCtx)
-		result := protectionCheckResult{venue: v, revision: revision, err: err,
+		result := protectionCheckResult{venue: v, check: check, revision: revision, err: err,
 			snapshot: BrokerSnapshot{V: v, Account: account, Positions: positions, Orders: orders, observational: observational}}
 		select {
 		case c.bevents <- result:
@@ -247,6 +248,9 @@ func (c *Core) startProtectionCheck(ctx context.Context, v VenueID, check *prote
 
 func (c *Core) finishProtectionCheck(ctx context.Context, result protectionCheckResult) {
 	check := c.protectionChecks[result.venue]
+	if check == nil || check != result.check {
+		return
+	}
 	check.inFlight = false
 	check.nextMs = c.now() + protectionCheckInterval.Milliseconds()
 	if result.err != nil || result.revision != c.protectionRevision[result.venue] {

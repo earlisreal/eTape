@@ -805,6 +805,7 @@ type BookSizing struct {
 }
 
 type SubmitOrderArgs struct {
+	PaperPeriod         string          `json:"paperPeriod,omitempty"`
 	BookPrice           *BookPrice      `json:"bookPrice,omitempty"`
 	BookSizing          *BookSizing     `json:"bookSizing,omitempty"`
 	Venue               string          `json:"venue"`

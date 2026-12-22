@@ -53,6 +53,36 @@ function wrap(props: PanelProps) {
 }
 
 describe("AccountPanel", () => {
+  it("shows since-reset Simulator trades as plain symbols in a saved History tab", async () => {
+    const { props, stores, linkGroups } = mkProps();
+    props.config.settings = { tab: "history", tradesSort: { col: "symbol", dir: "asc" } };
+    const st = status(false, "sim");
+    st.venues[0].broker = "sim";
+    stores.exec.apply({ kind: "snapshot", topic: "exec.status", payload: st });
+    linkGroups.focusVenue("green", "sim");
+    const account = (period: string) => stores.exec.apply({ kind: "snapshot", topic: "exec.account", payload: acct("sim", {
+      paper: { period, startedMs: 1, funding: 100, total: 0, realized: 0, unrealized: 0 },
+    }) });
+    account("before");
+    const trades: ClosedTradeRow[] = [{
+      seq: 1, venue: "sim", symbol: "US.TEST", isLong: true, qty: 1, entryPrice: 5, exitPrice: 6,
+      realized: 1, openMs: 1, closeMs: 2, paperCycle: "cycle", paperPeriod: "before",
+    }];
+    props.commands.sendQuery = vi.fn(async (_name, args) => ({
+      trades: (args as { period?: string }).period === "before" ? trades : [], fills: [],
+    }));
+    wrap(props);
+    expect(await screen.findByText("TEST")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "TEST" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Trading period" })).toBeNull();
+    expect(props.commands.sendQuery).toHaveBeenCalledWith("QueryPaperHistory", {
+      venue: "sim", period: "before", before: 0, fills: false,
+    });
+    act(() => account("after"));
+    await waitFor(() => expect(screen.getByText("0 closed trades")).toBeTruthy());
+    expect(screen.queryByText("TEST")).toBeNull();
+  });
+
   it("keeps the selected group's environment through canceled/accepted switches and metadata updates", () => {
     const { props, stores, linkGroups } = mkProps();
     const st = status(false, "alpaca-paper", "other");

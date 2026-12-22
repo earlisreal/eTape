@@ -77,8 +77,16 @@ export class ExecStore extends ReactStore<ExecState> {
     switch (m.topic) {
       case "exec.account": {
         const row = m.payload as AccountRow;
-        const accounts = new Map(cur.accounts); accounts.set(row.venue, row);
-        this.set({ ...cur, accounts });
+        const accounts = new Map(cur.accounts);
+        const previous = accounts.get(row.venue)?.paper?.period;
+        accounts.set(row.venue, row);
+        if (previous && row.paper && previous !== row.paper.period) {
+          const optimistic = new Map(cur.optimistic);
+          for (const [id, order] of optimistic) if (order.args.venue === row.venue) optimistic.delete(id);
+          this.set({ ...cur, accounts, optimistic });
+        } else {
+          this.set({ ...cur, accounts });
+        }
         return;
       }
       case "exec.positions":

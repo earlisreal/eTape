@@ -47,6 +47,26 @@ describe("OrderCommands", () => {
     expect(exec.orders().find((v) => v.order.id === "ET7")?.optimistic).toBe(true);
     expect(pushed).toContainEqual({ level: "info", text: "BUY 10 AAPL @ 3.50 LMT" });
   });
+  it("ignores an accepted Simulator order that returns after reset", async () => {
+    const exec = new ExecStore();
+    const account = (period: string) => exec.apply({ kind: "snapshot", topic: "exec.account", payload: {
+      venue: "sim", paper: { period },
+    } });
+    let finish!: (ack: AckMsg) => void;
+    const response = new Promise<AckMsg>((resolve) => { finish = resolve; });
+    const cmd = { sendCommand: vi.fn(() => response) };
+    const toast = { push: vi.fn(), dismiss: vi.fn() };
+    const oc = new OrderCommands({ cmd, exec, toast, now: () => 100 });
+    account("old");
+
+    const submit = oc.submit({ ...args, venue: "sim" }, "BUY");
+    expect(cmd.sendCommand).toHaveBeenCalledWith("SubmitOrder", { ...args, venue: "sim", paperPeriod: "old" });
+    account("new");
+    finish({ kind: "ack", corrId: "c", status: "accepted", orderId: "retired" });
+    await submit;
+    expect(exec.orders()).toEqual([]);
+    expect(toast.push).not.toHaveBeenCalled();
+  });
   it("preflights stop-limit custody and makes local protection explicit", async () => {
     const { sent, cmd, pushed, oc } = fakes({ orderId: "ET-held" });
     cmd.sendQuery = vi.fn(async () => ({ route: "ENGINE_HELD", effectiveSession: "EXTENDED", phase: "PRE", deadlineMs: 1 }));
@@ -271,12 +291,12 @@ describe("OrderCommands sound triggers", () => {
   it("submit accepted -> orderPlaced(side); blocked -> orderRejected", async () => {
     const sound = soundSpy();
     const okCmd: CommandAdapter = { sendCommand: vi.fn(async () => ({ kind: "ack", corrId: "c", status: "accepted", orderId: "x" }) as AckMsg) };
-    const oc = new OrderCommands({ cmd: okCmd, exec: { addOptimistic: vi.fn() } as never, toast: { push: vi.fn() } as never, now: () => 0, sound });
+    const oc = new OrderCommands({ cmd: okCmd, exec: new ExecStore(), toast: { push: vi.fn() } as never, now: () => 0, sound });
     await oc.submit({ venue: "alpaca-paper", symbol: "US.AAPL", side: "SELL", type: "LIMIT", tif: "DAY", session: "AUTO", qty: 1, limitPrice: 1, stopPrice: 0 }, "flash");
     expect(sound.placed).toEqual(["SELL"]);
 
     const blockCmd: CommandAdapter = { sendCommand: vi.fn(async () => ({ kind: "ack", corrId: "c", status: "blocked", reason: "disarmed" }) as AckMsg) };
-    const oc2 = new OrderCommands({ cmd: blockCmd, exec: {} as never, toast: { push: vi.fn() } as never, now: () => 0, sound });
+    const oc2 = new OrderCommands({ cmd: blockCmd, exec: new ExecStore(), toast: { push: vi.fn() } as never, now: () => 0, sound });
     await oc2.submit({ venue: "alpaca-paper", symbol: "US.AAPL", side: "BUY", type: "LIMIT", tif: "DAY", session: "AUTO", qty: 1, limitPrice: 1, stopPrice: 0 }, "flash");
     expect(sound.rejected).toBe(1);
   });
@@ -308,7 +328,7 @@ describe("OrderCommands sound triggers", () => {
     const sound = soundSpy();
     const push = vi.fn();
     const cmd: CommandAdapter = { sendCommand: vi.fn(async () => ({ kind: "ack", corrId: "c", status: "blocked", reason: "websocket disconnected", ambiguous: true }) as AckMsg) };
-    const oc = new OrderCommands({ cmd, exec: {} as never, toast: { push } as never, now: () => 0, sound });
+    const oc = new OrderCommands({ cmd, exec: new ExecStore(), toast: { push } as never, now: () => 0, sound });
 
     await oc.submit(args, "flash");
     await oc.cancel("alpaca-paper", "o1");

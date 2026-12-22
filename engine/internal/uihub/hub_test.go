@@ -55,6 +55,13 @@ func (c *fakeClient) got() [][]byte {
 	return append([][]byte(nil), c.frames...)
 }
 
+type queuedClient struct {
+	fakeClient
+	queue *outbox
+}
+
+func (c *queuedClient) enqueue(b []byte, key string) bool { return c.queue.enqueue(b, key) }
+
 func decodeKindTopic(t *testing.T, b []byte) (kind string, topic string) {
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err != nil {
@@ -376,6 +383,108 @@ func TestHubExecOrdersBroadcastImmediately(t *testing.T) {
 	k, tp := decodeKindTopic(t, frames[len(frames)-1])
 	if k != "delta" || tp != "exec.orders" {
 		t.Fatalf("expected exec.orders delta, got %s/%s", k, tp)
+	}
+}
+
+func TestHubSimulatorResetCutsOverBeforeNewExecutionsInEveryWindow(t *testing.T) {
+	h := newTestHub(clock.NewFake(time.UnixMilli(0)))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() { _ = h.Run(ctx) }()
+	connect := func(id uint64) *fakeClient {
+		c := &fakeClient{nid: id}
+		h.Register(c)
+		for _, topic := range []wsmsg.Topic{wsmsg.TopicExecAccount, wsmsg.TopicExecOrders, wsmsg.TopicExecClosedOrders, wsmsg.TopicExecFills} {
+			h.Subscribe(c, topic)
+		}
+		syncHub(h)
+		return c
+	}
+	a, b := connect(1), connect(2)
+	account := func(period string) exec.AccountUpdate {
+		return exec.AccountUpdate{Account: exec.AccountSnapshot{Venue: "sim", Paper: &exec.PaperAccount{Period: period}}}
+	}
+	h.PublishExec(account("before"))
+	sim := exec.Order{Venue: "sim", ID: "sim-order", Symbol: "US.TEST"}
+	broker := exec.Order{Venue: "broker", ID: "broker-order", Symbol: "US.TEST"}
+	h.PublishExec(exec.OrderUpdate{Order: sim})
+	h.PublishExec(exec.ClosedOrderUpdate{ClosedOrder: exec.ClosedOrder{RowID: sim.ID, Order: sim}})
+	h.PublishExec(exec.ClosedOrderUpdate{ClosedOrder: exec.ClosedOrder{RowID: broker.ID, Order: broker}})
+	syncHub(h)
+	aStart, bStart := len(a.got()), len(b.got())
+
+	reset := account("after")
+	reset.PaperReset = true
+	h.PublishExec(reset)
+	h.PublishExec(exec.FillUpdate{Fill: exec.Fill{Venue: "sim", Symbol: "US.TEST", Qty: 1, Price: 5,
+		Paper: &exec.PaperExecution{ID: "new-fill", Period: "after"}}})
+	syncHub(h)
+	for _, frames := range [][][]byte{a.got()[aStart:], b.got()[bStart:]} {
+		gotAccount := false
+		gotFill := false
+		for _, frame := range frames {
+			kind, topic := decodeKindTopic(t, frame)
+			switch wsmsg.Topic(topic) {
+			case wsmsg.TopicExecAccount:
+				gotAccount = kind == "snapshot" && strings.Contains(string(frame), `"period":"after"`)
+			case wsmsg.TopicExecFills:
+				gotFill = true
+				if !gotAccount {
+					t.Fatalf("new fill arrived before the account cutover: %s", frame)
+				}
+			}
+			if strings.Contains(string(frame), "sim-order") {
+				t.Fatalf("reset republished an old order: %s", frame)
+			}
+		}
+		if !gotAccount || !gotFill {
+			t.Fatalf("window did not receive the reset and new fill: %q", frames)
+		}
+	}
+	reopened := connect(3)
+	snapshots := ""
+	for _, frame := range reopened.got() {
+		snapshots += string(frame)
+	}
+	if strings.Contains(snapshots, "sim-order") || !strings.Contains(snapshots, "broker-order") ||
+		!strings.Contains(snapshots, "new-fill") {
+		t.Fatalf("reconnect snapshots contain the wrong history: %s", snapshots)
+	}
+}
+
+func TestSimulatorResetFencesAccountAndPositionCoalescing(t *testing.T) {
+	h := newTestHub(clock.NewFake(time.UnixMilli(0)))
+	c := &queuedClient{fakeClient: fakeClient{nid: 1}, queue: newOutbox(16)}
+	h.clients[c] = map[wsmsg.Topic]bool{wsmsg.TopicExecAccount: true, wsmsg.TopicExecPositions: true}
+	project := func(period string, reset bool, qty float64) {
+		h.handleExec(exec.AccountUpdate{PaperReset: reset, Account: exec.AccountSnapshot{
+			Venue: "sim", Paper: &exec.PaperAccount{Period: period}, Equity: 10000 - qty,
+		}})
+		h.flushAcct()
+		if !reset {
+			h.handleExec(exec.PositionUpdate{Position: exec.Position{Venue: "sim", Symbol: "US.TEST", Qty: qty}})
+			h.broadcast(h.posLatest, false)
+		}
+	}
+	project("before", false, 1)
+	project("after", true, 0)
+	project("after", false, 2)
+	for _, want := range []struct{ kind, topic, payload string }{
+		{"delta", "exec.account", `"period":"before"`},
+		{"delta", "exec.positions", `"qty":1`},
+		{"snapshot", "exec.account", `"period":"after"`},
+		{"snapshot", "exec.positions", `"payload":[]`},
+		{"delta", "exec.account", `"equity":9998`},
+		{"delta", "exec.positions", `"qty":2`},
+	} {
+		frame, ok := c.queue.pop()
+		if !ok {
+			t.Fatalf("missing frame %+v", want)
+		}
+		kind, topic := decodeKindTopic(t, frame)
+		if kind != want.kind || topic != want.topic || !strings.Contains(string(frame), want.payload) {
+			t.Fatalf("got %s, want %+v", frame, want)
+		}
 	}
 }
 

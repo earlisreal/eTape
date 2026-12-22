@@ -201,11 +201,12 @@ eligibility and deadlines. Timing and liquidity can produce partial fills.
 
 The SQLite writer commits the execution events, positions, trade records and
 account checkpoint together. The execution core folds confirmed events in
-transaction order. Account heartbeat updates stay in memory. On reset,
-the old period's final fills and new funding commit together. Forced exits are
-available only through simulator Reset. See the
-[stock simulator plan](../../../docs/plans/2026-12-20-stock-paper-simulator.md)
-for pricing, recovery and verification cases.
+transaction order. Account heartbeat updates stay in memory. A balance reset
+clears the selected Simulator’s exposure and history in the transaction that
+funds a new account. The core rejects queued execution results for the former
+period and publishes the new account to connected windows. See the
+[Simulator reset plan](../../../docs/plans/2026-12-22-simulator-history-reset.md)
+and [fill model](../../../docs/plans/2026-12-20-stock-paper-simulator.md).
 
 ## Existing execution lifecycle
 

@@ -1,6 +1,7 @@
 // ui/src/chrome/panels/ExportTradesPopover.tsx
 import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { ExecStore } from "../../data/ExecStore";
 import type { Palette } from "../../render/palette";
 import type { ExportFillsResult } from "../../wire/contract";
 import type { ToastApi } from "../Toast";
@@ -18,6 +19,7 @@ const PRESETS: Array<{ value: Preset; label: string }> = [
 ];
 
 export interface ExportTradesPopoverProps {
+  exec: ExecStore;
   palette: Palette;
   anchor: HTMLElement | null;
   venue: string;
@@ -34,9 +36,15 @@ const WIDTH = 220;
 // comment): the trigger sits inside PanelFrame's overflow:hidden header
 // slot, so an absolutely-positioned child would be clipped.
 export function ExportTradesPopover(
-  { palette, anchor, venue, period, commands, toast, onClose }: ExportTradesPopoverProps,
+  { exec, palette, anchor, venue, period, commands, toast, onClose }: ExportTradesPopoverProps,
 ): JSX.Element | null {
   const ref = useRef<HTMLDivElement | null>(null);
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+  const isCurrent = () => mounted.current && exec.getSnapshot().accounts.get(venue)?.paper?.period === period;
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   const [preset, setPreset] = useState<Preset>("all");
   const [from, setFrom] = useState("");
@@ -63,6 +71,7 @@ export function ExportTradesPopover(
     void commands.sendQuery("ExportFills", {
       venue, ...(period ? { period } : {}), preset, from: preset === "custom" ? from : "", to: preset === "custom" ? to : "",
     }).then((payload) => {
+      if (!isCurrent()) return;
       const { csv, count } = payload as ExportFillsResult;
       if (!count) { toast.push({ level: "info", text: `No fills to export for ${venue}` }); return; }
       const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
@@ -75,6 +84,7 @@ export function ExportTradesPopover(
       URL.revokeObjectURL(url);
       onClose();
     }).catch((err: unknown) => {
+      if (!isCurrent()) return;
       toast.push({ level: "danger", text: `Export failed: ${err instanceof Error ? err.message : String(err)}` });
     });
   };

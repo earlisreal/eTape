@@ -530,7 +530,7 @@ func (c *Core) postHeldChild(ctx context.Context, b Broker, req OrderRequest) {
 	}
 	if req.Type == TypeMarket && req.Perpetual == nil && session.PhaseAt(c.clk.Now()) != session.RTH {
 		select {
-		case c.bevents <- OrderRejected{V: req.Venue, OID: req.ClientOrderID, Reason: "regular session ended before market order dispatch", Ts: c.now()}:
+		case c.bevents <- paperResponse(req.Venue, req.PaperPeriod, OrderRejected{V: req.Venue, OID: req.ClientOrderID, Reason: "regular session ended before market order dispatch", Ts: c.now()}):
 		case <-ctx.Done():
 		}
 		return
@@ -539,7 +539,7 @@ func (c *Core) postHeldChild(ctx context.Context, b Broker, req OrderRequest) {
 	if err != nil {
 		if req.Perpetual != nil && req.Perpetual.PositionID != "" && req.Type == TypeMarket && errors.Is(err, ErrPerpetualContractBusy) {
 			select {
-			case c.bevents <- HeldActivationOutcome{V: req.Venue, OID: req.ClientOrderID, Reason: err.Error(), Deferred: true}:
+			case c.bevents <- paperResponse(req.Venue, req.PaperPeriod, HeldActivationOutcome{V: req.Venue, OID: req.ClientOrderID, Reason: err.Error(), Deferred: true}):
 			case <-ctx.Done():
 			}
 			return
@@ -547,13 +547,13 @@ func (c *Core) postHeldChild(ctx context.Context, b Broker, req OrderRequest) {
 		var declined PerpetualSubmitDeclined
 		if errors.As(err, &declined) {
 			select {
-			case c.bevents <- OrderRejected{V: req.Venue, OID: req.ClientOrderID, Reason: declined.Error(), Ts: c.now()}:
+			case c.bevents <- paperResponse(req.Venue, req.PaperPeriod, OrderRejected{V: req.Venue, OID: req.ClientOrderID, Reason: declined.Error(), Ts: c.now()}):
 			case <-ctx.Done():
 			}
 			return
 		}
 		select {
-		case c.bevents <- HeldActivationOutcome{V: req.Venue, OID: req.ClientOrderID, Reason: err.Error()}:
+		case c.bevents <- paperResponse(req.Venue, req.PaperPeriod, HeldActivationOutcome{V: req.Venue, OID: req.ClientOrderID, Reason: err.Error()}):
 		case <-ctx.Done():
 		}
 		return

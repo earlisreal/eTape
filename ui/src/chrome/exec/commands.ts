@@ -73,6 +73,8 @@ export class OrderCommands {
   }
 
   async submit(args: SubmitOrderArgs, flash: string): Promise<void> {
+    const currentPeriod = () => this.d.exec.getSnapshot().accounts.get(args.venue)?.paper?.period;
+    const period = currentPeriod();
     let request = args;
     let custody = "";
     if (args.type === "STOP_LIMIT" || args.type === "LIMIT_IF_TOUCHED") {
@@ -90,6 +92,7 @@ export class OrderCommands {
         this.d.toast.push({ level: "danger", text: "Stop-limit route preview unavailable — order not sent." });
         return;
       }
+      if (period !== currentPeriod()) return;
       if (route?.route !== "ENGINE_HELD" && route?.route !== "NATIVE") {
         this.d.toast.push({ level: "danger", text: route?.reason || "Stop-limit route preview unavailable — order not sent." });
         return;
@@ -106,7 +109,8 @@ export class OrderCommands {
         ? args.type === "LIMIT_IF_TOUCHED" ? "LIT held by eTape — no broker order before trigger" : "Held by eTape — no broker protection; venue LIMIT only after trigger"
         : "broker-native stop-limit";
     }
-    const ack = await this.d.cmd.sendCommand("SubmitOrder", request);
+    const ack = await this.d.cmd.sendCommand("SubmitOrder", period ? { ...request, paperPeriod: period } : request);
+    if (period !== currentPeriod()) return;
     if (ack.ambiguous) {
       this.d.toast.push({ level: "warn", text: ambiguousText(args.venue) });
       return;

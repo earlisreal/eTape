@@ -266,12 +266,6 @@ func (q *queries) handleContext(ctx context.Context, name string, args json.RawM
 			out.Fills = append(out.Fills, fillRowToWire(row))
 		}
 		return out
-	case "QueryPaperPeriods":
-		var a wsmsg.PaperHistoryArgs
-		if json.Unmarshal(args, &a) != nil || a.Venue == "" {
-			return wsmsg.PaperPeriodsResult{Error: "Invalid simulator venue"}
-		}
-		return q.paperPeriods(ctx, a.Venue)
 	case "QueryPaperHistory":
 		var a wsmsg.PaperHistoryArgs
 		if json.Unmarshal(args, &a) != nil || a.Venue == "" || a.Period == "" {

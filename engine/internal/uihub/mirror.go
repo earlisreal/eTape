@@ -12,9 +12,8 @@ import (
 	"github.com/earlisreal/eTape/engine/internal/uihub/wsmsg"
 )
 
-// staged is one delta/snapshot frame the hub will broadcast. Snap is true only
-// for a mid-stream full-series indicator update (broadcast as kind:"snapshot");
-// every other staged frame is a delta.
+// staged is one delta/snapshot frame the hub will broadcast. Snap marks an
+// authoritative replacement within an existing subscription.
 type staged struct {
 	Topic   wsmsg.Topic
 	Key     string
@@ -323,7 +322,18 @@ func (m *mirror) applyExec(u exec.Update) []staged {
 		if v.CycleStartMs != 0 {
 			a = mapAccountUpdate(v)
 		}
-		if a.Paper != nil && (m.accounts[a.Venue].Paper == nil || m.accounts[a.Venue].Paper.Period != a.Paper.Period) {
+		previous := m.accounts[a.Venue].Paper
+		reset := a.Paper != nil && (v.PaperReset || previous != nil && previous.Period != a.Paper.Period)
+		if reset {
+			maps.DeleteFunc(m.orders, func(_ string, o wsmsg.Order) bool { return o.Venue == a.Venue })
+			maps.DeleteFunc(m.closedOrders, func(_ string, o wsmsg.ClosedOrder) bool { return o.Venue == a.Venue })
+			maps.DeleteFunc(m.positions, func(_ string, p exec.Position) bool { return string(p.Venue) == a.Venue })
+			if venue := m.venueStatus[a.Venue]; venue != nil {
+				venue.FlattenPending = false
+				venue.ProtectionWarnings = nil
+			}
+		}
+		if a.Paper != nil && (previous == nil || reset) {
 			m.fills = slices.DeleteFunc(m.fills, func(f wsmsg.Fill) bool {
 				return f.Venue == a.Venue && (f.Paper == nil || f.Paper.Period != a.Paper.Period)
 			})
@@ -333,7 +343,17 @@ func (m *mirror) applyExec(u exec.Update) []staged {
 		// Keep this for late-subscriber exec.status snapshots. Genuine status
 		// transitions publish their own exec.StatusUpdate below.
 		m.masterArmed = v.MasterArmed
-		return []staged{{Topic: wsmsg.TopicExecAccount, Key: a.Venue, Payload: a}}
+		frames := []staged{{Topic: wsmsg.TopicExecAccount, Key: a.Venue, Payload: a}}
+		if reset {
+			frames[0].Snap = true
+			frames = append(frames,
+				staged{Topic: wsmsg.TopicExecOrders, Payload: m.ordersPayload(), Snap: true},
+				staged{Topic: wsmsg.TopicExecClosedOrders, Payload: m.closedOrdersPayload(), Snap: true},
+				staged{Topic: wsmsg.TopicExecPositions, Payload: m.positionsPayload(), Snap: true},
+				staged{Topic: wsmsg.TopicExecStatus, Payload: m.execStatus()},
+			)
+		}
+		return frames
 	case exec.StatusUpdate:
 		m.masterArmed = v.MasterArmed
 		if vs := m.venueStatus[string(v.Venue)]; vs != nil {

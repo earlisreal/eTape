@@ -173,7 +173,8 @@ export function App({ workspaceName }: { workspaceName: string }): JSX.Element {
     // every catalog panel's topics up front. This over-subscribes slightly (topics
     // for panels the user never adds) but is correct and simple; a follow-up could
     // narrow this to the union of currently-mounted panels' topics.
-    const topics = new Set<TopicName>();
+    // The account snapshot establishes the Simulator period before fill history.
+    const topics = new Set<TopicName>(["exec.account"]);
     for (const def of Object.values(PANELS)) {
       def.topics.forEach((t) => topics.add(t));
     }

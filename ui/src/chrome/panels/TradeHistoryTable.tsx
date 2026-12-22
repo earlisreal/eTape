@@ -52,7 +52,7 @@ const SORT_ACCESSORS: Record<string, (r: ClosedTradeRow) => number | string | nu
 };
 
 export function TradeHistoryTable({
-  stores, palette, config, onConfigChange, venue, availableWidth, history, onOpenCycle,
+  stores, palette, config, onConfigChange, venue, availableWidth, history,
 }: {
   stores: PanelProps["stores"];
   palette: ReturnType<typeof useTheme>["palette"];
@@ -61,7 +61,6 @@ export function TradeHistoryTable({
   venue: string;
   availableWidth: number;
   history?: ClosedTradeRow[];
-  onOpenCycle?: (id: string) => void;
 }): JSX.Element {
   useSyncExternalStore((cb) => stores.trades.subscribe(cb), () => stores.trades.getSnapshot());
   const rows0 = history ?? stores.trades.trades().filter((r) => r.venue === venue);
@@ -102,7 +101,7 @@ export function TradeHistoryTable({
           <tbody>
             {rows.map((r) => (
               <tr key={r.seq} data-testid={`trade-${r.seq}`} style={{ textAlign: "center", borderTop: `1px solid ${palette.border}` }}>
-                <td data-column="symbol" style={{ padding: "2px 8px" }}>{r.paperCycle && onOpenCycle ? <button type="button" title="View executions" onClick={() => onOpenCycle(r.paperCycle!)}>{bareSymbol(r.symbol)}</button> : bareSymbol(r.symbol)}{r.forcedReset && <span title="Includes a forced reset exit"> · Forced reset</span>}</td>
+                <td data-column="symbol" style={{ padding: "2px 8px" }}>{bareSymbol(r.symbol)}{r.forcedReset && <span title="Includes a forced reset exit"> · Forced reset</span>}</td>
                 <td data-column="qty">{formatExecutionQuantity(r.qty, 4)}</td>
                 <td data-column="entryPrice">{formatPrice(r.entryPrice, quoteDecimals(r.entryPrice, 2))}</td>
                 <td data-column="exitPrice">{formatPrice(r.exitPrice, quoteDecimals(r.exitPrice, 2))}</td>

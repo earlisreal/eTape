@@ -14,6 +14,20 @@ interface TradeState {
 export class TradeStore extends ReactStore<TradeState> {
   private readonly seen = new Set<number>();
 
+  private readonly paperPeriods = new Map<string, string>();
+
+  setPaperPeriod(venue: string, period: string): void {
+    if (this.paperPeriods.get(venue) === period) return;
+    this.paperPeriods.set(venue, period);
+    const { trades } = this.getSnapshot();
+    const kept = trades.filter((trade) => {
+      if (trade.venue !== venue || trade.paperPeriod === period) return true;
+      this.seen.delete(trade.seq);
+      return false;
+    });
+    if (kept.length !== trades.length) this.set({ trades: kept });
+  }
+
   constructor() { super({ trades: [] }); }
 
   apply(m: SnapshotMsg | DeltaMsg): void {
@@ -24,6 +38,8 @@ export class TradeStore extends ReactStore<TradeState> {
     let changed = false;
     const trades = [...this.getSnapshot().trades];
     for (const row of rows) {
+      const period = this.paperPeriods.get(row.venue);
+      if (period && row.paperPeriod !== period) continue;
       if (this.seen.has(row.seq)) continue;
       this.seen.add(row.seq);
       trades.push(row);

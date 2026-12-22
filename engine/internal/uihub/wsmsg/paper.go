@@ -20,21 +20,9 @@ type PaperFill struct {
 	EvidenceMs  int64  `json:"evidenceMs,omitempty"`
 }
 
-type PaperPeriod struct {
-	ID        string `json:"id"`
-	StartedMs int64  `json:"startedMs"`
-	EndedMs   int64  `json:"endedMs,omitempty"`
-}
-
-type PaperPeriodsResult struct {
-	Periods []PaperPeriod `json:"periods"`
-	Error   string        `json:"error,omitempty"`
-}
-
 type PaperHistoryArgs struct {
 	Venue  string `json:"venue"`
 	Period string `json:"period"`
-	Cycle  string `json:"cycle,omitempty"`
 	Before int64  `json:"before,omitempty"`
 	Fills  bool   `json:"fills,omitempty"`
 }

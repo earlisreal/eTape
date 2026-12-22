@@ -5,7 +5,7 @@ import { Dialog } from "../controls/Dialog";
 import { Button } from "../controls/Button";
 import type { PanelProps } from "./registry";
 import { HoverButton } from "../controls/HoverButton";
-import type { ClosedOrder, Fill, Order, PaperHistoryResult, PaperPeriodsResult, PositionRow, Quote, TrailConfig } from "../../wire/contract";
+import type { ClosedOrder, Fill, Order, PaperHistoryResult, PositionRow, Quote, TrailConfig } from "../../wire/contract";
 import { TrailEditor } from "../exec/TrailEditor";
 import { useTheme } from "../ThemeProvider";
 import { useToasts } from "../Toast";
@@ -664,10 +664,9 @@ function paperFillLabel(fill: Fill): string {
   return paper.model === "book+tape" ? "Level 2 · Realistic" : "Level 2";
 }
 
-function PaperHistory({ venue, period, current, fillsOnly, commands, stores, palette, config, onConfigChange, availableWidth }: {
+function PaperHistory({ venue, period, fillsOnly, commands, stores, palette, config, onConfigChange, availableWidth }: {
   venue: string;
   period: string;
-  current: string;
   fillsOnly: boolean;
   commands: PanelProps["commands"];
   stores: PanelProps["stores"];
@@ -676,15 +675,14 @@ function PaperHistory({ venue, period, current, fillsOnly, commands, stores, pal
   onConfigChange: PanelProps["onConfigChange"];
   availableWidth: number;
 }): JSX.Element {
-  const [cycle, setCycle] = useState("");
   const [page, setPage] = useState<PaperHistoryResult>();
   const [request, setRequest] = useState(0);
   const [before, setBefore] = useState(0);
   const [loading, setLoading] = useState(true);
-  const fills = fillsOnly || period === "legacy" || !!cycle;
+  const fills = fillsOnly;
   useEffect(() => {
     let live = true;
-    void commands.sendQuery("QueryPaperHistory", { venue, period, cycle, before, fills })
+    void commands.sendQuery("QueryPaperHistory", { venue, period, before, fills })
       .then((raw) => {
         if (!live) return;
         const result = raw as PaperHistoryResult;
@@ -697,31 +695,23 @@ function PaperHistory({ venue, period, current, fillsOnly, commands, stores, pal
       .catch(() => { if (live) setPage({ trades: [], fills: [], error: "Could not load simulator history" }); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, [commands, venue, period, cycle, before, fills, request]);
+  }, [commands, venue, period, before, fills, request]);
   useEffect(() => {
-    if (period !== current) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const off = stores.fills.onNewFill((fill) => {
-      if (fill.paper?.period !== current || timer !== undefined) return;
+      if (fill.venue !== venue || fill.paper?.period !== period || timer !== undefined) return;
       timer = setTimeout(() => { timer = undefined; setBefore(0); setRequest((n) => n + 1); }, 150);
     });
     return () => { off(); clearTimeout(timer); };
-  }, [stores.fills, period, current]);
-  const openCycle = (id: string) => {
-    setPage(undefined);
-    setCycle(id);
-    setLoading(true);
-    setBefore(0);
-  };
+  }, [stores.fills, venue, period]);
   return <>
-    {cycle && <button type="button" onClick={() => openCycle("")}>Back to trades</button>}
     {page?.error && <span role="alert">{page.error}</span>}
     {loading && !page && <span role="status">Loading simulator history…</span>}
     {fills
       ? <FillsTable stores={stores} palette={palette} venue={venue} cycleStartMs={0} config={config}
         onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.fills ?? []} />
       : <TradeHistoryTable stores={stores} palette={palette} venue={venue} config={config}
-        onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.trades ?? []} onOpenCycle={openCycle} />}
+        onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.trades ?? []} />}
     {!!page?.before && <button type="button" disabled={loading} onClick={() => { setLoading(true); setBefore(page.before!); }}>Load older</button>}
   </>;
 }
@@ -783,17 +773,6 @@ export function AccountPanel({ config, stores, commands, onConfigChange, linkGro
   const [activeTab, setActiveTab] = useState<Tab>(() => config.settings.tab === "history" || config.settings.tab === "fills" ? config.settings.tab : "positions");
   const selectedAccount = stores.exec.accounts().find((a) => a.venue === venue);
   const paperPeriod = selectedAccount?.paper?.period;
-  const [archive, setArchive] = useState<{ venue: string; current: string; selected: string }>();
-  const [paperPeriods, setPaperPeriods] = useState<PaperPeriodsResult>();
-  const selectedPeriod = archive?.venue === venue && archive.current === paperPeriod ? archive.selected : paperPeriod;
-  useEffect(() => {
-    if (!paperPeriod || activeTab !== "history") return;
-    let live = true;
-    void commands.sendQuery("QueryPaperPeriods", { venue }).then((raw) => {
-      if (live) setPaperPeriods(raw as PaperPeriodsResult);
-    }).catch(() => { if (live) setPaperPeriods({ periods: [], error: "Could not load past periods" }); });
-    return () => { live = false; };
-  }, [venue, paperPeriod, activeTab, commands]);
   const accountCycleStart = selectedAccount?.cycleStartMs ?? 0;
   const [fillCycleStart, setFillCycleStart] = useState(accountCycleStart);
   useEffect(() => {
@@ -881,29 +860,21 @@ export function AccountPanel({ config, stores, commands, onConfigChange, linkGro
           <div style={{ flex: 1 }} />
           {activeTab === "history" && (
             <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "0 8px" }}>
-              {paperPeriod && <select aria-label="Trading period" value={selectedPeriod} onChange={(event) => setArchive({ venue, current: paperPeriod, selected: event.target.value })}>
-                <option value={paperPeriod}>Current period</option>
-                {paperPeriods?.periods?.filter((p) => p.endedMs && p.id !== paperPeriod).map((p) => <option key={p.id} value={p.id}>
-                  {formatEtDateTime(p.startedMs)} – {formatEtDateTime(p.endedMs!)} ET
-                </option>)}
-                <option value="legacy">Legacy history</option>
-              </select>}
-              {paperPeriod && paperPeriods?.error && <span role="status">{paperPeriods.error}</span>}
               <HoverButton ref={exportBtnRef} data-testid="acct-export" className="ctl mono" aria-haspopup="menu" aria-expanded={exportOpen}
                 onClick={() => setExportOpen((v) => !v)} style={{ background: "transparent" }}>
                 Export
               </HoverButton>
               {exportOpen && (
-                <ExportTradesPopover palette={palette} anchor={exportBtnRef.current} venue={venue} period={selectedPeriod} commands={commands} toast={toast}
+                <ExportTradesPopover key={JSON.stringify([venue, paperPeriod])} exec={stores.exec} palette={palette} anchor={exportBtnRef.current} venue={venue} period={paperPeriod} commands={commands} toast={toast}
                   onClose={() => setExportOpen(false)} />
               )}
             </div>
           )}
         </div>
         {activeTab === "positions" ? <PositionsTable stores={stores} commands={commands} oc={oc} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} extBufferPct={extBufferPct} onOpenSymbol={openPositionSymbol} availableWidth={width} />
-          : paperPeriod && selectedPeriod ? <PaperHistory key={`${venue}:${activeTab}:${paperPeriod}:${selectedPeriod}`}
-            venue={venue} period={activeTab === "history" ? selectedPeriod : paperPeriod} fillsOnly={activeTab === "fills"}
-            current={paperPeriod} commands={commands} stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} availableWidth={width} />
+          : paperPeriod ? <PaperHistory key={`${venue}:${activeTab}:${paperPeriod}`}
+            venue={venue} period={paperPeriod} fillsOnly={activeTab === "fills"}
+            commands={commands} stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} availableWidth={width} />
           : activeTab === "history" ? <TradeHistoryTable stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} availableWidth={width} />
           : <FillsTable stores={stores} palette={palette} venue={venue} cycleStartMs={fillCycleStart} config={config} onConfigChange={onConfigChange} availableWidth={width} />}
       </div>

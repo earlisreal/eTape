@@ -1,6 +1,8 @@
 # Persistent stock paper account and realistic fills
 
-Approved on 2026-12-20. Implemented in eTape.
+Approved on 2026-12-20. Implemented in eTape. The
+[Simulator reset plan](2026-12-22-simulator-history-reset.md) supersedes the
+history and reset behavior below.
 
 Practice in eTape’s built-in U.S. stock Simulator using live OpenD data.
 Keep the account until an explicit reset, make resting limits respond to

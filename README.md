@@ -404,16 +404,18 @@ uses eligible Time & Sales prints to estimate how much volume trades ahead of
 resting limits. The estimate uses aggregate depth and can differ from a broker
 fill. Open Orders shows the estimated shares ahead and data waits.
 
-The Account panel shows **Total P&L** since the last reset and **Day P&L**.
-Cash, positions, average cost and executions survive restart. Working simulator orders are canceled at
-startup, so review protection on any restored position. New accounts start
-from the configured balance. Previous fills remain in **Legacy history**.
+The Account panel shows **Total P&L** since funding or reset and **Day P&L**.
+Cash, positions, average cost, and executions survive restart. Working Simulator
+orders are canceled at startup, so review protection on any restored position.
+**Trade History**, **Fills**, and **Export** show activity since funding or
+reset. Double-click an open position to focus its symbol in linked panels.
 
-**Reset balance** cancels simulator orders and closes remaining positions. It
-uses available book liquidity first, then records a **Forced reset** execution
-for any remaining shares. These exits appear in archived P&L and export. In
-**Account → Trade History**, choose a period to inspect or export executions.
-The CSV preserves its Generic CSV columns and adds simulator execution details.
+**Reset balance** cancels the selected Simulator’s orders and protection,
+clears its positions, and restores the configured starting balance. Confirming
+permanently deletes its order, trade, and fill history, including old archives
+and legacy records. Chart execution markers clear across open windows. Use
+**Flatten** or **Flatten All** to close positions and keep the executions.
+The CSV preserves its Generic CSV columns and adds Simulator execution details.
 Repeated imports through eJournal's current Generic CSV importer can duplicate
 fills.
 
