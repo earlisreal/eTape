@@ -137,7 +137,7 @@ export function TVDrawingRail({ chrome, activeTool, hideAll, symbol, stylesReady
 
   return (
     <div ref={railRef} data-drawing-ui="true" onPointerDown={(e) => e.stopPropagation()}
-      style={{ position: "absolute", ...place, zIndex: 6, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2,
+      style={{ position: "absolute", ...place, zIndex: 6, display: "flex", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 2,
         width: "max-content", maxWidth: "100%", boxSizing: "border-box",
         background: chrome.surface, border: `1px solid ${chrome.border}`, borderRadius: TV_GEOM.radius, padding: 3,
         font: `${TV_GEOM.uiFont}px ${TV_FONT}`, boxShadow: "0 2px 10px rgba(0,0,0,.12)" }}>

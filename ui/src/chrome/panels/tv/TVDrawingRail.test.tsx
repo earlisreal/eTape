@@ -6,6 +6,11 @@ import { TVDrawingRail } from "./TVDrawingRail";
 import { getTvChrome } from "../../../render/chart/tvTheme";
 
 afterEach(cleanup);
+// jsdom has no layout observer. Actual resize behavior is covered in Chromium.
+vi.stubGlobal("ResizeObserver", class {
+  observe(): void {}
+  disconnect(): void {}
+});
 const chrome = getTvChrome("light");
 
 // jsdom/cssstyle normalizes hex assignments to rgb() on readback; run every
@@ -82,6 +87,26 @@ describe("TVDrawingRail", () => {
     const rail = container.querySelector("[data-drawing-ui]") as HTMLDivElement;
     expect(rail.style.left).toBe("33px");
     expect(rail.style.top).toBe("44px");
+  });
+
+  it("keeps the saved position when dragging is canceled or the chart closes", () => {
+    const onPosChange = vi.fn();
+    const { container, unmount } = render(<TVDrawingRail {...base} initialPos={{ x: 33, y: 44 }} onPosChange={onPosChange} />);
+    const rail = container.querySelector("[data-drawing-ui]") as HTMLDivElement;
+    const grip = screen.getByLabelText("move toolbar");
+    const startDrag = () => {
+      fireEvent(grip, new MouseEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 50 }));
+      fireEvent(grip, new MouseEvent("pointermove", { bubbles: true, clientX: 140, clientY: 90 }));
+    };
+    startDrag();
+    fireEvent(grip, new MouseEvent("pointercancel", { bubbles: true }));
+    expect(rail.style.left).toBe("33px");
+    expect(rail.style.top).toBe("44px");
+    expect(onPosChange).not.toHaveBeenCalled();
+
+    startDrag();
+    unmount();
+    expect(onPosChange).not.toHaveBeenCalled();
   });
 
   it("has no flyout — trend line, horizontal line, and extended line are flat buttons", () => {
