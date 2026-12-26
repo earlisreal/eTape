@@ -9,6 +9,7 @@ test("captured profile settings, passive chart gestures and unsupported modes", 
   const workspace = "e2e-volume-profile";
   const now = Date.parse("2026-10-09T14:30:05Z");
   let queries = 0;
+  let sequence = 0;
   let mode = "live";
   const subscriptions: string[] = [];
   await page.clock.setFixedTime(now);
@@ -22,6 +23,10 @@ test("captured profile settings, passive chart gestures and unsupported modes", 
           name: workspace, layoutVersion: WORKSPACE_LAYOUT_VERSION, layout: null,
           panels: [{ id: "profile-chart", panelId: "chart", group: null, settings: { symbol: "US.TEST", timeframe: "1m", indicators: [{ instanceId: "profile-chart:VOLUME_PROFILE", type: "VOLUME_PROFILE", params: { rows: 100, valueArea: 70 }, placement: "left" }] } }],
         } }));
+      } else if (message.kind === "command" && message.name === "EnsureSymbol" && (message.args as { symbol: string }).symbol === "US.TEST") {
+        socket.send(JSON.stringify({ kind: "ack", corrId: message.corrId, status: "accepted" }));
+        socket.send(JSON.stringify({ kind: "delta", topic: "sys.events",
+          payload: { seq: ++sequence, ts: new Date(now).toISOString(), kind: "chart-ready", detail: "US.TEST" } }));
       } else if (message.kind === "query" && message.name === "QueryChartWindow") {
         const { symbol, timeframe } = message.args as QueryChartWindowArgs;
         const span = timeframeToMs(timeframe as Timeframe);
@@ -52,12 +57,12 @@ test("captured profile settings, passive chart gestures and unsupported modes", 
   const frame = host.locator("xpath=ancestor::*[@role='region'][1]");
   const row = frame.getByTestId("legend-row-profile-chart:VOLUME_PROFILE");
   const value = frame.getByTestId("legend-profile-profile-chart:VOLUME_PROFILE");
-  await expect(value).toContainText("Partial · Captured 75 · POC 12.500");
+  await expect(value).toContainText("Partial · Captured 75 · POC 12.500 · VAH 13.000 · VAL 11.000");
   await row.hover();
   await frame.getByRole("button", { name: "settings profile-chart:VOLUME_PROFILE", exact: true }).click();
   await page.getByLabel("Placement", { exact: true }).selectOption("right");
   await page.getByRole("button", { name: "Ok", exact: true }).click();
-  await expect(value).toContainText("POC 12.500");
+  await expect(value).toContainText("POC 12.500 · VAH 13.000 · VAL 11.000");
   await host.screenshot({ path: test.info().outputPath("volume-profile-right.png") });
   const box = (await host.boundingBox())!;
   const before = queries;
