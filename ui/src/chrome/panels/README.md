@@ -54,7 +54,9 @@ and Dollar Turnover retain their existing formats. Formatting never changes
 stored values, numeric sorting, or exported trade data.
 Open QTY remains the remaining share count when available; Closed QTY is the
 original quantity alongside FILLED and AVG FILL. TIME shows submitted time
-for Open Orders and closed time for Closed Orders. Both show
+for Open Orders and each order leg's close time for Closed Orders. The
+Closed Orders time stays tied to that leg when linked protection or the
+Position Cycle is updated. Both tables show
 `HH:MM:SS` for the current US Eastern calendar date and `MM/DD HH:MM:SS`
 otherwise, with the full timestamp on hover. The date display refreshes at
 minute boundaries; timestamp columns widen when dates are needed, including

@@ -250,6 +250,82 @@ test("account order columns merge limit prices with compact headers and ET dates
   }
 });
 
+test("closed order times sort through a linked exit and history reload", async ({ page }) => {
+  const entryAt = Date.parse("2026-11-17T14:07:18Z");
+  const exitAt = entryAt + 37_000;
+  await page.addInitScript((now) => { Date.now = () => now; }, exitAt);
+  const entry: Order = {
+    venue: "sim-paper", id: "entry", symbol: "US.AAPL", side: "BUY", type: "LIMIT", tif: "DAY", session: "EXTENDED",
+    qty: 100, executedQty: 100, leavesQty: 0, limitPrice: 10, stopPrice: 0, avgFillPrice: 10,
+    status: "FILLED", rejectReason: "", replacesId: "", createdMs: entryAt - 1000, updatedMs: entryAt,
+  };
+  const stop: Order = { ...entry, id: "stop", side: "SELL", type: "STOP_LIMIT", stopPrice: 9.5, updatedMs: exitAt };
+  const fills: Fill[] = [entry, stop].map((order) => ({
+    venue: order.venue, orderId: order.id, symbol: order.symbol, side: order.side,
+    qty: order.executedQty, price: order.avgFillPrice, tsMs: order.updatedMs,
+  }));
+  let closed = [entry];
+  let publishExit: (() => void) | undefined;
+  let publishHistory: ((orders: Order[]) => void) | undefined;
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    publishHistory = (orders) => socket.send(JSON.stringify({
+      kind: "snapshot", topic: "exec.closedOrders", payload: orders,
+    }));
+    publishExit = () => {
+      closed = [entry, stop];
+      socket.send(JSON.stringify({ kind: "delta", topic: "exec.closedOrders", payload: stop }));
+      socket.send(JSON.stringify({ kind: "delta", topic: "exec.orders", payload: { ...entry, updatedMs: exitAt + 1 } }));
+      socket.send(JSON.stringify({ kind: "delta", topic: "exec.closedOrders", payload: entry }));
+    };
+    server.onMessage((message) => {
+      if (typeof message !== "string") { socket.send(message); return; }
+      const frame = JSON.parse(message);
+      if (frame.topic === "exec.account") {
+        socket.send(JSON.stringify({ kind: "delta", topic: "exec.account", key: entry.venue, payload: {
+          venue: entry.venue, equity: 100_000, availableCash: 100_000, buyingPower: 100_000,
+          dayPnl: 0, realized: 0, tsMs: exitAt,
+          paper: { period: "fixture", startedMs: entryAt, funding: 100_000, total: 0, realized: 0, unrealized: 0 },
+        } }));
+        return;
+      }
+      if (frame.kind === "snapshot" && frame.topic === "exec.closedOrders") frame.payload = closed;
+      socket.send(JSON.stringify(frame));
+    });
+    socket.onMessage((message) => {
+      if (typeof message === "string") {
+        const frame = JSON.parse(message);
+        if (frame.kind === "query" && frame.name === "QueryPaperHistory") {
+          socket.send(JSON.stringify({ kind: "result", corrId: frame.corrId, payload: { trades: [], fills } }));
+          return;
+        }
+      }
+      server.send(message);
+    });
+  });
+  await addAccountPanel(page);
+  await page.getByRole("button", { name: "link group", exact: true }).click();
+  await page.getByRole("button", { name: "Blue group", exact: true }).click();
+  await page.getByTestId("acct-venue").selectOption("sim-paper");
+  const tab = page.getByTestId("closed-orders-tab");
+  const table = page.getByTestId("closed-orders-table");
+  const times = table.locator('tbody [data-column="updatedMs"]');
+  await tab.click();
+  await expect(times).toHaveText(["09:07:18"]);
+  expect(publishExit).toBeDefined();
+  publishExit?.();
+  await expect(times).toHaveText(["09:07:55", "09:07:18"]);
+  await table.getByRole("columnheader", { name: "Closed (US Eastern)" }).click();
+  await expect(times).toHaveText(["09:07:18", "09:07:55"]);
+  await page.getByRole("button", { name: "Fills", exact: true }).click();
+  const fillTimes = page.getByTestId("fills-table").locator('tbody [data-column="time"]');
+  await expect(fillTimes).toHaveText(["09:07:55", "09:07:18"]);
+  publishHistory?.([]);
+  await expect(times).toHaveCount(0);
+  publishHistory?.(closed);
+  await expect(times).toHaveText(["09:07:18", "09:07:55"]);
+});
+
 test("sub-dollar prices fit all Account tables at normal and minimum column widths", async ({ page }, testInfo) => {
   const now = Date.now();
   const order: Order = {

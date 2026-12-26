@@ -37,6 +37,12 @@ func (p *closedOrders) apply(ev Event, seq int64) []ClosedOrder {
 			if o.Working() {
 				p.active[o.ID] = o
 			} else {
+				// A risk snapshot can refresh a terminal leg's details long after it closed.
+				_, wasWorking := p.active[o.ID]
+				previous := p.rows[o.ID].Order
+				if !wasWorking && previous.Venue == o.Venue && previous.Status == o.Status && previous.UpdatedMs > 0 {
+					o.UpdatedMs = previous.UpdatedMs
+				}
 				delete(p.active, o.ID)
 				rows = append(rows, p.close(o, o.ID))
 			}
@@ -122,7 +128,7 @@ func (p *closedOrders) fill(e OrderFilled) []ClosedOrder {
 	if !ok {
 		old := p.rows[e.F.OrderID].Order
 		if old.Venue == e.F.Venue && keepsCanceledAfterFill(old, e) {
-			old.ExecutedQty, old.LeavesQty, old.AvgFillPrice, old.UpdatedMs = e.CumQty, 0, e.AvgPrice, e.F.TsMs
+			old.ExecutedQty, old.LeavesQty, old.AvgFillPrice = e.CumQty, 0, e.AvgPrice
 			return []ClosedOrder{p.close(old, old.ID)}
 		}
 		o = Order{Venue: e.F.Venue, ID: e.F.OrderID, Symbol: e.F.Symbol, Side: e.F.Side, CreatedMs: e.F.TsMs}

@@ -156,6 +156,7 @@ type Core struct {
 	positionOpens        *RoundTripAggregator
 	cycles               *cycleProjection
 	closed               *closedOrders
+	closedRecoveryCutoff int64
 	heldDemand           HeldDemandController
 	printHealthy         bool
 	lastPrintGapMs       int64
@@ -365,6 +366,9 @@ func isEngineOrderID(id string) bool { return strings.HasPrefix(id, "ET") }
 // Run.
 func (c *Core) Recover(ctx context.Context) error {
 	c.closed = newClosedOrders()
+	cutoffMs := session.PoolDay(c.clk.Now()) * 1000
+	c.closedRecoveryCutoff = cutoffMs
+	defer func() { c.closedRecoveryCutoff = 0 }()
 	fromMs := session.DayMs(c.now())
 	envs, err := c.store.ReadExecEventsSince(fromMs)
 	if err != nil {
@@ -425,7 +429,6 @@ func (c *Core) Recover(ctx context.Context) error {
 	if err := c.recoverHeldPerpetualRejections(perpetualOutcomes); err != nil {
 		return err
 	}
-	cutoffMs := session.PoolDay(c.clk.Now()) * 1000
 	var history []EventEnvelope
 	if hs, ok := c.store.(closedHistoryStore); ok {
 		history, err = hs.ReadExecOrderHistoriesSince(cutoffMs)
@@ -438,7 +441,14 @@ func (c *Core) Recover(ctx context.Context) error {
 			return err
 		}
 	}
-	for _, env := range history {
+	// Recovery can update an older risk entry when only its linked stop was
+	// touched after the cutoff. Retain the entry's close from the startup replay.
+	history = append(history, envs...)
+	sort.SliceStable(history, func(i, j int) bool { return history[i].Seq < history[j].Seq })
+	for i, env := range history {
+		if i > 0 && env.Seq == history[i-1].Seq {
+			continue
+		}
 		ev, err := DecodeEvent(env.Kind, env.Payload)
 		if err != nil {
 			return err
@@ -978,7 +988,9 @@ func (c *Core) foldEvent(ev Event, src Source, seq int64) error {
 		c.applyPositionFill(filled, prior, hadPrior)
 	}
 	for _, row := range c.closed.apply(ev, seq) {
-		c.emit(ClosedOrderUpdate{ClosedOrder: row})
+		if c.closedRecoveryCutoff == 0 || row.Order.UpdatedMs >= c.closedRecoveryCutoff {
+			c.emit(ClosedOrderUpdate{ClosedOrder: row})
+		}
 	}
 	c.emitForEvent(ev)
 	if filled, ok := ev.(OrderFilled); ok {

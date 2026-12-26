@@ -210,6 +210,10 @@ and [fill model](../../../docs/plans/2026-12-20-stock-paper-simulator.md).
 
 ## Existing execution lifecycle
 
+Closed Orders projects a terminal order leg's close time in its `UpdatedMs`
+field. Later risk snapshots can refresh the row's details. The projection
+keeps the terminal timestamp for sorting and the 20:00 ET startup cutoff.
+
 Broker-neutral lifecycle, gates, routing, reconciliation, and round-trip
 tracking. Link Groups choose the execution venue; there is no runtime global
 venue fallback. The account poller requests every configured live venue for

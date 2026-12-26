@@ -58,8 +58,10 @@ func TestStockRiskFlatCancelsPartialEntryAndClosesProvenLateFill(t *testing.T) {
 	stop := waitOrder(t, c, entry.RiskEntry.StopID, func(o Order) bool { return o.LeavesQty == 40 })
 	b.ev <- BrokerPosition{Position: Position{Venue: "v", Symbol: "AAPL"}}
 	waitOrder(t, c, stop.ID, func(o Order) bool { return o.Status == StatusCanceled })
-	waitOrder(t, c, entry.ID, func(o Order) bool { return o.Status == StatusCanceled })
+	canceledAt := waitOrder(t, c, entry.ID, func(o Order) bool { return o.Status == StatusCanceled }).UpdatedMs
+	clk.Advance(time.Second)
 	fill.F.Qty, fill.CumQty, fill.LeavesQty = 5, 45, 55
+	fill.F.TsMs = clk.Now().UnixMilli()
 	fill.PositionExecID = "late-fill"
 	b.ev <- fill
 	b.ev <- fill
@@ -73,6 +75,9 @@ history:
 				canceled := row.ClosedOrder.Order
 				if canceled.Status != StatusCanceled || canceled.Action == nil || canceled.Action.Phase != ActionConfirmed {
 					t.Fatalf("wrong late fill history: %+v", canceled)
+				}
+				if canceled.UpdatedMs != canceledAt {
+					t.Fatalf("close time after late fill = %d, want cancellation time %d", canceled.UpdatedMs, canceledAt)
 				}
 				break history
 			}
