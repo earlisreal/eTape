@@ -8,7 +8,7 @@
 // There is deliberately no "cursor" tool button: committing a drawing already
 // reverts to select (TradingView behavior, interaction.ts), Esc cancels an armed
 // tool, and re-clicking the armed tool's button toggles back to select.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import { TV_FONT, TV_GEOM, type TvChrome } from "../../../render/chart/tvTheme";
 import type { Tool } from "../../../render/chart/drawings/interaction";
@@ -16,7 +16,7 @@ import { IconGrip, IconTrend, IconHLine, IconExtended, IconRect, IconMeasure, Ic
 import { HoverButton } from "../../controls/HoverButton";
 import { IconBell } from "./tvIcons";
 import { Button } from "../../controls/Button";
-import { useDismissibleLayer } from "../../controls/useDismissibleLayer";
+import { Dialog } from "../../controls/Dialog";
 
 export interface RailPos { x: number; y: number }
 
@@ -33,14 +33,33 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(Math.max(v, lo), M
 
 export function TVDrawingRail({ chrome, activeTool, hideAll, symbol, stylesReady, onSelectTool, onToggleHideAll, hasSelection, onDeleteSelection, onClearAll, initialPos, onPosChange,alertArmed,onAlertTool }: TVDrawingRailProps): JSX.Element {
   const [confirm, setConfirm] = useState(false);
-  const confirmRef = useRef<HTMLDivElement>(null);
-  const trashRef = useRef<HTMLButtonElement>(null);
-  useDismissibleLayer(confirmRef, () => setConfirm(false), { enabled: confirm, anchor: trashRef.current });
-  const [pos, setPos] = useState<RailPos | null>(initialPos ?? null);
+  const [pos, setPos] = useState<RailPos | null>(() =>
+    initialPos && Number.isFinite(initialPos.x) && Number.isFinite(initialPos.y) ? initialPos : null,
+  );
   const railRef = useRef<HTMLDivElement | null>(null);
+  const [bounds, setBounds] = useState<RailPos | null>(null);
   const dragRef = useRef<{ dx: number; dy: number } | null>(null);
-  const posRef = useRef<RailPos | null>(pos);
   const bare = symbol.replace(/^US\./, "");
+
+  useLayoutEffect(() => {
+    const rail = railRef.current;
+    const host = rail?.parentElement;
+    if (!rail || !host) return;
+
+    const measure = () => {
+      const hostRect = host.getBoundingClientRect();
+      const railRect = rail.getBoundingClientRect();
+      if (!hostRect.width || !hostRect.height || !railRect.width || !railRect.height) return;
+      const x = Math.max(0, hostRect.width - railRect.width);
+      const y = Math.max(0, hostRect.height - railRect.height);
+      setBounds(current => current?.x === x && current.y === y ? current : { x, y });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(host);
+    observer.observe(rail, { box: "border-box" });
+    return () => observer.disconnect();
+  }, []);
 
   const btn = (active: boolean): CSSProperties => ({ width: TV_GEOM.iconBtn, height: TV_GEOM.iconBtn, display: "grid",
     placeItems: "center", background: active ? chrome.hover : "transparent", border: "none", borderRadius: TV_GEOM.radius,
@@ -51,11 +70,6 @@ export function TVDrawingRail({ chrome, activeTool, hideAll, symbol, stylesReady
   // grey/text overlay. Never leave hoverStyle undefined — HoverButton's default
   // overlay is the *app* palette, which is wrong for the TV island.
   const toolHover = (active: boolean): CSSProperties => ({ background: chrome.hover, color: active ? chrome.accent : chrome.text });
-  // Popovers hang below the horizontal bar (they used to fly out to the right of
-  // the old vertical rail).
-  const popover: CSSProperties = { position: "absolute", left: 0, top: TV_GEOM.iconBtn + 6, zIndex: 20, background: chrome.surface,
-    border: `1px solid ${chrome.border}`, borderRadius: TV_GEOM.radius, boxShadow: "0 6px 20px rgba(0,0,0,.2)", padding: 4 };
-
   // Re-click of the armed tool disarms back to select — the only affordance for
   // it now that the explicit cursor button is gone.
   const toggleTool = (t: Tool, active: boolean) => onSelectTool(active ? "select" : t);
@@ -67,46 +81,64 @@ export function TVDrawingRail({ chrome, activeTool, hideAll, symbol, stylesReady
   // alive when the cursor outruns the 14px grip). Position is clamped to the
   // host so the bar can't be lost off-canvas; only drag end reports upward
   // (persisting every mousemove would spam workspace saves).
-  const endDragRef = useRef<(() => void) | null>(null);
-  useEffect(() => () => endDragRef.current?.(), []);
+  const cleanupDragRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => cleanupDragRef.current?.(), []);
   const onGripDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     const rail = railRef.current;
     if (!rail) return;
+    cleanupDragRef.current?.();
     const r = rail.getBoundingClientRect();
     const drag = { dx: e.clientX - r.left, dy: e.clientY - r.top };
     dragRef.current = drag;
+    let next: RailPos | null = null;
     const move = (ev: PointerEvent) => {
       const host = railRef.current?.parentElement;
       if (!railRef.current || !host) return;
       const hr = host.getBoundingClientRect();
       const rr = railRef.current.getBoundingClientRect();
-      const next = {
+      next = {
         x: clamp(ev.clientX - hr.left - drag.dx, 0, hr.width - rr.width),
         y: clamp(ev.clientY - hr.top - drag.dy, 0, hr.height - rr.height),
       };
-      posRef.current = next;
       setPos(next);
     };
-    const up = () => {
-      endDragRef.current = null;
+    const cleanup = () => {
+      cleanupDragRef.current = null;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", cancel);
       dragRef.current = null;
-      if (posRef.current) onPosChange?.(posRef.current);
     };
-    endDragRef.current = up;
+    const up = () => {
+      cleanup();
+      if (next) onPosChange?.(next);
+    };
+    const cancel = () => {
+      cleanup();
+      setPos(pos);
+    };
+    cleanupDragRef.current = cleanup;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", cancel);
     e.preventDefault();
   };
 
-  const place: CSSProperties = pos
+  // Keep the saved position so enlarging a panel restores the trader's placement.
+  let place: CSSProperties = pos
     ? { top: pos.y, left: pos.x }
     : { top: 8, left: "50%", transform: "translateX(-50%)" };
+  if (bounds) {
+    place = {
+      top: clamp(pos?.y ?? 8, 0, bounds.y),
+      left: clamp(pos?.x ?? bounds.x / 2, 0, bounds.x),
+    };
+  }
 
   return (
     <div ref={railRef} data-drawing-ui="true" onPointerDown={(e) => e.stopPropagation()}
-      style={{ position: "absolute", ...place, zIndex: 6, display: "flex", flexDirection: "row", alignItems: "center", gap: 2,
+      style={{ position: "absolute", ...place, zIndex: 6, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 2,
+        width: "max-content", maxWidth: "100%", boxSizing: "border-box",
         background: chrome.surface, border: `1px solid ${chrome.border}`, borderRadius: TV_GEOM.radius, padding: 3,
         font: `${TV_GEOM.uiFont}px ${TV_FONT}`, boxShadow: "0 2px 10px rgba(0,0,0,.12)" }}>
       <div aria-label="move toolbar" title="Move toolbar" role="button" onPointerDown={onGripDown}
@@ -134,18 +166,16 @@ export function TVDrawingRail({ chrome, activeTool, hideAll, symbol, stylesReady
       <HoverButton aria-label="hide all drawings" title={hideAll ? "Show all drawings" : "Hide all drawings"} aria-pressed={hideAll} style={btn(hideAll)} hoverStyle={toolHover(hideAll)} onClick={onToggleHideAll}>
         {hideAll ? <IconEyeOff size={16} /> : <IconEye size={16} />}
       </HoverButton>
-      <div style={{ position: "relative" }}>
-        <HoverButton ref={trashRef} aria-label="delete" title="Clear all drawings" style={btn(false)} hoverStyle={toolHover(false)} onClick={onTrash}><IconTrash size={16} /></HoverButton>
-        {confirm && (
-          <div ref={confirmRef} className="popover" role="dialog" aria-label="Clear drawings" style={{ ...popover, left: "auto", right: 0, padding: 10, width: 220 }}>
-            <div style={{ marginBottom: 8 }}>Clear all drawings for {bare}?</div>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-              <Button title="Cancel" onClick={() => setConfirm(false)}>Cancel</Button>
-              <Button variant="danger" title="Clear" onClick={() => { setConfirm(false); onClearAll(); }}>Clear</Button> {/* confirm-external: the containing popover asks for confirmation. */}
-            </div>
-          </div>
-        )}
-      </div>
+      <HoverButton aria-label="delete" title="Clear all drawings" style={btn(false)} hoverStyle={toolHover(false)} onClick={onTrash}><IconTrash size={16} /></HoverButton>
+      {confirm && (
+        <Dialog title="Clear drawings" onClose={() => setConfirm(false)} width={320}
+          footer={<>
+            <Button onClick={() => setConfirm(false)}>Cancel</Button>
+            <Button variant="danger" onClick={() => { setConfirm(false); onClearAll(); }}>Clear</Button> {/* confirm-external: the dialog asks for confirmation. */}
+          </>}>
+          <p>Clear all drawings for {bare}?</p>
+        </Dialog>
+      )}
     </div>
   );
 }

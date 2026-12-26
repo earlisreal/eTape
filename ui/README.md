@@ -28,6 +28,11 @@ gear or right-click **Settings…** and click **OK** to apply. Markers are visib
 by default. Each chart saves its choice in the workspace and in layout exports.
 Turning markers back on also reveals fills received while they were hidden.
 
+Use **Drawings** in each Chart Panel header to show or hide its floating drawing
+toolbar. Drag the grip to save its position for that panel. If the panel gets
+smaller, the toolbar moves inside the visible area and wraps in narrow panes.
+The saved position is used again when the panel has room for it.
+
 Settings groups appearance, sound, workspace backup, trading controls, and broker
 connections behind persistent navigation. Dialogs share light/dark styling and
 close with Escape, their close button, or a click outside; nested confirmations
