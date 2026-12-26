@@ -1,6 +1,6 @@
 import type { IPrimitivePaneRenderer, IPrimitivePaneView, ISeriesApi, ISeriesPrimitive, SeriesAttachedParameter, Time } from "lightweight-charts";
 import { FONTS, type Palette } from "../palette";
-import { formatPrice } from "../format";
+import { formatPrice, formatStockChartPrice } from "../format";
 import { describeIndicator, type IndicatorInstance, type SeriesDescriptor } from "./indicatorSeries";
 import { LINE_DASH } from "./lineStyle";
 import type { VolumeProfileProjection } from "./volumeProfileController";
@@ -16,6 +16,7 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
   private projection: VolumeProfileProjection = { status: "idle", result: null, detail: "" };
   private slots = new Map<string, SeriesDescriptor>();
   private decimals = 4;
+  private stock = false;
 
   constructor(private palette: Palette) {}
 
@@ -25,7 +26,12 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
     if (this.instance === instance) return;
     this.instance = instance; this.rebuildSlots(); this.update?.();
   }
-  setProjection(projection: VolumeProfileProjection, decimals = 4): void { this.projection = projection; this.decimals = decimals; this.update?.(); }
+  setProjection(projection: VolumeProfileProjection, decimals = 4, stock = false): void {
+    this.projection = projection;
+    this.decimals = decimals;
+    this.stock = stock;
+    this.update?.();
+  }
   setPalette(palette: Palette): void { this.palette = palette; this.rebuildSlots(); this.update?.(); }
 
   paneViews(): readonly IPrimitivePaneView[] {
@@ -84,7 +90,8 @@ export class VolumeProfilePrimitive implements ISeriesPrimitive<Time> {
         ctx.globalAlpha = 0.8; ctx.strokeStyle = group.style.color; ctx.lineWidth = group.style.width*vr;
         ctx.setLineDash(LINE_DASH[group.style.lineStyle].map((value) => value*hr));
         ctx.beginPath(); ctx.moveTo(0,y); ctx.lineTo(bitmapSize.width,y); ctx.stroke();
-        const text = `${group.labels.join("/")} ${formatPrice(price,this.decimals)}`;
+        const priceText = this.stock ? formatStockChartPrice(price) : formatPrice(price, this.decimals);
+        const text = `${group.labels.join("/")} ${priceText}`;
         const width = ctx.measureText(text).width;
         const x = this.instance!.placement === "right" ? Math.max(3*hr, bitmapSize.width-width-3*hr) : 3*hr;
         ctx.fillStyle = group.style.color; ctx.globalAlpha = 1;

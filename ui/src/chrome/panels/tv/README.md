@@ -49,6 +49,10 @@ flat. Unavailable cache data is shown separately and cannot claim confirmed flat
 The engine resolves shares from its cached position only when the stop triggers;
 this is an independent stop order, not a bracket linked to an entry.
 
+Stock chart order pills, previews, and hover prices show four decimals below
+$1 and three at $1 and above. A drag still snaps to the existing stock order
+increments. The displayed precision is independent of the submitted price.
+
 Chart Order Gestures and Risk Entry selection use an Order Preview Line, green
 for BUY/COVER and red for SELL/SHORT, at the actual snapped trigger price. Both
 show a read-only Preview Price Label without × on the right axis. Bound modifiers

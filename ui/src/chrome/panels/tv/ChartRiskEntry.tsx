@@ -1,3 +1,4 @@
+import { formatStockChartPrice } from "../../../render/format";
 import { formatExecutionQuantity } from "../../exec/sizing";
 import { useEffect, useRef, type MutableRefObject } from "react";
 import type { AckMsg, ImmediateRiskMarket, StopLimitRoutePreview, SubmitImmediateRiskEntryArgs, SubmitRiskEntryArgs } from "../../../wire/contract";
@@ -184,7 +185,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             if (draft?.template.auto && (draft.template.perpetual ? !perpetualSide() : canDrawStockShort() && (!draft.buy || !draft.sell || draft.buy === draft.sell))) return endpoint === "buy" ? "Entry" : "Stop";
             return endpoint === "buy" ? short() ? "SHORT" : "BUY" : short() ? "COVER" : "SELL";
         };
-        const pxText = (price: number) => draft?.template.perpetual ? String(price) : price.toFixed(price < 1 ? 4 : 2);
+        const pxText = (price: number) => draft?.template.perpetual ? String(price) : formatStockChartPrice(price);
         const usd = (value: number) => value.toLocaleString("en-US", { style: "currency", currency: "USD" });
         const positionQty = () => latest.current.stores.exec.positions()
             .find(pos => pos.venue === venue && pos.symbol === props.symbol)?.qty ?? 0;
@@ -430,7 +431,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                     overBudget = estimatedLoss > s.budget + .005;
                     lossEstimate = `Est. loss at ${estimateAtStop ? "stop" : "limits"} ${usd(estimatedLoss)}${overBudget ? " · Above budget" : ""}`;
                     displayedStop = `${protectionState.stop ? "Shared stop" : "Stop"} ${pxText(stop)}`;
-                    readout = `${fmt(s.qty)} shares · Risk at last ${book.lastEligiblePrice} ${usd(s.risk)} / ${usd(s.budget)} · Entry ${pxText(s.buyLimit)} · ${protectionText}${combined}`;
+                    readout = `${fmt(s.qty)} shares · Risk at last ${pxText(book.lastEligiblePrice)} ${usd(s.risk)} / ${usd(s.budget)} · Entry ${pxText(s.buyLimit)} · ${protectionText}${combined}`;
                     guide = { entry: s.buyLimit, stop };
                     const args: SubmitImmediateRiskEntryArgs = {
                         risk: {
@@ -633,7 +634,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 host.dataset.orderCursorPrice = String(candidate);
                 host.dataset.orderCursorY = String(candidateY);
                 const limit = endpoint === "buy" ? s?.buyLimit : s?.sellLimit;
-                host.title = `${draft.complete ? `${formatExecutionQuantity(qty)} planned shares` : "Choose both prices to size shares"}\n${leg(endpoint)} STOP-LIMIT · trigger ${candidate} · limit ${limit ?? "pending"}\nHeld by eTape · DAY ${deadline}\n${venue} · fees/execution risk excluded\nEsc cancel`;
+                host.title = `${draft.complete ? `${formatExecutionQuantity(qty)} planned shares` : "Choose both prices to size shares"}\n${leg(endpoint)} STOP-LIMIT · trigger ${pxText(candidate)} · limit ${limit === undefined ? "pending" : pxText(limit)}\nHeld by eTape · DAY ${deadline}\n${venue} · fees/execution risk excluded\nEsc cancel`;
                 if (draft.template.perpetual)
                     host.title = endpoint === "buy" ? `${leg(endpoint)} entry · Last trade ${candidate} · Limit uses ${short() ? "bid minus" : "ask plus"} cushion` :
                         `${leg(endpoint)} protective stop · Fair price ${candidate}`;

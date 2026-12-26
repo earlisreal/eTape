@@ -52,12 +52,12 @@ test("captured profile settings, passive chart gestures and unsupported modes", 
   const frame = host.locator("xpath=ancestor::*[@role='region'][1]");
   const row = frame.getByTestId("legend-row-profile-chart:VOLUME_PROFILE");
   const value = frame.getByTestId("legend-profile-profile-chart:VOLUME_PROFILE");
-  await expect(value).toContainText("Partial · Captured 75 · POC 12.5000");
+  await expect(value).toContainText("Partial · Captured 75 · POC 12.500");
   await row.hover();
   await frame.getByRole("button", { name: "settings profile-chart:VOLUME_PROFILE", exact: true }).click();
   await page.getByLabel("Placement", { exact: true }).selectOption("right");
   await page.getByRole("button", { name: "Ok", exact: true }).click();
-  await expect(value).toContainText("POC 12.5000");
+  await expect(value).toContainText("POC 12.500");
   await host.screenshot({ path: test.info().outputPath("volume-profile-right.png") });
   const box = (await host.boundingBox())!;
   const before = queries;

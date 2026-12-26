@@ -10,6 +10,8 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Use consistent precision for stock chart prices](2026-12-26-sub-dollar-chart-price-labels.md)
+
 - [Simplify stock Simulator history and clear it on reset](2026-12-22-simulator-history-reset.md)
 - [Restore chart indicators after a timeframe change](2026-12-20-chart-indicators-on-timeframe-switch.md)
 - [Persistent stock paper account and realistic fills](2026-12-20-stock-paper-simulator.md)

@@ -1,3 +1,4 @@
+import { formatStockChartPrice } from "../../../render/format";
 import { formatExecutionQuantity } from "../../exec/sizing";
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from "react";
 import type { AckMsg, Order, ReplaceOrderArgs, TrailConfig } from "../../../wire/contract";
@@ -61,9 +62,11 @@ function paintPriceLabel(label: HTMLElement, priceText: string, details: string,
   else label.removeAttribute("aria-description");
 }
 
-function priceText(price: number): string { return price < 1 ? price.toFixed(4) : price.toFixed(2); }
+function priceText(price: number, symbol: string): string {
+  return symbol.startsWith("US.") ? formatStockChartPrice(price) : price.toFixed(price < 1 ? 4 : 2);
+}
 function markerPriceText(marker: ChartOrderMarker, price: number): string {
-  return marker.order.symbol.startsWith("PERP.") ? String(price) : priceText(price);
+  return marker.order.symbol.startsWith("PERP.") ? String(price) : priceText(price, marker.order.symbol);
 }
 function markerLabel(marker: ChartOrderMarker, price: number): string {
   const label = markerPriceText(marker, price);
@@ -203,7 +206,7 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
     if (stopDistance) {
       const money = (amount:number) => amount.toLocaleString("en-US", {style:"currency",currency:"USD"});
       return {qty,plannedQty:entry.qty,limit:isEntry?sized.buyLimit:sized.sellLimit,
-        detail:`${formatExecutionQuantity(qty)} shares · Entry limit ${priceText(sized.buyLimit)} · Protection limit ${priceText(sized.sellLimit)} · Est. risk ${money(qty * Math.abs(sized.buyLimit-sized.sellLimit))} · Loss at drawn prices ${money(qty * sized.gap)}`};
+        detail:`${formatExecutionQuantity(qty)} shares · Entry limit ${formatStockChartPrice(sized.buyLimit)} · Protection limit ${formatStockChartPrice(sized.sellLimit)} · Est. risk ${money(qty * Math.abs(sized.buyLimit-sized.sellLimit))} · Loss at drawn prices ${money(qty * sized.gap)}`};
     }
     let overBudget = 0;
     if (filledProtection && entry.avgFillPrice > 0 && risk.budget > 0) {
@@ -248,7 +251,7 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
     const limit = risk.limit ?? (marker.kind === "limit" ? price : marker.order.limitPrice);
     const type = regularMarket ? "STOP · Market in regular hours" : marker.kind === "limit" ? "LIMIT" : marker.kind === "limit-if-touched" ? "LIT" : "STOP-LIMIT";
     const limitLabel = regularMarket ? "extended-hours limit" : "limit";
-    const add=marker.order.riskEntry?.sharedEntryId && !marker.order.riskEntry.stopApplied?`\nShared stop ${priceText(marker.order.riskEntry.addStopPrice??0)} or higher on first fill`:"";
+    const add=marker.order.riskEntry?.sharedEntryId && !marker.order.riskEntry.stopApplied?`\nShared stop ${priceText(marker.order.riskEntry.addStopPrice??0, marker.order.symbol)} or higher on first fill`:"";
     const held = marker.order.held;
     const bookLevel = held?.bookPrice?.level ?? held?.trail?.config.bookLevel;
     const priceDetail = bookLevel && !held?.childClientId
@@ -280,8 +283,8 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
       if (label && group) {
         const marker = { ...group.markers[0], order: live, price: live.stopPrice };
         const warning = live.riskEntryId ? budgetWarningText(riskProposal(marker, marker.price).overBudget ?? 0) : "";
-        paintPriceLabel(label, `${priceText(live.stopPrice)} ${trailModeLabel(live)} ${live.held.phase}`, tooltip(marker), warning);
-        label.setAttribute("aria-label", `${live.side} trail at ${priceText(live.stopPrice)}; edit parameters`);
+        paintPriceLabel(label, `${priceText(live.stopPrice, live.symbol)} ${trailModeLabel(live)} ${live.held.phase}`, tooltip(marker), warning);
+        label.setAttribute("aria-label", `${live.side} trail at ${priceText(live.stopPrice, live.symbol)}; edit parameters`);
       }
     }
     groupsLatest.current=groupsLatest.current.map(group=>{
@@ -660,7 +663,7 @@ export function ChartOrderMarkers(props: Props): JSX.Element {
       </div>;
     })}
     {trailEdit && <Dialog title="Edit trailing stop" onClose={() => setTrailEdit(null)} dismissible={!trailBusy} width={520}>
-      <div>Edit trail · {trailEdit.order.symbol} · current stop {priceText(trailEdit.order.stopPrice)} · edits cannot loosen it</div>
+      <div>Edit trail · {trailEdit.order.symbol} · current stop {priceText(trailEdit.order.stopPrice, trailEdit.order.symbol)} · edits cannot loosen it</div>
       <TrailEditor value={trailEdit.config} lockMode lockSessions onChange={config=>setTrailEdit({...trailEdit,config})}/>
       <div className="dialog-actions" style={{marginTop:16}}><Button type="button" loading={trailBusy} variant="primary" onClick={()=>void applyTrail()}>Apply trail</Button><Button type="button" disabled={trailBusy} onClick={()=>setTrailEdit(null)}>Close</Button></div>
     </Dialog>}

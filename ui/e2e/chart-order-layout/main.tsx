@@ -141,15 +141,16 @@ const sendCommand = async (name, args) => {
   }
   throw new Error(`Unsupported simulated command: ${name}`);
 };
-const axisFlicker = location.search === "?axis-flicker";
+const mixedPrices = location.search === "?mixed-prices";
+const axisFlicker = mixedPrices || location.search === "?axis-flicker";
 const chartTimeframe = axisFlicker ? "5m" : dailyCandleRisk ? "1d" : "1m";
 const barStepMs = axisFlicker ? 300_000 : dailyCandleRisk ? 86_400_000 : 60_000;
 // The edge low straddles zero after autoscale margins, making a minus sign resize the axis.
 const chartBars = axisFlicker ? Array.from({ length: 90 }, (_, i) => {
-  const c = i < 45 ? 0.2021 + i * 0.0003 : i < 67 ? 0.22 + (i - 45) * 0.024 : 0.72 - (i - 67) * 0.01;
+  const c = mixedPrices ? 0.82 + i * 0.004 : i < 45 ? 0.2021 + i * 0.0003 : i < 67 ? 0.22 + (i - 45) * 0.024 : 0.72 - (i - 67) * 0.01;
   return { symbol: "US.AAPL", timeframe: chartTimeframe,
     bucketStart: new Date(Date.parse("2026-10-23T03:15:00Z") + i * 300_000).toISOString(),
-    o: c, h: i === 67 ? 0.7459 : c + 0.001, l: i <= 11 ? 0.2 : c - 0.001, c, v: 100 + i, inProgress: i === 89 };
+    o: c, h: !mixedPrices && i === 67 ? 0.7459 : c + 0.001, l: !mixedPrices && i <= 11 ? 0.2 : c - 0.001, c, v: 100 + i, inProgress: i === 89 };
 }) : Array.from({ length: 80 }, (_, i) => {
   const start = Date.parse(dailyCandleRisk ? "2026-08-01T00:00:00.000Z" : "2026-10-01T13:30:00.000Z");
   const bucketStart = new Date(start + i * barStepMs).toISOString();
@@ -200,7 +201,7 @@ function App() {
       priceScaleWidth: () => chart.priceScale("right").width(), paneHeights: () => chart.panes().map(p => p.getHeight()),
       priceToCoordinate: p => series.priceToCoordinate(p), coordinateToPrice: y => series.coordinateToPrice(y),
     };
-    const cursor = installOrderCrosshair(chart, host, facadeRef.current, () => "#787B86");
+    const cursor = installOrderCrosshair(chart, host, facadeRef.current, () => "#787B86", () => chartSymbol.startsWith("US."));
     facadeRef.current.setOrderCrosshair = cursor.set;
     facadeRef.current.setPanZoomEnabled = on => chart.applyOptions({handleScroll:on,handleScale:on});
     const observer = new ResizeObserver(([e]) => chart.resize(Math.floor(e.contentRect.width), Math.floor(e.contentRect.height)));

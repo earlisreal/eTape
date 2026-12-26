@@ -5,7 +5,7 @@ import type {
 import type { Palette } from "../palette";
 import { FONTS } from "../palette";
 import type { VisibleExtremaAnchor, VisibleExtremaProjection } from "./ChartController";
-import { formatPrice } from "../format";
+import { formatPrice, formatStockChartPrice } from "../format";
 
 type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 type Point = { x: number; y: number };
@@ -23,6 +23,7 @@ export class VisibleExtremaPrimitive implements ISeriesPrimitive<Time> {
   private requestUpdateFn: (() => void) | null = null;
   private projection: VisibleExtremaProjection = { high: null, low: null };
   private decimals = 3;
+  private stock = false;
   private visible = true;
 
   constructor(private palette: Palette) {}
@@ -39,10 +40,11 @@ export class VisibleExtremaPrimitive implements ISeriesPrimitive<Time> {
     this.requestUpdateFn = null;
   }
 
-  setProjection(projection: VisibleExtremaProjection, decimals: number): void {
-    if (sameProjection(this.projection, projection) && this.decimals === decimals) return;
+  setProjection(projection: VisibleExtremaProjection, decimals: number, stock = false): void {
+    if (sameProjection(this.projection, projection) && this.decimals === decimals && this.stock === stock) return;
     this.projection = projection;
     this.decimals = decimals;
+    this.stock = stock;
     this.requestUpdate();
   }
 
@@ -71,6 +73,10 @@ export class VisibleExtremaPrimitive implements ISeriesPrimitive<Time> {
     return x === null || y === null ? null : { x, y };
   }
 
+  private priceText(price: number): string {
+    return this.stock ? formatStockChartPrice(price) : formatPrice(price, this.decimals);
+  }
+
   private draw(target: DrawTarget): void {
     if (!this.visible) return;
     const { high, low } = this.projection;
@@ -82,7 +88,7 @@ export class VisibleExtremaPrimitive implements ISeriesPrimitive<Time> {
         if (highPoint || lowPoint) {
           const anchor = highPoint && lowPoint && high.logical >= low.logical ? highPoint : lowPoint ?? highPoint;
           if (anchor) {
-            const placement = this.place(ctx, { x: anchor.x * hr, y: anchor.y * vr }, `H/L ${formatPrice(high.price, this.decimals)}`,
+            const placement = this.place(ctx, { x: anchor.x * hr, y: anchor.y * vr }, `H/L ${this.priceText(high.price)}`,
               true, bitmapSize.width, bitmapSize.height, hr, vr);
             this.drawCallout(ctx, placement);
           }
@@ -92,10 +98,10 @@ export class VisibleExtremaPrimitive implements ISeriesPrimitive<Time> {
 
       ctx.font = this.font(vr);
       let highPlacement = high && highPoint
-        ? this.place(ctx, { x: highPoint.x * hr, y: highPoint.y * vr }, formatPrice(high.price, this.decimals), true, bitmapSize.width, bitmapSize.height, hr, vr)
+        ? this.place(ctx, { x: highPoint.x * hr, y: highPoint.y * vr }, this.priceText(high.price), true, bitmapSize.width, bitmapSize.height, hr, vr)
         : null;
       let lowPlacement = low && lowPoint
-        ? this.place(ctx, { x: lowPoint.x * hr, y: lowPoint.y * vr }, formatPrice(low.price, this.decimals), false, bitmapSize.width, bitmapSize.height, hr, vr)
+        ? this.place(ctx, { x: lowPoint.x * hr, y: lowPoint.y * vr }, this.priceText(low.price), false, bitmapSize.width, bitmapSize.height, hr, vr)
         : null;
       if (highPlacement && lowPlacement) {
         const gap = LABEL_SEPARATION * vr;

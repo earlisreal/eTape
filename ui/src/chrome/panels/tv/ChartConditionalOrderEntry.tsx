@@ -1,3 +1,4 @@
+import { formatStockChartPrice } from "../../../render/format";
 import { formatExecutionQuantity } from "../../exec/sizing";
 import { useEffect, useRef, type CSSProperties, type MutableRefObject } from "react";
 import type { AckMsg, StopLimitRoutePreview, SubmitOrderArgs } from "../../../wire/contract";
@@ -91,6 +92,8 @@ export function ChartConditionalOrderEntry(props: Props): JSX.Element {
       latest.current.facadeRef.current?.setOrderCrosshair?.(null);
     }
   };
+  const priceText = (price: number, symbol: string): string =>
+    symbol.startsWith("US.") ? formatStockChartPrice(price) : price.toFixed(price < 1 ? 4 : 2);
   const renderSnapshot = (snapshot: PreviewSnapshot, y: number) => {
     const root = rootRef.current;
     const facade = latest.current.facadeRef.current;
@@ -100,7 +103,7 @@ export function ChartConditionalOrderEntry(props: Props): JSX.Element {
     const label = root.querySelector<HTMLElement>("[data-entry-preview-price]");
     if (line) { line.style.top = `${y}px`; line.style.right = `${facade.priceScaleWidth()}px`; }
     if (label) {
-      label.textContent = snapshot.stopPrice.toFixed(snapshot.stopPrice < 1 ? 4 : 2);
+      label.textContent = priceText(snapshot.stopPrice, snapshot.args.symbol);
       label.style.top = `${Math.max(10.5, Math.min(y, (facade.paneHeights()[0] ?? 0) - 10.5))}px`;
       label.style.left = `calc(100% - ${facade.priceScaleWidth()}px)`;
       label.style.maxWidth = `${facade.priceScaleWidth()}px`;
@@ -195,7 +198,7 @@ export function ChartConditionalOrderEntry(props: Props): JSX.Element {
 	const litCustody = route?.route === "ENGINE_HELD" && resolved.template.type === "LIMIT_IF_TOUCHED"
 		? " · Held by eTape — no broker order before activation; trigger source: primary moomoo OpenD Last-Eligible Prints; engine or feed loss pauses evaluation."
 		: "";
-	const priceDetail = args.bookPrice ? "Book level " + args.bookPrice.level + " at trigger" : "limit " + args.limitPrice.toFixed(args.limitPrice < 1 ? 4 : 2);
+	const priceDetail = args.bookPrice ? "Book level " + args.bookPrice.level + " at trigger" : "limit " + priceText(args.limitPrice, args.symbol);
 	const detail = `${size}\n${resolved.template.side} ${resolved.template.type === "LIMIT_IF_TOUCHED" ? "LIT" : "STOP-LIMIT"} · ${priceDetail}\n${args.tif}/${route?.effectiveSession ?? args.session} · ${routeText}${deadline}${litCustody}\n${venue || "no venue"} · ${env}`;
     const invalid = latest.current.group === null ? "Pin a Link Group to enable chart orders."
       : !venue ? "Choose an execution venue for this Link Group."

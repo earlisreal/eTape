@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { TV_FONT, TV_GEOM, type TvChrome } from "../../../render/chart/tvTheme";
 import { INDICATOR_CATALOG, type IndicatorInstance } from "../../../render/chart/indicatorSeries";
+import { formatStockChartPrice } from "../../../render/format";
 import type { LegendView } from "./legendView";
 import { IconEye, IconEyeOff, IconGear, IconClose, IconChevronDown } from "./tvIcons";
 import { HoverButton } from "../../controls/HoverButton";
@@ -16,7 +17,10 @@ export interface TVLegendProps {
   legendRef: React.MutableRefObject<TVLegendHandle | null>;
 }
 
-const fmtPrice = (n: number | null): string => (n === null ? "—" : n.toFixed(2));
+function fmtPrice(price: number | null, stock = false): string {
+  if (price === null) return "—";
+  return stock ? formatStockChartPrice(price) : price.toFixed(2);
+}
 const fmtVol = (n: number | null): string => {
   if (n === null) return "—";
   if (n >= 1e9) return `${(n / 1e9).toFixed(2)}B`;
@@ -47,18 +51,21 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
   };
 
   useEffect(() => {
+    const stock = symbol.startsWith("US.");
+    const profilePrice = (price: number | undefined) =>
+      price === undefined ? "—" : stock ? formatStockChartPrice(price) : price.toFixed(4);
     legendRef.current = {
       update(v: LegendView) {
         const tint = v.up ? chrome.up : chrome.down;
-        write("o", fmtPrice(v.o), tint); write("h", fmtPrice(v.h), tint);
-        write("l", fmtPrice(v.l), tint); write("c", fmtPrice(v.c), tint);
+        write("o", fmtPrice(v.o, stock), tint); write("h", fmtPrice(v.h, stock), tint);
+        write("l", fmtPrice(v.l, stock), tint); write("c", fmtPrice(v.c, stock), tint);
         write("chg", v.changePct === null ? "" : `${v.changePct >= 0 ? "+" : ""}${v.changePct.toFixed(2)}%`, tint);
         write("vol", v.volumeHidden ? "" : fmtVol(v.volume), tint);
         for (const row of v.indicators) {
           if (row.profile) {
             const { status, result, detail } = row.profile;
             const state = status === "ready" ? result?.partial ? "Partial" : "" : status === "empty" ? "No captured prints" : status === "idle" ? "No visible bars" : status.replaceAll("_", " ");
-            const levels = result?.poc !== undefined ? ` · POC ${result.poc.toFixed(4)} · VAH ${result.vah?.toFixed(4)} · VAL ${result.val?.toFixed(4)}` : "";
+            const levels = result?.poc !== undefined ? ` · POC ${profilePrice(result.poc)} · VAH ${profilePrice(result.vah)} · VAL ${profilePrice(result.val)}` : "";
             write(`profile-${row.instanceId}`, row.hidden ? "" : `${state}${result ? ` · Captured ${fmtVol(result.capturedVolume)}${levels}` : ""}`);
             const cell = cells.current.get(`profile-${row.instanceId}`);
             if (cell) cell.title = [detail, result && `Selected [${new Date(result.selection.fromMs).toISOString()}, ${new Date(result.selection.toMs).toISOString()})`, result && `Committed through ${new Date(result.asOfMs).toISOString()}`, result?.firstPrintMs && result.lastPrintMs && `First/last captured print: ${new Date(result.firstPrintMs).toISOString()} / ${new Date(result.lastPrintMs).toISOString()}; continuous coverage is unproven`].filter(Boolean).join("\n");
@@ -66,7 +73,7 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
           }
           row.values.forEach((val, idx) => write(
             `ind-${row.instanceId}-${idx}`,
-            row.hidden || row.slotHidden?.[idx] ? "" : fmtPrice(val),
+            row.hidden || row.slotHidden?.[idx] ? "" : fmtPrice(val, stock && row.paneIndex === 0),
             row.colors[idx],
           ));
           // Always write (even blank) so a stale POSITIVE/NEGATIVE doesn't linger once the
@@ -77,7 +84,7 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
       },
     };
     return () => { legendRef.current = null; };
-  }, [legendRef, chrome]);
+  }, [legendRef, chrome, symbol]);
 
   const volumeInstance = instances.find((i) => i.type === "VOLUME");
   const overlayInstances = instances.filter((i) => i.type !== "VOLUME" && INDICATOR_CATALOG[i.type].slots[0].paneIndex === 0);

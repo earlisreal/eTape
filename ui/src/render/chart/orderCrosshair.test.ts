@@ -11,15 +11,19 @@ it("snaps native mouse Y and price labels, preserves future-space X and restores
   const applyOptions = vi.fn();
   const chart = {applyOptions,options:() => ({crosshair:{horzLine:{labelBackgroundColor:"grey"}},localization:{}})} as unknown as IChartApi;
   let raw = 5.123;
+  let stock = true;
   const cursor = installOrderCrosshair(chart,host,{coordinateToPrice:() => raw,priceToCoordinate:price => price*10,
-    priceScaleWidth:() => 60,paneHeights:() => [300]},() => "grey");
+    priceScaleWidth:() => 60,paneHeights:() => [300]},() => "grey", () => stock);
   const received: {x:number;y:number}[] = [];
   canvas.addEventListener("mousemove",event => received.push({x:event.clientX,y:event.clientY}));
   canvas.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,clientX:430,clientY:51.23}));
   cursor.set("green");
   expect(received.at(-1)).toEqual({x:430,y:51.2});
   const format = applyOptions.mock.calls.at(-1)![0].localization.priceFormatter;
+  expect(format(5.123)).toBe("5.120");
+  stock = false;
   expect(format(5.123)).toBe("5.12");
+  stock = true;
   expect(format(0.51234)).toBe("0.5123");
   raw = 0.51234;
   host.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,clientX:430,clientY:20,buttons:1}));
@@ -43,7 +47,7 @@ it.each(["risk", "gesture"])("hides only horizontal native feedback for %s and f
   const chart = {applyOptions,options:() => ({crosshair:{horzLine:{visible:true,labelBackgroundColor:"grey"}},localization:{}})} as unknown as IChartApi;
   let theme = "grey";
   const cursor = installOrderCrosshair(chart,host,{coordinateToPrice:y => 12-y/100,priceToCoordinate:p => (12-p)*100,
-    priceScaleWidth:() => 60,paneHeights:() => [300]},() => theme);
+    priceScaleWidth:() => 60,paneHeights:() => [300]},() => theme, () => true);
   const received: {x:number;y:number}[] = [];
   canvas.addEventListener("mousemove",event => received.push({x:event.clientX,y:event.clientY}));
   canvas.dispatchEvent(new MouseEvent("mousemove",{bubbles:true,clientX:200,clientY:100}));

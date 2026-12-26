@@ -1,12 +1,13 @@
 import type { IChartApi } from "lightweight-charts";
 import type { ChartApiFacade } from "./ChartApiFacade";
+import { formatStockChartPrice } from "../format";
 import { snapOrderMarkerPrice } from "./orderMarkers";
 
 // Preserve pointer X (including future blank space) when replaying captured
 // risk input. Public setCrosshairPosition would snap X to an existing candle.
 export function installOrderCrosshair(chart: IChartApi, host: HTMLElement,
   facade: Pick<ChartApiFacade, "coordinateToPrice" | "priceToCoordinate" | "priceScaleWidth" | "paneHeights">,
-  normalColor: () => string) {
+  normalColor: () => string, isStock: () => boolean) {
   const normalLabel = chart.options().crosshair.horzLine.labelBackgroundColor;
   const normalFormatter = chart.options().localization.priceFormatter;
   let color: string | null = null, replaying = false, preview = false;
@@ -21,7 +22,7 @@ export function installOrderCrosshair(chart: IChartApi, host: HTMLElement,
           color: nativeColor ?? normalColor(), labelBackgroundColor: nativeColor ?? normalLabel } },
       localization: { priceFormatter: color && !preview ? (price: number) => {
         const snapped = snapOrderMarkerPrice(price);
-        return snapped.toFixed(snapped < 1 ? 4 : 2);
+        return isStock() ? formatStockChartPrice(snapped) : snapped.toFixed(snapped < 1 ? 4 : 2);
       } : normalFormatter },
       // LWC accepts undefined to restore its default formatter; its optional type
       // does not expose that reset with exactOptionalPropertyTypes enabled.

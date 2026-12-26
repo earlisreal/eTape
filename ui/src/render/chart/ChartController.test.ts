@@ -1875,6 +1875,35 @@ describe("ChartController.setChartType", () => {
 });
 
 describe("ChartController native price precision", () => {
+  it("switches the main series and a retained price overlay between stock and perpetual formats", () => {
+    const facade = fakeFacade();
+    const controller = new ChartController(facade, LIGHT, { symbol: "US.AAPL", timeframe: "1m" },
+      { bars: barReaderOf([]), indicators: emptyIndicators, commands: commandSpy() });
+    controller.mount();
+    controller.addIndicator({ instanceId: "ema", type: "EMA", params: { period: 9 } });
+    const [main, overlay] = facade.created;
+    expect(overlay.options).toMatchObject({ priceFormat: { type: "custom", minMove: 0.01 } });
+    controller.setSymbol("PERP.MEXC.BTC_USDT");
+    expect(main.series.optionCalls).toContainEqual({ priceFormat: { type: "price", precision: 3, minMove: 0.001 } });
+    expect(overlay.series.optionCalls).toContainEqual({ priceFormat: { type: "price", precision: 2, minMove: 0.01 } });
+    controller.setSymbol("US.AAPL");
+    expect(overlay.series.optionCalls.at(-1)).toMatchObject({ priceFormat: { type: "custom", minMove: 0.01 } });
+  });
+
+  it("formats mixed stock prices from each value, including nominal dollar ticks", () => {
+    const facade = fakeFacade();
+    const controller = new ChartController(facade, LIGHT, { symbol: "US.AAPL", timeframe: "1m" },
+      { bars: barReaderOf([]), indicators: emptyIndicators, commands: commandSpy() });
+    controller.mount();
+    const { priceFormat } = facade.created[0].options as {
+      priceFormat: { formatter(price: number): string; tickmarksFormatter(prices: number[]): string[] };
+    };
+    expect([0, 0.95, 0.99996, 1, 1.2567].map(priceFormat.formatter))
+      .toEqual(["0.000", "0.9500", "1.0000", "1.000", "1.257"]);
+    expect(priceFormat.tickmarksFormatter([1.0004, 1 - Number.EPSILON, 0.9999]))
+      .toEqual(["", "1.000", "0.9999"]);
+  });
+
   it("mounts and keeps a cold chart at three decimals", () => {
     const facade = fakeFacade();
     const c = new ChartController(facade, LIGHT, { symbol: "US.AAPL", timeframe: "1m" },
@@ -1882,7 +1911,7 @@ describe("ChartController native price precision", () => {
     c.mount();
     const main = facade.created[0].series;
     expect(facade.created[0].options).toMatchObject({
-      priceFormat: { type: "price", precision: 3, minMove: 0.001 },
+      priceFormat: { type: "custom", minMove: 0.001 },
     });
     c.sync();
     expect(main.optionCalls).toEqual([]);
@@ -1897,7 +1926,7 @@ describe("ChartController native price precision", () => {
     c.sync();
     const main = facade.created[0].series;
     expect(main.optionCalls.at(-1)).toMatchObject({
-      priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
+      priceFormat: { type: "custom", minMove: 0.0001 },
     });
     const fourDecimalCalls = main.optionCalls.length;
 
@@ -1908,7 +1937,7 @@ describe("ChartController native price precision", () => {
     reader.set([bar("2026-07-08T13:30:00Z", 1)]);
     c.sync();
     expect(main.optionCalls.at(-1)).toMatchObject({
-      priceFormat: { type: "price", precision: 3, minMove: 0.001 },
+      priceFormat: { type: "custom", minMove: 0.001 },
     });
     const threeDecimalCalls = main.optionCalls.length;
 
@@ -1928,7 +1957,7 @@ describe("ChartController native price precision", () => {
     c.mount();
     c.sync();
     expect(facade.created[0].series.optionCalls.at(-1)).toMatchObject({
-      priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
+      priceFormat: { type: "custom", minMove: 0.0001 },
     });
   });
 
@@ -1943,14 +1972,14 @@ describe("ChartController native price precision", () => {
 
     c.setSymbol("US.NVDA");
     expect(oldMain.optionCalls.at(-1)).toMatchObject({
-      priceFormat: { type: "price", precision: 3, minMove: 0.001 },
+      priceFormat: { type: "custom", minMove: 0.001 },
     });
 
     reader.set([bar("2026-07-08T13:30:00Z", 0.5)]);
     c.sync();
     c.setChartType("line");
     expect(facade.created.at(-1)?.options).toMatchObject({
-      priceFormat: { type: "price", precision: 4, minMove: 0.0001 },
+      priceFormat: { type: "custom", minMove: 0.0001 },
     });
   });
 });

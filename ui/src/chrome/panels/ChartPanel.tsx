@@ -27,7 +27,7 @@ import { timeframeToMs } from "../../render/chart/drawings/geometry";
 import { bucketStartMs, isSecondsChart, type Timeframe } from "../../render/chart/barBucket";
 import { aggregateFillMarkers } from "../../render/chart/fillAggregate";
 import { isIntradayTimeframe, latestEligibleCountdownBar } from "../../render/chart/barClose";
-import { formatPrice, marketPriceDecimals } from "../../render/format";
+import { formatPrice, formatStockChartPrice, marketPriceDecimals } from "../../render/format";
 import type { Palette } from "../../render/palette";
 import { useTheme } from "../ThemeProvider";
 import { useChartPreferences } from "../ChartPreferencesProvider";
@@ -67,7 +67,7 @@ type PendingIndicatorHydration = {
 };
 
 // Adapts a real LWC v5 IChartApi to the controller's minimal ChartApiFacade.
-function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement): {
+function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement, isStock: () => boolean): {
   facade: ChartApiFacade; setPalette: (p: Palette) => void; diamonds: DiamondFillPrimitive; drawings: DrawingsPrimitive; visibleExtrema: VisibleExtremaPrimitive; volumeProfile: VolumeProfilePrimitive;
   futureCrosshair: ReturnType<typeof createFutureCrosshair>;
 } {
@@ -189,7 +189,7 @@ function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement): {
     priceScaleWidth: () => chart.priceScale("right").width(),
     remove: () => { orderCrosshair.dispose(); futureCrosshair.dispose(); chart.remove(); },
   };
-  const orderCrosshair = installOrderCrosshair(chart, host, facade, () => palette.crosshair);
+  const orderCrosshair = installOrderCrosshair(chart, host, facade, () => palette.crosshair, isStock);
   return { facade, setPalette: (p) => { palette = p; session.setPalette(p); diamonds.setPalette(p); drawings.setPalette(p); visibleExtrema.setPalette(p); volumeProfile.setPalette(p); orderCrosshair.refresh(); }, diamonds, drawings, visibleExtrema, volumeProfile, futureCrosshair };
 }
 
@@ -370,7 +370,9 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       if (selectionFrame !== null) return;
       selectionFrame = requestAnimationFrame(() => { selectionFrame = null; refreshSelRef.current?.(); });
     };
-    const { facade, setPalette, diamonds, drawings, visibleExtrema, volumeProfile, futureCrosshair } = makeFacade(chart, palette, host);
+    let currentSymbol = linkGroups.symbolFor(groupRef.current) ?? ownSymbolRef.current;
+    const isStock = () => currentSymbol.startsWith("US.");
+    const { facade, setPalette, diamonds, drawings, visibleExtrema, volumeProfile, futureCrosshair } = makeFacade(chart, palette, host, isStock);
     diamondsRef.current = diamonds;
     diamonds.setVisible(chartSettingsRef.current.showTradeMarkers);
     let viewportGeneration = 0;
@@ -567,7 +569,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     facadeRef.current = facade;
     drawingsPrimRef.current = drawings;
     setFacadePaletteRef.current = setPalette;
-    let currentSymbol = linkGroups.symbolFor(groupRef.current) ?? ownSymbolRef.current;
     const controller = new ChartController(facade, palette, { symbol: currentSymbol, timeframe: tfRef.current },
       {
         bars: stores.bars, indicators: chartIndicators, commands,
@@ -583,7 +584,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     const profile = new VolumeProfileController(
       (selection) => commands.sendQuery("QueryVolumeProfile", selection) as Promise<QueryVolumeProfileResult>,
       () => commands.isConnected?.() ?? true,
-      (projection) => { volumeProfile.setProjection(projection, Math.max(4, controller.priceFormatDecimals())); forceRepaintRef.current = true; },
+      (projection) => { volumeProfile.setProjection(projection, Math.max(4, controller.priceFormatDecimals()), isStock()); forceRepaintRef.current = true; },
     );
     const refreshProfile = () => {
       const inst = instancesRef.current.find((candidate) => candidate.type === "VOLUME_PROFILE") ?? null;
@@ -607,6 +608,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       visibleExtrema.setProjection(
         chartSettingsRef.current.visibleExtrema ? controller.visibleExtrema() : { high: null, low: null },
         controller.priceFormatDecimals(),
+        isStock(),
       );
     };
     refreshExtremaRef.current = () => { extremaDirty = true; refreshVisibleExtrema(); };
@@ -1411,7 +1413,10 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     items.push({ label: "Reset chart view", onClick: () => { controllerRef.current?.resetZoom(); forceRepaintRef.current = true; } });
     const price = facadeRef.current?.coordinateToPrice(m.y) ?? null;
     if(price!==null&&price>0)items.push({label:`Create price alert at $${alertPriceText(price)}…`,onClick:()=>setAlertEdit({symbol:chartSymbol,price:snapAlertPrice(price),sourceGroup:group})});
-    if (price !== null) items.push({ label: `Copy price ${price.toFixed(2)}`, onClick: () => void navigator.clipboard?.writeText(price.toFixed(2)) });
+    if (price !== null) {
+      const text = chartSymbol.startsWith("US.") ? formatStockChartPrice(price) : price.toFixed(2);
+      items.push({ label: `Copy price ${text}`, onClick: () => void navigator.clipboard?.writeText(text) });
+    }
     items.push("separator");
     items.push({ label: "Remove all drawings", danger: true, onClick: clearAllDrawings });
     items.push({ label: hideAll ? "Show all drawings" : "Hide all drawings", onClick: toggleHideAll });

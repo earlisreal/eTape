@@ -69,10 +69,10 @@ describe("ChartConditionalOrderEntry", () => {
     await waitFor(() => expect(preview.style.opacity).toBe("1"));
     expect(preview.querySelector<HTMLElement>("[data-entry-line]")?.style.top).toBe("200px");
     expect(preview.querySelector<HTMLElement>("[data-entry-line]")?.style.right).toBe("60px");
-    expect(preview.querySelector("[data-entry-preview-price]")?.textContent).toBe("100.00");
+    expect(preview.querySelector("[data-entry-preview-price]")?.textContent).toBe("100.000");
     expect(preview.querySelector<HTMLElement>("[data-entry-preview-price]")?.style.top).toBe("200px");
     expect(preview.querySelector("[data-entry-chip],button")).toBeNull();
-    expect(host.title).toContain("1 shares\nBUY STOP-LIMIT · limit 100.00");
+    expect(host.title).toContain("1 shares\nBUY STOP-LIMIT · limit 100.000");
     expect(host.dataset.orderCursorPrice).toBe("100");
     expect(setColor).toHaveBeenLastCalledWith(getTvChrome("light").up, expect.any(MouseEvent));
     fireEvent.keyDown(window,{key:"Escape",shiftKey:true});
@@ -85,10 +85,10 @@ describe("ChartConditionalOrderEntry", () => {
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitOrder",expect.anything()));
   });
   it.each([
-    ["BUY", "STOP_LIMIT", 100.006, "100.01"],
+    ["BUY", "STOP_LIMIT", 100.006, "100.010"],
     ["SELL", "STOP_LIMIT", 0.13364, "0.1336"],
     ["COVER", "LIMIT_IF_TOUCHED", 0.45004, "0.4500"],
-    ["SHORT", "LIMIT_IF_TOUCHED", 100.004, "100.00"],
+    ["SHORT", "LIMIT_IF_TOUCHED", 100.004, "100.000"],
   ] as const)("shows the snapped %s %s preview price and hides it on release", async (side, type, price, text) => {
     focusChart();
     const {host,facadeRef,sendCommand} = mount("paper", {...config, templates:[{...config.templates[0], side, type}]});

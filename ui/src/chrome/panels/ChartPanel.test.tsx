@@ -181,16 +181,16 @@ describe("ChartPanel", () => {
 
     await event(1, "chart-ready", "US.AAPL");
     await event(2, "indicator-ready", subscription());
-    expect(getByTestId(`legend-ind-${instanceId}-0`).textContent).toBe("99.00");
+    expect(getByTestId(`legend-ind-${instanceId}-0`).textContent).toBe("99.000");
 
     fireEvent.click(getByRole("button", { name: "timeframe 5m" }));
     await act(async () => {});
     act(() => getSurface().paint());
-    expect(getByTestId("legend-c").textContent).toBe("120.00");
+    expect(getByTestId("legend-c").textContent).toBe("120.000");
     expect(getByTestId(`legend-ind-${instanceId}-0`).textContent).toBe("—");
 
     await event(3, "indicator-ready", subscription());
-    expect(getByTestId(`legend-ind-${instanceId}-0`).textContent).toBe("119.00");
+    expect(getByTestId(`legend-ind-${instanceId}-0`).textContent).toBe("119.000");
   });
 
   it("updates inherited overlap without recreating the chart or writing overrides", async () => {
@@ -1137,11 +1137,11 @@ describe("ChartPanel", () => {
     failNext = true;
     await chartEvent(stores, 2, "indicator-ready", ema.instanceId);
     act(() => getSurface().paint());
-    expect(getByTestId("legend-ind-c1:EMA-0-0").textContent).toBe("98.00");
+    expect(getByTestId("legend-ind-c1:EMA-0-0").textContent).toBe("98.000");
     expect(getByTestId("legend-ind-c1:VWAP-1-0").textContent).toBe("—");
     await chartEvent(stores, 3, "indicator-ready", vwap.instanceId);
     act(() => getSurface().paint());
-    expect(getByTestId("legend-ind-c1:VWAP-1-0").textContent).toBe("99.00");
+    expect(getByTestId("legend-ind-c1:VWAP-1-0").textContent).toBe("99.000");
   });
 
   it("ignores history and points from retired subscriptions after rapid timeframe changes", async () => {

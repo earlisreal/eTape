@@ -261,7 +261,7 @@ it.each(["drag", "click"] as const)("adds with the %s gesture, inherited protect
     placeRiskPair(host, gesture);
     await waitFor(() => expect(host.querySelector("[data-risk-status]")?.textContent).toBe(""));
     expect(host.querySelector("[data-risk-readout]")?.textContent).toContain("100 existing + 400 added = 500 total");
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toContain("Shared stop 9.50 → 9.80 on first fill · Fixed");
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toContain("Shared stop 9.500 → 9.800 on first fill · Fixed");
     fireEvent.keyDown(window, { key: "Enter" });
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry", expect.objectContaining({ sharedEntryId: "original", buyStop: 10, sellStop: 9.8, maxQty: 400, sellCushion: { value: .05, unit: "$" } })));
     const submitted = sendCommand.mock.calls.find(([name]) => name === "SubmitRiskEntry")?.[1];
@@ -331,11 +331,11 @@ it("arms the last displayed forming-candle setup with one click", async () => {
     const point = { pointerId: 1, button: 0, clientX: 100, clientY: 200 };
     fireEvent.pointerMove(host, point);
     flushFrames();
-    await waitFor(() => expect(host.querySelector("[data-risk-detail]")?.textContent).toContain("Entry 10.20"));
+    await waitFor(() => expect(host.querySelector("[data-risk-detail]")?.textContent).toContain("Entry 10.200"));
     high = 10.20;
     layoutRef.current();
     expect(host.querySelector("[data-risk-detail]")?.textContent).toContain("200 shares");
-    expect(host.querySelector("[data-risk-detail]")?.textContent).toContain("Entry 10.21");
+    expect(host.querySelector("[data-risk-detail]")?.textContent).toContain("Entry 10.210");
     high = 10.25;
     fireEvent.pointerDown(host, point);
     fireEvent.pointerUp(host, point);
@@ -353,7 +353,7 @@ it("uses independent short offsets across one dollar and arms only the reviewed 
     fireEvent.pointerMove(host, point);
     flushFrames();
     await waitFor(() => expect(host.querySelector("[data-risk-status]")?.textContent).toContain("SHORT WILL TRIGGER NOW"));
-    expect(host.querySelector("[data-risk-detail]")?.textContent).toBe("SHORT · Stop 1.02 · 990 shares · Est. loss $20.00 · Entry 0.9998");
+    expect(host.querySelector("[data-risk-detail]")?.textContent).toBe("SHORT · Stop 1.020 · 990 shares · Est. loss $20.00 · Entry 0.9998");
     const blank = { ...point, clientX: 110 };
     fireEvent.pointerDown(host, blank);
     fireEvent.pointerUp(host, blank);
@@ -439,8 +439,8 @@ it.each(["manual", "drag", "click"] as const)("toasts a closed-session failure o
     }
     await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
     expect(screen.getByRole("alert").textContent).toBe(`AAPL (sim) Chart Risk Entry not sent: ${reason}`);
-    expect(host.querySelector("[data-risk-price='buy']")?.textContent).toBe("10.00");
-    expect(host.querySelector("[data-risk-price='sell']")?.textContent).toBe("9.80");
+    expect(host.querySelector("[data-risk-price='buy']")?.textContent).toBe("10.000");
+    expect(host.querySelector("[data-risk-price='sell']")?.textContent).toBe("9.800");
     layoutRef.current(); flushFrames();
     expect(screen.getAllByRole("alert")).toHaveLength(1);
     fireEvent.keyDown(window, { key: "Enter" });
@@ -500,14 +500,14 @@ it("keeps a nearby colored preview at the actual price instead of shifting aroun
     fireEvent.pointerMove(host, {pointerId:1,clientX:100,clientY:209});
     flushFrames();
     expect(host.querySelector<HTMLElement>("[data-risk-preview-price]")?.style.top).toBe("209px");
-    await waitFor(() => expect(host.querySelector("[data-order-pill-visual='buy']")?.textContent).toBe("10.00×"));
+    await waitFor(() => expect(host.querySelector("[data-order-pill-visual='buy']")?.textContent).toBe("10.000×"));
 });
 it("shows a plain preview price, retains selected pills, and edits the first BUY without completing or sending", async () => {
     const {host,sendCommand,facadeRef} = mount(true);
     fireEvent.pointerMove(host,{pointerId:1,clientX:100,clientY:200});
     initiateChartRiskEntry(template);
     expect(facadeRef.current.setOrderCrosshair).toHaveBeenLastCalledWith(getTvChrome("light").up,expect.any(MouseEvent));
-    expect(host.querySelector("[data-risk-preview-price]")?.textContent).toBe("10.00");
+    expect(host.querySelector("[data-risk-preview-price]")?.textContent).toBe("10.000");
     expect(host.querySelector<HTMLElement>("[data-risk-chip='buy']")?.style.display).toBe("none");
     fireEvent.pointerDown(host,{pointerId:1,button:0,clientX:100,clientY:200});
     fireEvent.pointerUp(window,{pointerId:1});
@@ -516,14 +516,14 @@ it("shows a plain preview price, retains selected pills, and edits the first BUY
     expect(facadeRef.current.setOrderCrosshair).toHaveBeenLastCalledWith(getTvChrome("light").down,expect.any(MouseEvent));
     expect(host.querySelector<HTMLElement>("[data-risk-sell]")?.style.display).toBe("block");
     expect(parseFloat(host.querySelector<HTMLElement>("[data-risk-sell]")!.style.top)).toBeCloseTo(220);
-    expect(host.querySelector("[data-risk-preview-price]")?.textContent).toBe("9.80");
+    expect(host.querySelector("[data-risk-preview-price]")?.textContent).toBe("9.800");
     expect(host.querySelector("[data-risk-preview-price] button")).toBeNull();
     expect(host.querySelector<HTMLElement>("[data-risk-chip='buy']")?.style.display).toBe("flex");
     expect(host.querySelector<HTMLElement>("[data-risk-chip='sell']")?.style.display).toBe("none");
     fireEvent.pointerDown(host,{pointerId:2,button:0,clientX:100,clientY:200});
     fireEvent.pointerMove(window,{pointerId:2,clientX:100,clientY:190});
     fireEvent.pointerUp(window,{pointerId:2});
-    expect(host.querySelector("[data-risk-price='buy']")?.textContent).toBe("10.10");
+    expect(host.querySelector("[data-risk-price='buy']")?.textContent).toBe("10.100");
     expect(host.querySelector<HTMLElement>("[data-risk-chip='sell']")?.style.display).toBe("none");
     expect(facadeRef.current.setOrderCrosshair).toHaveBeenLastCalledWith(null);
     fireEvent.keyDown(window,{key:"Enter"});
@@ -540,8 +540,8 @@ it("promotes only the edited draft pill and clears its graphics on context chang
     fireEvent.pointerDown(buy,{pointerId:2,button:0,clientX:480,clientY:200});
     fireEvent.pointerMove(window,{pointerId:2,clientX:480,clientY:190});
     flushFrames();
-    expect(buy.textContent).toBe("10.10");
-    expect(host.querySelector("[data-order-pill-visual='buy']")?.textContent).toBe("10.10×");
+    expect(buy.textContent).toBe("10.100");
+    expect(host.querySelector("[data-order-pill-visual='buy']")?.textContent).toBe("10.100×");
     expect(host.querySelector<HTMLElement>("[data-order-pill-visual='buy']")?.style.zIndex).toBe("11");
     expect(host.querySelector<HTMLElement>("[data-order-pill-visual='sell']")?.style.zIndex).toBe("1");
     fireEvent.pointerUp(window,{pointerId:2});
@@ -555,7 +555,7 @@ it("moves the SELL line and plain price during a captured initial drag, then res
     const {host,facadeRef,sendCommand} = mount();
     initiateChartRiskEntry(template);
     fireEvent.pointerDown(host,{pointerId:1,button:0,clientX:100,clientY:200});
-    for (const [y,price] of [[220,"9.80"],[230,"9.70"]] as const) {
+    for (const [y,price] of [[220,"9.800"],[230,"9.700"]] as const) {
         fireEvent.pointerMove(window,{pointerId:1,clientX:200,clientY:y}); flushFrames();
         expect(parseFloat(host.querySelector<HTMLElement>("[data-risk-sell]")!.style.top)).toBeCloseTo(y);
         expect(host.querySelector("[data-risk-preview-price]")?.textContent).toBe(price);
@@ -582,8 +582,8 @@ it("previews two clicks and sends one risk-sized pair on Enter", async () => {
     fireEvent.pointerUp(window, { pointerId: 2, button: 0, clientX: 100, clientY: 220 });
     const buy = host.querySelector<HTMLButtonElement>("[data-risk-price='buy']")!;
     await waitFor(() => expect(buy.title).toContain("500 planned shares"));
-    expect(buy.textContent).toBe("10.00");
-    expect(host.querySelector("[data-risk-price='sell']")?.textContent).toBe("9.80");
+    expect(buy.textContent).toBe("10.000");
+    expect(host.querySelector("[data-risk-price='sell']")?.textContent).toBe("9.800");
     expect(buy.title).toContain("Enter send · Esc cancel");
     expect(buy.title).not.toContain("$100.00");
     expect(host.querySelector("[data-risk-detail]")?.textContent).toBe("");
@@ -923,12 +923,12 @@ it("drags a draft price on the axis and discards the pair from either X", async 
     fireEvent.pointerDown(buy,{pointerId:3,button:0,clientX:470,clientY:200});
     fireEvent.pointerMove(window,{pointerId:3,clientX:470,clientY:190});
     flushFrames();
-    expect(host.querySelector("[data-risk-preview-price]")?.textContent).toBe("10.10");
+    expect(host.querySelector("[data-risk-preview-price]")?.textContent).toBe("10.100");
     expect(host.querySelector<HTMLElement>("[data-risk-preview-price]")?.style.display).toBe("block");
     expect(host.querySelector<HTMLElement>("[data-risk-chip='buy']")?.style.display).toBe("flex");
     fireEvent.pointerUp(window,{pointerId:3,clientX:470,clientY:190});
     await waitFor(() => expect(buy.title).toContain("333 planned shares"));
-    expect(buy.textContent).toBe("10.10");
+    expect(buy.textContent).toBe("10.100");
     expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("333 shares · Est. risk $99.90");
     fireEvent.keyDown(buy,{key:"ArrowUp"});
     expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("322 shares · Est. risk $99.82");

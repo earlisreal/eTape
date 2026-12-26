@@ -53,12 +53,53 @@ try {
   assert.deepEqual(await axisPage.evaluate(() => window.chartPanelProbe.errors), []);
   await axisPage.close();
 
+  const mixedPage = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+  await mixedPage.clock.setFixedTime(new Date("2026-10-23T10:42:00Z"));
+  await mixedPage.addInitScript(() => {
+    window.stockAxisText = new Set();
+    window.stockCursorText = new Set();
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async text => { window.copiedStockPrice = text; } },
+    });
+    const fillText = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (value, ...args) {
+      const axis = this.canvas.closest('[data-testid="chart-host"] .tv-lightweight-charts tr:first-child td:nth-child(3)');
+      if (axis) {
+        const canvases = axis.querySelectorAll("canvas");
+        const target = this.canvas === canvases[canvases.length - 1] ? window.stockCursorText : window.stockAxisText;
+        target.add(value);
+      }
+      return fillText.call(this, value, ...args);
+    };
+  });
+  await mixedPage.goto(`http://127.0.0.1:${port}/?mixed-prices`);
+  await mixedPage.waitForFunction(() => window.chartPanelProbe?.isReady());
+  await mixedPage.waitForFunction(() => {
+    const labels = [...window.stockAxisText];
+    return labels.includes("1.000") && labels.some(text => /^0\.\d{4}$/.test(text))
+      && labels.some(text => /^1\.\d{3}$/.test(text) && Number(text) > 1);
+  });
+  const mixedPlot = await mixedPage.locator('[data-testid="chart-host"] .tv-lightweight-charts tr:first-child td:nth-child(2)').boundingBox();
+  const cursorX = mixedPlot.x + mixedPlot.width / 2;
+  for (const [fraction, above] of [[0.25, true], [0.75, false]]) {
+    const y = mixedPlot.y + mixedPlot.height * fraction;
+    await mixedPage.evaluate(() => window.stockCursorText.clear());
+    await mixedPage.mouse.move(cursorX, y);
+    const cursorPrice = await mixedPage.waitForFunction(above => [...window.stockCursorText].find(text =>
+      above ? /^1\.\d{3}$/.test(text) : /^0\.\d{4}$/.test(text)), above);
+    await mixedPage.mouse.click(cursorX, y, { button: "right" });
+    const displayedPrice = await cursorPrice.jsonValue();
+    await mixedPage.getByText(`Copy price ${displayedPrice}`, { exact: true }).click();
+    assert.equal(await mixedPage.evaluate(() => window.copiedStockPrice), displayedPrice);
+  }
+  await mixedPage.close();
+
   const measure = () => page.evaluate(() => window.repro.measure(280));
   const checkGesturePrice = async target => {
     const label = target.locator("[data-entry-preview-price]");
     assert(await label.isVisible(), "Holding the bound modifier must display the preview price");
     const price = await target.getByTestId("chart-order-entry-preview").getAttribute("data-price");
-    assert.equal(await label.textContent(), Number(price).toFixed(Number(price) < 1 ? 4 : 2), "Preview label must show the snapped trigger price");
+    assert.equal(await label.textContent(), Number(price).toFixed(Number(price) < 1 ? 4 : 3), "Preview label must show the snapped trigger price");
     const geometry = await label.evaluate(el => {
       const box = el.getBoundingClientRect(), host = el.closest('[data-testid="chart-host"]'), hostBox = host.getBoundingClientRect();
       const row = host.querySelector(".tv-lightweight-charts table").rows[0], style = getComputedStyle(el);
@@ -133,7 +174,7 @@ try {
     if (cycle === 1) {
       assert.equal(submitted.submittedStop, Number(preview.previewStopText), "Submitted STOP must match its displayed preview");
       assert(Math.abs(submitted.submittedLimit - submitted.submittedStop - 0.05) < 0.001, "LIMIT must retain the template's $0.05 cushion");
-      assert(preview.previewDetailText.includes("limit 5.12"), "Preview tooltip must show the cushion-adjusted LIMIT");
+      assert(preview.previewDetailText.includes("limit 5.120"), "Preview tooltip must show the cushion-adjusted LIMIT");
     }
   }
 
@@ -197,8 +238,8 @@ try {
     return { top:box.top,bottom:box.bottom,right:box.right,color:getComputedStyle(node).color,price:node.querySelector("[data-order-price]").textContent };
   }).sort((a,b) => a.top-b.top));
   assert(chips.every((chip,index) => !index || chip.top >= chips[index-1].bottom), "Same and neighboring price chips must remain individually clickable");
-  assert(chips.some(chip => chip.price === "5.00 (2)" && chip.color === "rgb(8, 153, 129)"), "BUY chips must show only price and count, group only BUY orders and use chart green");
-  assert(chips.some(chip => chip.price === "5.00" && chip.color === "rgb(242, 54, 69)"), "SELL chips must show only price, remain separate and use chart red");
+  assert(chips.some(chip => chip.price === "5.000 (2)" && chip.color === "rgb(8, 153, 129)"), "BUY chips must show only price and count, group only BUY orders and use chart green");
+  assert(chips.some(chip => chip.price === "5.000" && chip.color === "rgb(242, 54, 69)"), "SELL chips must show only price, remain separate and use chart red");
   const axisHost = await page.getByTestId("chart-host").boundingBox();
   assert(chips.every(chip => Math.abs(chip.right - axisHost.x - axisHost.width) <= 1), "Working chips must sit on the right price axis");
   await page.getByTestId("order-label-same-buy-a").click();
@@ -665,12 +706,12 @@ try {
   await candlePage.keyboard.press("Escape");
   await candleDirection.waitFor({ state: "hidden" });
   await candlePage.keyboard.press("Alt+Shift+u");
-  const candlePoint = await findFixtureCandle(candlePage, "4.62", "4.40");
+  const candlePoint = await findFixtureCandle(candlePage, "4.620", "4.400");
   assert.equal((await candleDirection.boundingBox()).x, initialBadge.x, "Keep the badge anchored while hovering");
   assert.equal(await candlePage.locator("[data-risk-candle-label]").count(), 0, "Clear the floating pointer label");
   await candlePage.evaluate(() => window.chartPanelProbe.extendCandle(4.71));
-  await candlePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.endsWith("Entry 4.72"));
-  assert.equal(await candlePage.locator("[data-risk-stop-caption]").textContent(), " · Stop 4.40");
+  await candlePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.endsWith("Entry 4.720"));
+  assert.equal(await candlePage.locator("[data-risk-stop-caption]").textContent(), " · Stop 4.400");
   await candlePage.mouse.click(candlePoint.x, candlePoint.y);
   await candlePage.waitForFunction(() => window.chartPanelProbe.lastRiskSubmitted?.buyStop === 4.72);
   await candleDirection.waitFor({ state: "hidden" });
@@ -679,8 +720,8 @@ try {
   await candleDirection.waitFor({ state: "visible" });
   assert.equal(await candleDirection.textContent(), "SHORT");
   assert.notEqual(await candleDirection.evaluate(el => getComputedStyle(el).color), longColor);
-  await candlePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.endsWith("Entry 4.40"));
-  assert.equal(await candlePage.locator("[data-risk-stop-caption]").textContent(), " · Stop 4.74");
+  await candlePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.endsWith("Entry 4.400"));
+  assert.equal(await candlePage.locator("[data-risk-stop-caption]").textContent(), " · Stop 4.740");
   await candlePage.waitForFunction(() => document.querySelector("[data-risk-status]").textContent.includes("SHORT WILL TRIGGER NOW"));
   await candlePage.mouse.click(candlePoint.x, candlePoint.y);
   await candlePage.waitForFunction(() => window.chartPanelProbe.lastRiskSubmitted?.side === "SHORT");
@@ -698,7 +739,7 @@ try {
   const stopPoint = { x: immediateHost.x + immediateHost.width * .65, y: immediateHost.y + immediateHost.height * .65 };
   await immediatePage.mouse.move(stopPoint.x, stopPoint.y);
   await immediatePage.keyboard.press("Alt+Shift+u");
-  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 4.65"));
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 4.650"));
   const immediateDirection = immediatePage.locator("[data-risk-bar] [data-risk-direction]");
   assert.equal(await immediateDirection.textContent(), "BUY");
   const immediateStop = immediatePage.locator("[data-risk-stop-caption]");
@@ -713,14 +754,14 @@ try {
   await immediatePage.mouse.click(stopPoint.x, stopPoint.y);
   assert.deepEqual(await immediatePage.evaluate(() => window.immediateRiskFixture.orders), []);
   await immediatePage.evaluate(() => window.immediateRiskFixture.book(4.60, 4.62));
-  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 4.65"));
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 4.650"));
   await immediatePage.evaluate(() => window.immediateRiskFixture.book(3.98, 4));
   await immediatePage.waitForFunction(() => document.querySelector("[data-risk-status]").textContent.includes("choose a direction again"));
   assert.equal(await immediateDirection.textContent(), "Select stop", "An invalidated Auto preview clears the side");
   await immediatePage.mouse.click(stopPoint.x, stopPoint.y);
   assert.deepEqual(await immediatePage.evaluate(() => window.immediateRiskFixture.orders), []);
   await immediatePage.mouse.move(stopPoint.x + 10, stopPoint.y);
-  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 3.95"));
+  await immediatePage.waitForFunction(() => document.querySelector("[data-risk-detail]").textContent.includes("Entry 3.950"));
   assert.equal(await immediateDirection.textContent(), "SHORT");
   const reviewedStop = Number((await immediateStop.textContent()).match(/· Stop (\d+\.\d+)/)[1]);
   const reviewedBid = Number((reviewedStop - .12).toFixed(2));
@@ -741,7 +782,7 @@ try {
   await immediatePage.evaluate(([bid, ask, last]) => window.immediateRiskFixture.book(bid, ask, undefined, last),
     [reviewedBid + .01, reviewedAsk + .01, reviewedLast]);
   await immediatePage.waitForFunction(entry => document.querySelector("[data-risk-detail]").textContent.includes(`Entry ${entry}`),
-    (reviewedBid - .02).toFixed(2));
+    (reviewedBid - .02).toFixed(3));
   await immediatePage.mouse.up();
   await immediatePage.getByTestId("chart-risk-entry").waitFor({ state: "hidden" });
   const immediateOrders = await immediatePage.evaluate(() => window.immediateRiskFixture.orders);
@@ -769,7 +810,7 @@ try {
   await dailyPage.goto(`http://127.0.0.1:${port}/?candle-risk-daily`);
   await dailyPage.waitForFunction(() => window.chartPanelProbe?.isReady());
   await dailyPage.keyboard.press("Alt+Shift+u");
-  const flatCandle = await findFixtureCandle(dailyPage, "4.53", "4.51");
+  const flatCandle = await findFixtureCandle(dailyPage, "4.530", "4.510");
   await dailyPage.mouse.click(flatCandle.x, flatCandle.y);
   await dailyPage.waitForFunction(() => window.chartPanelProbe.lastRiskSubmitted?.buyStop === 4.53);
   assert.equal(await dailyPage.evaluate(() => window.chartPanelProbe.lastRiskSubmitted.sellStop), 4.51);

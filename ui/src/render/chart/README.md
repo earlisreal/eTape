@@ -55,6 +55,15 @@ mode. Showing or re-adding it uses the current overlap preference and data.
 The controller applies overlap imperatively across candle, bar, line and area
 styles, preserving the time viewport and the user's autoscale choice.
 
+## Stock price precision
+
+Each displayed stock price uses four decimals below $1 and three at $1 and
+above. The main series and price overlays share this formatter because
+Lightweight Charts can select an overlay as the axis source. Tick label
+rounding and duplicate suppression preserve the grid coordinates and price
+scale steps. Synced cursors, the legend, and chart price guides follow the same
+display rule.
+
 ## Viewport behavior
 
 The right price axis retains a wider measured gutter as its minimum, preventing

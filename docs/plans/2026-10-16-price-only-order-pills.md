@@ -2,6 +2,8 @@
 
 Status: implemented on 2026-10-16. Design recommendations accepted on 2026-10-16.
 
+The stock price precision below was subsequently updated by the [stock chart price plan](2026-12-26-sub-dollar-chart-price-labels.md).
+
 ## Goal and accepted decisions
 
 Remove the visible `B` and `S` prefixes from every Order Price Pill on the

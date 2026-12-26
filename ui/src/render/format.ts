@@ -38,6 +38,10 @@ export function quoteDecimals(price: number | null | undefined, normalDecimals =
   return typeof price === "number" && Number.isFinite(price) && price > 0 && price < 1 ? 4 : normalDecimals;
 }
 
+export function formatStockChartPrice(price: number): string {
+  return formatPrice(price, quoteDecimals(price));
+}
+
 export function marketPriceDecimals(symbol: string, price: number | undefined): number {
   if (symbol.startsWith("PERP.") && price !== undefined && Number.isFinite(price)) {
     return Math.max(2, axisDecimals(price));

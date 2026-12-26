@@ -52,11 +52,13 @@ describe("TVLegend", () => {
   it("writes OHLC + indicator values imperatively via the handle", () => {
     const hRef: { current: TVLegendHandle | null } = { current: null };
     render(<Harness onToggle={() => {}} hRef={hRef} floatShares={12_300_000} />);
-    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, volume: 1_240_000, barState: null,
-      indicators: [{ instanceId: "e1", label: "EMA 9 close", paneIndex: 0, values: [11.3], colors: [chrome.accent] }] });
-    expect(screen.getByTestId("legend-c").textContent).toContain("11.5");
+    hRef.current!.update({ o: 1, h: 1.25, l: 0.9123, c: 1.125, changePct: 1.2, up: true, volume: 1_240_000, barState: null,
+      indicators: [{ instanceId: "e1", label: "EMA 9 close", paneIndex: 0, values: [0.9567], colors: [chrome.accent] }] });
+    expect(screen.getByTestId("legend-o").textContent).toBe("1.000");
+    expect(screen.getByTestId("legend-l").textContent).toBe("0.9123");
+    expect(screen.getByTestId("legend-c").textContent).toBe("1.125");
     expect(screen.getByTestId("legend-vol").textContent).toContain("1.24M");
-    expect(screen.getByTestId("legend-ind-e1-0").textContent).toContain("11.3");
+    expect(screen.getByTestId("legend-ind-e1-0").textContent).toBe("0.9567");
     expect(screen.getByTestId("legend-float").textContent).toBe("12.3M");
     expect(screen.queryByTestId("legend-reported")).toBeNull();
   });
