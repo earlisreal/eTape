@@ -2,8 +2,12 @@
 // are anchored to 09:30 ET (TradingView-style), NOT to midnight. Used to validate
 // fixtures and to let the chart controller reason about in-progress vs new buckets
 // without depending on message arrival order. ET conversion via Intl (DST-correct).
-export const TIMEFRAMES = ["10s", "1m", "5m", "15m", "30m", "60m", "D", "W", "M"] as const;
+export const TIMEFRAMES = ["1s", "10s", "1m", "5m", "15m", "30m", "60m", "D", "W", "M"] as const;
 export type Timeframe = typeof TIMEFRAMES[number];
+
+export function isSecondsChart(timeframe: string): timeframe is "1s" | "10s" {
+  return timeframe === "1s" || timeframe === "10s";
+}
 
 const ET = new Intl.DateTimeFormat("en-US", {
   timeZone: "America/New_York", hour12: false,
@@ -53,6 +57,7 @@ function etMidnightForDate(guessMs: number, targetY: number, targetMo: number, t
 const ANCHOR_SECS = 9 * 3600 + 30 * 60; // 09:30 ET session anchor
 
 export function bucketStartMs(tsMs: number, tf: Timeframe, symbol = ""): number {
+  if (tf === "1s") return Math.floor(tsMs / 1000) * 1000;
   if (symbol.startsWith("PERP.")) {
     const d = new Date(tsMs);
     if (tf === "D") return Math.floor(tsMs / 86_400_000) * 86_400_000;

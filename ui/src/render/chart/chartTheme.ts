@@ -92,7 +92,7 @@ function timeFormatter(time: number, timeframe: string): string {
   const ms = time * 1000;
   const date = ET_PREVIEW_DATE.format(ms);
   if (["D", "W", "M"].includes(timeframe)) return date;
-  return `${date} ${ET_PREVIEW_TIME[timeframe === "10s" ? "second" : "minute"].format(ms)}`;
+  return `${date} ${ET_PREVIEW_TIME[timeframe.endsWith("s") ? "second" : "minute"].format(ms)}`;
 }
 
 // The Volume Indicator rides an invisible overlay scale confined to the bottom VOLUME_BAND of
@@ -149,7 +149,7 @@ export function boundedOverlayAutoscale(
 export const RIGHT_OFFSET_BARS = 4;
 
 export function usesBoundaryManagedFollow(timeframe: string): boolean {
-  return timeframe === "10s" || timeframe === "1m";
+  return timeframe === "1s" || timeframe === "10s" || timeframe === "1m";
 }
 
 // Returns the scroll position to snap back to when the current one overshoots the

@@ -227,6 +227,7 @@ export interface SignificanceStatus {
   state: SignificanceState;
 }
 export interface Bar {
+  secondLive?: boolean;
   symbol: string;
   timeframe: string;
   bucketStart: string;
@@ -1195,6 +1196,24 @@ export interface QueryChartWindowResult {
   bars: Bar[];
   indicators: IndicatorSeriesWindow[];
   historyRevision: number /* int64 */;
+  stockDay?: StockSecondDay;
+}
+export interface StockSecondDay {
+  startMs: number /* int64 */;
+  openMs: number /* int64 */;
+  closeMs: number /* int64 */;
+  endMs: number /* int64 */;
+  nextMs: number /* int64 */;
+}
+export interface QueryStockSecondHistoryArgs {
+  symbol: string;
+  startMs: number /* int64 */;
+  refresh?: boolean;
+  requestId?: string;
+  cancel?: boolean;
+}
+export interface QueryStockSecondHistoryResult {
+  partial: boolean;
 }
 export interface QueryVolumeProfileArgs {
   symbol: string;

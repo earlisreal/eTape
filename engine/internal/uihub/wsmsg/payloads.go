@@ -93,6 +93,7 @@ type SignificanceStatus struct {
 }
 
 type Bar struct {
+	SecondLive  bool    `json:"secondLive,omitempty"`
 	Symbol      string  `json:"symbol"`
 	Timeframe   string  `json:"timeframe"`
 	BucketStart string  `json:"bucketStart"`
@@ -1137,6 +1138,27 @@ type QueryChartWindowResult struct {
 	Bars            []Bar                   `json:"bars"`
 	Indicators      []IndicatorSeriesWindow `json:"indicators"`
 	HistoryRevision int64                   `json:"historyRevision"`
+	StockDay        *StockSecondDay         `json:"stockDay,omitempty"`
+}
+
+type StockSecondDay struct {
+	StartMs int64 `json:"startMs"`
+	OpenMs  int64 `json:"openMs"`
+	CloseMs int64 `json:"closeMs"`
+	EndMs   int64 `json:"endMs"`
+	NextMs  int64 `json:"nextMs"`
+}
+
+type QueryStockSecondHistoryArgs struct {
+	Symbol    string `json:"symbol"`
+	StartMs   int64  `json:"startMs"`
+	Refresh   bool   `json:"refresh,omitempty"`
+	RequestID string `json:"requestId,omitempty"`
+	Cancel    bool   `json:"cancel,omitempty"`
+}
+
+type QueryStockSecondHistoryResult struct {
+	Partial bool `json:"partial"`
 }
 
 type QueryVolumeProfileArgs struct {

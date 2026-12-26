@@ -91,6 +91,7 @@ type symbolBars struct {
 	authSources map[int64]feed.SourceRef
 	symbol      string
 	agg10       *tickAgg
+	second      secondSeries
 	shadow      *tickAgg
 
 	series map[session.Timeframe]*series
@@ -132,7 +133,7 @@ func (e *barEngine) sym(symbol string) *symbolBars {
 		}
 		sb.agg10.record = e.record
 		sb.shadow.record = e.record
-		for _, tf := range []session.Timeframe{session.TF10s, session.TF1m, session.TF5m,
+		for _, tf := range []session.Timeframe{session.TF1s, session.TF10s, session.TF1m, session.TF5m,
 			session.TF15m, session.TF30m, session.TF60m, session.TFDay, session.TFWeek, session.TFMonth} {
 			sb.series[tf] = &series{}
 		}
@@ -145,6 +146,7 @@ func (e *barEngine) markGaps() {
 	for _, sb := range e.symbols {
 		if !instrument.IsPerpetual(sb.symbol) {
 			sb.gapPending = true
+			sb.second.gap = true
 		}
 	}
 }
@@ -158,16 +160,18 @@ func (e *barEngine) seedAnchor(symbol string, price, fallback float64, tsMs int6
 		return
 	}
 	sb := e.sym(symbol)
-	for _, a := range []*tickAgg{sb.agg10, sb.shadow} {
+	for _, a := range []*tickAgg{sb.agg10, sb.shadow, sb.second.agg} {
+		if a == nil {
+			continue
+		}
 		a.seedSource = e.anchorSource
 		a.seedBar = e.anchorBar
 		a.seedOrigin = "engine_history"
 		if len(origin) > 0 {
 			a.seedOrigin = origin[0]
 		}
+		a.seedAnchorAt(price, 0, tsMs)
 	}
-	sb.agg10.seedAnchorAt(price, 0, tsMs)
-	sb.shadow.seedAnchorAt(price, 0, tsMs)
 }
 
 func (e *barEngine) finalizedBars(symbol string, tf session.Timeframe) []Bar {
@@ -194,8 +198,15 @@ func (e *barEngine) applyTicks(c *Core, ticks []feed.Tick) {
 	sb := e.sym(ticks[0].Symbol)
 	var pending Bar
 	hasPending := false
+	var pendingSecond *Bar
 	for _, t := range ticks {
-		c.recordTick(t, true, sb.agg10.finalizedAfter >= 0 && sb.agg10.finalizedAfter >= session.BucketStartMs(t.TsMs, session.TF10s), sb.shadow.finalizedAfter >= 0 && sb.shadow.finalizedAfter >= session.BucketStartMs(t.TsMs, session.TF1m))
+		lateSecond := sb.second.agg != nil && sb.second.agg.finalizedAfter >= session.BucketStartMs(t.TsMs, session.TF1s)
+		c.recordTick(t, true, sb.agg10.finalizedAfter >= 0 && sb.agg10.finalizedAfter >= session.BucketStartMs(t.TsMs, session.TF10s), sb.shadow.finalizedAfter >= 0 && sb.shadow.finalizedAfter >= session.BucketStartMs(t.TsMs, session.TF1m), lateSecond)
+		if b := sb.applySecond(c, t); b != nil {
+			pendingSecond = b
+		} else if pendingSecond != nil && sb.second.agg != nil && sb.second.agg.finalizedAfter >= pendingSecond.BucketMs {
+			pendingSecond = nil
+		}
 		if day := marketBucket(t.Symbol, t.TsMs, session.TFDay); day != sb.curDay {
 			sb.curDay = day
 			sb.shadowFinals = make(map[int64]Bar)
@@ -231,6 +242,9 @@ func (e *barEngine) applyTicks(c *Core, ticks []feed.Tick) {
 	}
 	if hasPending {
 		c.barOut(pending)
+	}
+	if pendingSecond != nil && pendingSecond.InProgress {
+		c.publishBar(*pendingSecond)
 	}
 }
 
@@ -298,9 +312,31 @@ func (e *barEngine) apply1m(c *Core, bars []feed.Bar) {
 		}
 		if finalizedPrev >= 0 {
 			e.validate(c, sb, finalizedPrev)
+			e.trimSeconds(c, sb, *oneM.get(finalizedPrev))
+		}
+		if stored := oneM.get(nb.BucketMs); stored != nil && !stored.InProgress {
+			e.trimSeconds(c, sb, *stored)
 		}
 		e.cascade(c, sb, nb.BucketMs)
 		e.deriveDaily(c, sb, nb.BucketMs)
+	}
+}
+
+func (e *barEngine) trimSeconds(c *Core, sb *symbolBars, auth Bar) {
+	bars := sb.series[session.TF1s].rangeBars(auth.BucketMs, auth.BucketMs+60000)
+	changedHistory := false
+	for i := range bars {
+		if revised, changed := trim10sBarToAuthRange(bars[i], auth); changed {
+			bars[i] = revised
+			if sb.second.activeUntil.After(c.currentTime()) {
+				c.emit(BarUpdate{Bar: revised})
+				changedHistory = true
+			}
+		}
+	}
+	if changedHistory && len(c.inds.bySymTF[symTF{symbol: sb.symbol, tf: session.TF1s}]) != 0 {
+		c.inds.reseedSymTF(c, sb.symbol, session.TF1s)
+		c.emit(SecondHistoryReadyUpdate{Symbol: sb.symbol})
 	}
 }
 

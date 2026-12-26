@@ -9,6 +9,7 @@ export type Hit = { type: "handle"; index: number } | { type: "body" } | null;
 // approximations — acceptable because the trading workspace is 1m + 10s.
 export function timeframeToMs(tf: Timeframe): number {
   switch (tf) {
+    case "1s": return 1_000;
     case "10s": return 10_000;
     case "1m": return 60_000;
     case "5m": return 300_000;

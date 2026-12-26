@@ -80,6 +80,7 @@ type Config struct {
 	DistDir                        string
 	Demo                           bool
 	VolumeProfiles                 *tickstore.ProfileReader
+	SecondHistory                  secondHistoryMerger
 	AccountDemand                  *exec.AccountDemandRegistry
 	Eligibility                    EligibilityRegistry
 	AlpacaStockMargin              func(context.Context, wsmsg.QueryAlpacaStockMarginArgs) wsmsg.AlpacaStockMargin
@@ -128,6 +129,7 @@ func New(clk clock.Clock, cfg Config, ex ExecCore, st Stores, ind Indicators, va
 	cmd.restart = requestRestart
 	cmd.startDemo = startDemo
 	qry := newQueries(st, clk, h)
+	qry.secondHistory = cfg.SecondHistory
 	qry.scannerHistory, _ = st.(scannerHistoryReader)
 	if !cfg.Demo {
 		qry.profileReader = cfg.VolumeProfiles

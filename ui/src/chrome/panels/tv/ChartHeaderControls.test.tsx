@@ -30,7 +30,7 @@ const cssColor = (hex: string): string => {
 };
 
 describe("ChartHeaderControls", () => {
-  it("renders all 9 timeframe buttons and marks the active one", () => {
+  it("renders all 10 timeframe buttons and marks the active one", () => {
     render(<ChartHeaderControls {...base} />);
     for (const tf of TIMEFRAMES) expect(screen.getByRole("button", { name: `timeframe ${tf}` })).toBeTruthy();
     const active = screen.getByRole("button", { name: "timeframe 1m" });

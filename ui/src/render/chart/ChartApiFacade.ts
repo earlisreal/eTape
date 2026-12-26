@@ -3,7 +3,7 @@ import type { FillMarker } from "./diamondMarker";
 
 export interface LwcSeries {
   setData(data: unknown[]): void;
-  update(bar: unknown): void;
+  update(bar: unknown, historicalUpdate?: boolean): void;
   applyOptions(options: unknown): void;
   createPriceLine(options: unknown): LwcPriceLine;
   removePriceLine(line: LwcPriceLine): void;

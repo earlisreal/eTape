@@ -26,3 +26,22 @@ func TestHistoricalTradingDates(t *testing.T) {
 		})
 	}
 }
+
+func TestStockChartDayKeepsEarlyCloseThroughHolidayWeekend(t *testing.T) {
+	for _, tc := range []struct{ now, start, end, next string }{
+		{"2026-11-28 09:00", "2026-11-27 04:00", "2026-11-27 17:00", "2026-11-30 04:00"},
+		{"2026-11-30 03:59", "2026-11-27 04:00", "2026-11-27 17:00", "2026-11-30 04:00"},
+		{"2026-11-30 04:00", "2026-11-30 04:00", "2026-11-30 20:00", "2026-12-01 04:00"},
+		{"2026-12-25 09:00", "2026-12-24 04:00", "2026-12-24 17:00", "2026-12-28 04:00"},
+	} {
+		const layout = "2006-01-02 15:04"
+		now, err := time.ParseInLocation(layout, tc.now, Loc())
+		if err != nil {
+			t.Fatal(err)
+		}
+		day, start, next := StockChartDay(now)
+		if start.Format(layout) != tc.start || day.DataClose.Format(layout) != tc.end || next.Format(layout) != tc.next {
+			t.Errorf("at %s got %s through %s, next %s", tc.now, start, day.DataClose, next)
+		}
+	}
+}

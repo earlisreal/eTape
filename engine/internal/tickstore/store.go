@@ -212,7 +212,7 @@ func lane(kind string) feed.RecordingLane {
 		return feed.RecordingSource
 	case "routing":
 		return feed.RecordingRouting
-	case "processing", "processing_stop", "bucket_basis", "bucket_final", "clamp", "basis_remove":
+	case "processing", "processing_stop", "bucket_basis", "bucket_final", "clamp", "basis_remove", "second_boundary":
 		return feed.RecordingProcessing
 	default:
 		return feed.RecordingCoverage

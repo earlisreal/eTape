@@ -14,6 +14,7 @@ const { values: args } = parseArgs({ options: {
   scenario: { type: "string", multiple: true },
   headed: { type: "boolean" },
   "history-scale": { type: "string", default: "1" },
+  "one-second": { type: "boolean" },
   "size-scale": { type: "string", default: "1" },
   hud: { type: "boolean" },
 } });
@@ -28,6 +29,10 @@ assert(scenarios.every((name) => ["pre", "steady", "aligned", "open"].includes(n
 const start = Date.parse("2026-12-18T14:29:58Z");
 const iso = (ms) => new Date(ms).toISOString();
 const span = { "10s": 10_000, "1m": 60_000, "5m": 300_000, D: 86_400_000 };
+const stockDay = { startMs: Date.parse("2026-12-18T09:00:00Z"), openMs: Date.parse("2026-12-18T14:30:00Z"),
+  closeMs: Date.parse("2026-12-18T21:00:00Z"), endMs: Date.parse("2026-12-19T01:00:00Z"),
+  nextMs: Date.parse("2026-12-21T09:00:00Z") };
+if (args["one-second"]) span["1s"] = 1000;
 const names = ["main", "watchlist", "scanner"];
 const stock = (i) => `US.FIX${String.fromCharCode(65 + i)}`;
 const slot = (symbol, tf) => `${symbol}:${tf}`;
@@ -43,7 +48,7 @@ function workspace(name) {
     panels.push({ id, panelId, settings, group: main ? "blue" : null });
     return id;
   }
-  const frames = main ? ["1m", "10s", "D", "5m"] : Array(watching ? 7 : 6).fill("1m");
+  const frames = main ? ["1m", args["one-second"] ? "1s" : "10s", "D", "5m"] : Array(watching ? 7 : 6).fill("1m");
   const charts = frames.map((timeframe, i) => {
     const id = `chart-${i}`;
     const indicator = (type, params = {}, extra = {}) => ({ instanceId: `${id}-${type}`, type, params, ...extra });
@@ -100,7 +105,7 @@ function barTime(now, tf) {
 }
 
 const timeseries = new Map();
-const barCounts = { "10s": 1977, "1m": 2356, "5m": 471, D: 465 };
+const barCounts = { "1s": 19_799, "10s": 1977, "1m": 2356, "5m": 471, D: 465 };
 function history(symbol, tf) {
   const key = slot(symbol, tf);
   if (!timeseries.has(key)) {
@@ -187,14 +192,16 @@ wss.on("connection", (socket, request) => {
       if (command === "QueryChartWindow") {
         const { symbol, timeframe, indicatorSeriesKeys = [], tailBars, skipBars } = input;
         const series = lastBars(symbol, timeframe);
-        const fromMs = tailBars ? Date.parse(series[0].bucketStart) : input.fromMs;
+        const fromMs = tailBars ? Date.parse(series[Math.max(0, series.length - tailBars)].bucketStart) : input.fromMs;
         const toMs = tailBars ? Date.parse(series.at(-1).bucketStart) + 1 : input.toMs;
         const bars = series.filter((bar) => Date.parse(bar.bucketStart) >= fromMs && Date.parse(bar.bucketStart) < toMs);
         payload = { symbol, timeframe, fromMs, toMs, historyRevision: 1, bars: skipBars ? [] : bars,
+          ...(timeframe === "1s" ? { stockDay } : {}),
           indicators: indicatorSeriesKeys.map((seriesKey) => ({ seriesKey, points: bars.map((bar) =>
             ({ timeMs: Date.parse(bar.bucketStart), value: seriesKey.includes("#") ? 0 : bar.c - 0.01 })) })),
         };
       }
+      if (command === "QueryStockSecondHistory") payload = { partial: false };
       send({ kind: "result", corrId, payload });
     }
   });
@@ -225,13 +232,15 @@ function push(frame, scenario) {
       trade(symbol, price, size + j, ts)) : [];
     const changedBars = [];
     for (const tf of Object.keys(span)) {
+      if (tf === "1s" && i !== 0) continue;
       const key = slot(symbol, tf);
       const previous = latest.get(key);
       const time = barTime(marketTime, tf);
-      if (!(tf === "10s" ? hasTrade : tf === "D" ? hasMinute && i === 0 : hasMinute || hasTrade)) continue;
+      if (!(tf.endsWith("s") ? hasTrade : tf === "D" ? hasMinute && i === 0 : hasMinute || hasTrade)) continue;
       if (previous && Date.parse(previous.bucketStart) < time) changedBars.push({ ...previous, inProgress: false });
-      const repeated = tf !== "10s" && !hasMinute && previous?.bucketStart === iso(time);
+      const repeated = !tf.endsWith("s") && !hasMinute && previous?.bucketStart === iso(time);
       const current = repeated ? previous : buildBar(symbol, tf, time, frame, price, true, size * (frame + 1));
+      if (tf === "1s") current.secondLive = true;
       latest.set(key, current);
       changedBars.push(current);
     }
@@ -361,6 +370,9 @@ async function compare(browser, url, scenario, run) {
     for (const { page } of pages) await page.evaluate(() => { window.samples = { gaps: [], dispatch: [], next: [], hits: 0 }; });
     await sleep(750);
     const quiet = await Promise.all(pages.map(({ page }) => page.evaluate(() => window.samples.gaps)));
+    // Align the one-second feed with the browser's simulated market clock
+    // after startup and warm-up, as the live clock sync does.
+    if (args["one-second"]) marketTime = start + Date.now() - wallStarted;
     const stopFeed = runAt(30, (n) => push(n, scenario));
     try {
       await sleep(1200);

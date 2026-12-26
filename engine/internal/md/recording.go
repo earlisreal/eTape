@@ -21,14 +21,14 @@ func (c *Core) record(r feed.Recording) {
 	c.cfg.Recorder.Record(r)
 }
 
-func (c *Core) recordTick(t feed.Tick, accepted, tenLate, shadowLate bool) {
+func (c *Core) recordTick(t feed.Tick, accepted, tenLate, shadowLate, secondLate bool) {
 	if c.cfg.Recorder == nil {
 		return
 	}
-	c.record(feed.Recording{Kind: "processing", Source: t.SourceRef(), Symbol: t.Symbol, TimeMs: t.TsMs, Sequence: t.Seq, Price: t.Price, Volume: t.Volume, ProcessingOrdinal: t.ProcessingOrdinal, Data: struct {
-		Accepted, EligibilityStamped, Seed, RangeEligible, LastEligible, VolumeEligible, TenLate, ShadowLate bool
-		Delivery                                                                                             feed.DeliverySource
-	}{accepted, accepted, c.recordingSeed, t.RangeEligible && accepted, t.LastEligible && accepted, t.VolumeEligible && accepted, tenLate, shadowLate, t.Delivery}})
+	c.record(feed.Recording{Kind: "processing", Source: t.SourceRef(), Symbol: t.Symbol, TimeMs: t.TsMs, Sequence: t.Seq, Price: t.Price, Volume: t.Volume, Direction: int32(t.Dir), ProcessingOrdinal: t.ProcessingOrdinal, Data: struct {
+		Accepted, EligibilityStamped, Seed, RangeEligible, LastEligible, VolumeEligible, TenLate, ShadowLate, SecondLate bool
+		Delivery                                                                                                         feed.DeliverySource
+	}{accepted, accepted, c.recordingSeed, t.RangeEligible && accepted, t.LastEligible && accepted, t.VolumeEligible && accepted, tenLate, shadowLate, secondLate, t.Delivery}})
 }
 
 func (c *Core) recordClamp(original, trimmed, auth Bar, source feed.SourceRef, origin string) {

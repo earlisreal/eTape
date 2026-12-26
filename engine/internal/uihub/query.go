@@ -48,6 +48,11 @@ type queries struct {
 	perpetual         perpetualOpeningPreviewer
 	profileReader     *tickstore.ProfileReader
 	profileSlots      chan struct{}
+	secondHistory     secondHistoryMerger
+	secondSlots       chan struct{}
+	secondMu          sync.Mutex
+	secondJobs        map[wsmsg.QueryStockSecondHistoryArgs]*secondHistoryJob
+	secondRequests    map[string]context.CancelFunc
 	alpacaStockMargin func(context.Context, wsmsg.QueryAlpacaStockMarginArgs) wsmsg.AlpacaStockMargin
 
 	eligibility         EligibilityRegistry
@@ -78,7 +83,7 @@ type venueEligibilityCall struct {
 func newQueries(f fillsQuerier, clk clock.Clock, charts ...interface {
 	QueryChartWindow(uint64, wsmsg.QueryChartWindowArgs) wsmsg.QueryChartWindowResult
 }) *queries {
-	q := &queries{fills: f, clk: clk, profileSlots: make(chan struct{}, 2)}
+	q := &queries{fills: f, clk: clk, profileSlots: make(chan struct{}, 2), secondSlots: make(chan struct{}, 2), secondJobs: make(map[wsmsg.QueryStockSecondHistoryArgs]*secondHistoryJob), secondRequests: make(map[string]context.CancelFunc)}
 	if len(charts) > 0 {
 		q.charts = charts[0]
 	}
@@ -100,6 +105,9 @@ func (q *queries) handleForConnection(name string, args json.RawMessage, connID 
 		if json.Unmarshal(args, &a) != nil || q.charts == nil || a.Symbol == "" || a.Timeframe == "" || (a.TailBars > 0) == (a.FromMs < a.ToMs) {
 			return wsmsg.QueryChartWindowResult{Symbol: a.Symbol, Timeframe: a.Timeframe, Bars: []wsmsg.Bar{}, Indicators: []wsmsg.IndicatorSeriesWindow{}}
 		}
+		if a.Timeframe == "1s" && !alpacaMarginSymbol.MatchString(a.Symbol) {
+			return wsmsg.QueryChartWindowResult{Symbol: a.Symbol, Timeframe: a.Timeframe, Bars: []wsmsg.Bar{}, Indicators: []wsmsg.IndicatorSeriesWindow{}}
+		}
 		return q.charts.QueryChartWindow(connID, a)
 	}
 	return q.handleContext(context.Background(), name, args)
@@ -115,7 +123,7 @@ func (q *queries) handleAsync(ctx context.Context, name string, args json.RawMes
 
 func isAsyncQuery(name string) bool {
 	switch name {
-	case "QueryScannerHistorySources", "QueryScannerHistory", "QueryVolumeProfile", "QueryStopLimitRoute", "QueryImmediateRiskMarket", "QueryPerpetualOpening", "QueryVenueInstrumentEligibility", "QueryTopBarEligibility", "QueryLocateEligibility", "QueryLocateQuotes", "QueryLocates", "QueryLocate", "QueryAlpacaStockMargin":
+	case "QueryScannerHistorySources", "QueryScannerHistory", "QueryVolumeProfile", "QueryStockSecondHistory", "QueryStopLimitRoute", "QueryImmediateRiskMarket", "QueryPerpetualOpening", "QueryVenueInstrumentEligibility", "QueryTopBarEligibility", "QueryLocateEligibility", "QueryLocateQuotes", "QueryLocates", "QueryLocate", "QueryAlpacaStockMargin":
 		return true
 	default:
 		return false
@@ -144,6 +152,8 @@ func (q *queries) handleContext(ctx context.Context, name string, args json.RawM
 		return q.alpacaStockMargin(ctx, a)
 	case "QueryVolumeProfile":
 		return q.volumeProfile(ctx, args)
+	case "QueryStockSecondHistory":
+		return q.recoverStockSeconds(ctx, args)
 	case "QueryPerpetualOpening":
 		var a wsmsg.QueryPerpetualOpeningArgs
 		if json.Unmarshal(args, &a) != nil || q.perpetual == nil {

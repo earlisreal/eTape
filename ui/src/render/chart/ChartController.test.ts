@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, it, expect, vi } from "vitest";
 import {
-  ChartController, LEFT_PAD_BARS, bandsFromBars, fillEmptyTenSecondSlots,
+  ChartController, LEFT_PAD_BARS, bandsFromBars, fillEmptyTenSecondSlots, fillSecondsSlots,
   type BarReader, type IndicatorController, type CommandSender,
 } from "./ChartController";
 import type { ChartApiFacade, CrosshairMove, LwcSeries } from "./ChartApiFacade";
@@ -11,6 +11,20 @@ import { defaultVolumeIndicator, withDefaultParams } from "./indicatorSeries";
 import type { Band } from "./sessions";
 import { IndicatorStore } from "../../data/IndicatorStore";
 import { BarStore } from "../../data/BarStore";
+
+it("shows covered quiet seconds but leaves a confirmed interruption blank", () => {
+  const start = Date.parse("2026-12-24T09:00:00Z");
+  const day = { startMs: start, openMs: start + 19_800_000, closeMs: start + 32_400_000, endMs: start + 46_800_000, nextMs: start + 345_600_000 };
+  const at = (seconds: number): Bar => ({
+    symbol: "US.AAPL", timeframe: "1s", bucketStart: new Date(start + seconds * 1000).toISOString(),
+    o: 10, h: 10, l: 10, c: 10, v: 100, inProgress: false,
+  });
+  const bars = [at(5), { ...at(9), c: 11 }, { ...at(12), gap: true, volumeOnly: true, v: 7, secondLive: true }];
+  const display = fillSecondsSlots(bars, start + 14_900, false, 1000, day);
+  expect(display.filter(bar => bar.synthetic).map(bar => bar.bucketStart)).toEqual([at(6), at(7), at(8), at(13)].map(bar => bar.bucketStart));
+  expect(display.filter(bar => bar.dataGap).map(bar => bar.bucketStart)).toEqual([at(10), at(11)].map(bar => bar.bucketStart));
+  expect(display.find(bar => bar.volumeOnly)?.v).toBe(7);
+});
 
 function fakeSeries(onAppend?: () => void): LwcSeries & { calls: string[]; updates: unknown[]; setDataCalls: unknown[][]; orderCalls: number[]; optionCalls: unknown[];
   priceLines: Array<{ options: Record<string, unknown>; removed: boolean }> } {
@@ -32,9 +46,9 @@ function fakeSeries(onAppend?: () => void): LwcSeries & { calls: string[]; updat
       setDataCalls.push(data as unknown[]);
       lastTime = timeOf(data[data.length - 1]) ?? -Infinity;
     },
-    update: (bar) => {
+    update: (bar, historicalUpdate) => {
       const time = timeOf(bar);
-      if (time !== null && time < lastTime) throw new Error("Cannot update oldest data");
+      if (!historicalUpdate && time !== null && time < lastTime) throw new Error("Cannot update oldest data");
       if (time !== null && time > lastTime) { onAppend?.(); lastTime = time; }
       calls.push("update"); updates.push(bar);
     },
@@ -167,6 +181,27 @@ const make10s = (reader: BarReader, cmd = commandSpy()) => {
   addVolume(ctrl);
   return { facade, ctrl, cmd };
 };
+
+it("replaces a delayed one-second placeholder without reloading earlier candles", () => {
+  const first = Date.parse("2026-12-18T14:31:00Z");
+  const second = (offset: number, close: number): Bar => ({
+    ...bar(new Date(first + offset * 1000).toISOString(), close, false), timeframe: "1s", secondLive: true,
+  });
+  const store = new BarStore();
+  store.apply({ kind: "snapshot", topic: "md.bars", payload: [second(0, 10), second(1, 10), second(2, 10), second(3, 10)] });
+  const facade = fakeFacade();
+  const controller = new ChartController(facade, LIGHT, { symbol: "US.AAPL", timeframe: "1s" },
+    { bars: store, indicators: emptyIndicators, commands: commandSpy() });
+  controller.mount();
+  addVolume(controller);
+  controller.sync(first + 7000);
+  const series = facade.created[0].series;
+  const loads = series.setDataCalls.length;
+  store.apply({ kind: "delta", topic: "md.bars", payload: second(4, 11) });
+  controller.sync(first + 7100);
+  expect(series.setDataCalls).toHaveLength(loads);
+  expect(controller.displayBars().slice(-3).map(b => [b.c, !!b.synthetic])).toEqual([[11, false], [11, true], [11, true]]);
+});
 
 it("updates the forming 10-second candle without reclassifying completed candles", () => {
   const store = new BarStore();

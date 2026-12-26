@@ -648,6 +648,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		OutBuf: cfg.UIHub.OutboundQueue, DistDir: cfg.UIHub.DistDir,
 		Demo:               *demo,
 		VolumeProfiles:     volumeProfiles,
+		SecondHistory:      core,
 		AccountDemand:      demands,
 		Eligibility:        venueEligibilityRegistry(vbs),
 		AlpacaStockMargin:  alpacaStockMarginReader(vbs),

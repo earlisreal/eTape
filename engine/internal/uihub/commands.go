@@ -656,6 +656,9 @@ func (cd *commands) handle(ctx context.Context, name string, args json.RawMessag
 		if err := json.Unmarshal(args, &a); err != nil || a.InstanceID == "" {
 			return blocked("bad args"), false
 		}
+		if a.Timeframe == "1s" && !alpacaMarginSymbol.MatchString(a.Symbol) {
+			return blocked("1s charts require a U.S. stock"), false
+		}
 		cd.ind.EnsureIndicator(connID, a.InstanceID, md.IndicatorSpec{
 			Symbol: a.Symbol, TF: session.Timeframe(a.Timeframe),
 			Type: md.IndicatorType(a.Type), Params: a.Params,

@@ -774,6 +774,12 @@ func (h *Hub) handleChartWindow(r chartWindowReq) {
 		Bars: []wsmsg.Bar{}, Indicators: []wsmsg.IndicatorSeriesWindow{}, HistoryRevision: h.m.historyRevision,
 	}
 	all := h.m.bars[barKey(a.Symbol, a.Timeframe)]
+	if a.Timeframe == "1s" {
+		result.StockDay = stockSecondDay(h.clk.Now())
+		first := sort.Search(len(all), func(i int) bool { return wireBarMs(all[i]) >= result.StockDay.StartMs })
+		last := sort.Search(len(all), func(i int) bool { return wireBarMs(all[i]) >= result.StockDay.EndMs })
+		all = all[first:last]
+	}
 	from, to := a.FromMs, a.ToMs
 	if !a.SkipBars {
 		if a.TailBars > 0 {
@@ -932,6 +938,16 @@ func (h *Hub) handleUnsub(r subReq) {
 
 func (h *Hub) handleMD(u md.Update) {
 	switch update := u.(type) {
+	case md.SecondHistoryReadyUpdate:
+		if update.Done != nil {
+			if update.Progress {
+				h.broadcast(h.buildSysEvent("second-history-ready", update.Symbol), false)
+			}
+			close(update.Done)
+		} else {
+			h.broadcast(h.buildSysEvent("second-studies-revised", update.Symbol), false)
+		}
+		return
 	case md.IndicatorUpdate:
 		connID, id := splitIndicatorKey(update.InstanceID)
 		if keys := h.indicators[connID][id]; keys != nil {
@@ -1130,9 +1146,21 @@ func (h *Hub) stageExec(s staged) {
 }
 
 func (h *Hub) flushMD() {
+	var secondBars []staged
 	for k, s := range h.pendKeep {
-		h.broadcast(s, false)
+		if bar, ok := s.Payload.(wsmsg.Bar); ok && bar.Timeframe == "1s" {
+			secondBars = append(secondBars, s)
+		} else {
+			h.broadcast(s, false)
+		}
 		delete(h.pendKeep, k)
+	}
+	// Send completion before the next forming second when both are queued.
+	sort.Slice(secondBars, func(i, j int) bool {
+		return secondBars[i].Payload.(wsmsg.Bar).BucketStart < secondBars[j].Payload.(wsmsg.Bar).BucketStart
+	})
+	for _, s := range secondBars {
+		h.broadcast(s, false)
 	}
 	for sym, ticks := range h.tapePend {
 		if len(ticks) == 0 {

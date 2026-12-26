@@ -491,6 +491,10 @@ retention can remove older data; a longer chart window cannot restore pruned bar
 
 Chart-history limits are calendar spans. The default 10-second limit keeps the
 current trading cycle only, beginning at the latest NYSE close/post-market start.
+`1s` charts use the most recent U.S. trading day whose premarket has begun.
+They show the latest available candles and recover earlier activity from the
+local tick archive. A `Partial history` status means eTape has incomplete
+coverage. The chart starts a fresh day at 04:00 ET on the next trading date.
 `intraday_days` applies to focused charts and generic scanner/watch archive warming;
 it is not the Scanner REL VOL lookback, which requests up to the prior 50 NYSE
 sessions from Alpaca SIP:

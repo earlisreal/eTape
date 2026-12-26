@@ -17,7 +17,8 @@ import {
 } from "./indicatorSeries";
 import { LWC_LINE_STYLE } from "./lineStyle";
 import type { FillMarker } from "./diamondMarker";
-import { bucketStartMs } from "./barBucket";
+import { bucketStartMs, isSecondsChart } from "./barBucket";
+import type { StockSecondDay } from "../../gen/wsmsg";
 import type { Timeframe } from "./barBucket";
 import { timeframeToMs } from "./drawings/geometry";
 import { isIntradayTimeframe } from "./barClose";
@@ -57,6 +58,8 @@ interface Deps {
   bars: BarReader;
   indicators: IndicatorController;
   commands: CommandSender;
+  stockSecondDay?: () => StockSecondDay | undefined;
+  studiesReady?: () => boolean;
   bindIndicator?: (id: string, keys: ReadonlyMap<string, string>) => () => void;
   // ChartPanel owns this intent because only its input handlers know whether a
   // range change came from the user. This compatibility hook is used by the
@@ -210,7 +213,7 @@ export class ChartController {
     this.applyPriceFormat(marketPriceDecimals(this.config.symbol, latestValidClose(bars)));
     const perpetual = this.config.symbol.startsWith("PERP.");
     const openDDown = !perpetual && this.deps.isOpenDDown?.() === true;
-    if (this.config.timeframe === "10s") {
+    if (isSecondsChart(this.config.timeframe)) {
       if (openDDown) {
         if (!this.noTradeSuspended) {
           this.noTradeSuspended = true;
@@ -225,26 +228,38 @@ export class ChartController {
     }
     const suspend = perpetual || openDDown || this.noTradeSuspended;
     const previous = this.tenSecondDisplay;
-    const tenSecond = this.config.timeframe === "10s";
-    const bucket = tenSecond ? Math.floor(nowMs / 10_000) * 10_000 : 0;
+    const seconds = isSecondsChart(this.config.timeframe);
+    const step = this.config.timeframe === "1s" ? 1000 : 10_000;
+    const day = step === 1000 ? this.deps.stockSecondDay?.() : undefined;
+    const bucket = seconds ? Math.floor(Math.min(nowMs, day?.endMs ?? nowMs) / step) * step : 0;
     let displayBars: DisplayBar[] = bars;
     let unchangedPrefix = 0;
     let correctedPrefix = false;
-    if (tenSecond) {
+    if (seconds) {
+      const rawTail = bars.at(-1);
+      const visibleTail = this.displayedBars.at(-1);
+      if (step === 1000 && revision !== undefined && !historyChanged && previous?.bucket === bucket
+        && previous.rawCount === bars.length && previous.suspend === suspend && rawTail && visibleTail
+        && !visibleTail.synthetic && !visibleTail.dataGap && visibleTail.bucketStart === rawTail.bucketStart
+        && visibleTail.gap === rawTail.gap) {
+        unchangedPrefix = this.displayedBars.length - 1;
+        this.displayedBars[unchangedPrefix] = rawTail;
+        displayBars = this.displayedBars;
+      }
       // A tail replacement can also change the gap immediately before it.
       // Recompute from the preceding raw candle, including any hidden future
       // buckets. The store revision rules out inserts or edits before that.
       const from = previous ? previous.rawCount - 2 : -1;
-      if (revision !== undefined && !historyChanged && previous && previous.suspend === suspend
+      if (displayBars === bars && revision !== undefined && !historyChanged && previous && previous.suspend === suspend
         && bucket >= previous.bucket && from > 0 && bars.length >= previous.rawCount) {
         const anchor = Date.parse(bars[from].bucketStart);
         const index = lowerBoundMs(this.barsMsCache, anchor);
         if (this.barsMsCache[index] === anchor && this.displayedBars[index]?.bucketStart === bars[from].bucketStart) {
           unchangedPrefix = index;
-          displayBars = this.displayedBars.slice(0, index).concat(fillEmptyTenSecondSlots(bars.slice(from), nowMs, suspend));
+          displayBars = this.displayedBars.slice(0, index).concat(fillSecondsSlots(bars.slice(from), nowMs, suspend, step, day));
         }
       }
-      if (displayBars === bars) displayBars = fillEmptyTenSecondSlots(bars, nowMs, suspend);
+      if (displayBars === bars) displayBars = fillSecondsSlots(bars, nowMs, suspend, step, day);
       if (previous && !historyChanged) {
         for (let i = unchangedPrefix; i < Math.min(this.lastAppliedCount - 1, displayBars.length); i++) {
           const old = this.displayedBars[i];
@@ -255,6 +270,21 @@ export class ChartController {
         }
       }
     }
+    if (step === 1000 && correctedPrefix && !historyChanged && unchangedPrefix > 0
+      && this.lastAppliedCount - unchangedPrefix <= 32
+      && displayBars.length >= this.lastAppliedCount
+      && displayBars.slice(unchangedPrefix, this.lastAppliedCount)
+        .every((bar, i) => bar.bucketStart === this.displayedBars[unchangedPrefix + i].bucketStart)) {
+      // A delayed real bar can replace an existing quiet slot without
+      // changing the time scale. Patch only the affected historical points.
+      const end = this.lastAppliedCount - 1;
+      for (let i = unchangedPrefix; i < end; i++) {
+        if (keyOf(displayBars[i]) === keyOf(this.displayedBars[i])) continue;
+        this.candle.update(this.mainPoint(displayBars[i]), true);
+        this.volume?.update(this.toVolume(displayBars[i]), true);
+      }
+      correctedPrefix = false;
+    }
     this.applyBars(displayBars, bars, nowMs, historyChanged || correctedPrefix, unchangedPrefix);
     this.syncPostMarketLine(nowMs, bars.length > 0);
     this.reconcilePendingBoundaryFollow(nowMs);
@@ -263,7 +293,7 @@ export class ChartController {
     this.displayedBars = displayBars === bars ? bars.slice() : displayBars;
     this.refreshBarCaches(displayBars);
     this.barHistoryRev = revision;
-    this.tenSecondDisplay = tenSecond && revision !== undefined ? { rawCount: bars.length, bucket, suspend } : undefined;
+    this.tenSecondDisplay = seconds && revision !== undefined ? { rawCount: bars.length, bucket, suspend } : undefined;
     this.applyIndicators();
     this.applySessions(displayBars);
   }
@@ -329,7 +359,7 @@ export class ChartController {
       this.setAllBars(bars, rawBars, nowMs);
       return;
     }
-    if (this.config.timeframe === "10s") {
+    if (isSecondsChart(this.config.timeframe)) {
       if (bars.length === this.lastAppliedCount && !sameDataGapSlots(this.displayedBars, bars, unchangedPrefix)) {
         this.setAllBars(bars, rawBars, nowMs);
         return;
@@ -347,13 +377,13 @@ export class ChartController {
         // growth, a revised old tail, or a delayed slot before the display tail
         // can alter interior display slots.
         if (!previousTail || !displayTail || firstNewRaw.gap || previousTail.bucketStart !== this.lastRawTailBucket
-          || keyOf(previousTail) !== this.lastRawTailKey
-          || Date.parse(firstNewRaw.bucketStart) < Date.parse(displayTail.bucketStart)) {
+          || (this.config.timeframe === "10s" && keyOf(previousTail) !== this.lastRawTailKey)
+          || (this.config.timeframe === "10s" && Date.parse(firstNewRaw.bucketStart) < Date.parse(displayTail.bucketStart))) {
           this.setAllBars(bars, rawBars, nowMs);
           return;
         }
       } else if (rawTailKey !== this.lastRawTailKey && bars.at(-1)?.synthetic
-        && Date.parse(rawBars[rawBars.length - 1]?.bucketStart ?? "") <= bucketStartMs(nowMs, "10s")) {
+        && Date.parse(rawBars[rawBars.length - 1]?.bucketStart ?? "") <= bucketStartMs(nowMs, this.config.timeframe)) {
         // A corrected visible tail close carries through the No-Trade suffix.
         // Future raw bars remain hidden until their boundary.
         this.setAllBars(bars, rawBars, nowMs);
@@ -394,7 +424,7 @@ export class ChartController {
       if (this.viewportInteractionActive) {
         this.pendingBoundaryFollowMs = null;
         if (beforeLogical) this.facade.setVisibleLogicalRange(beforeLogical);
-      } else if (this.config.timeframe === "10s") {
+      } else if (isSecondsChart(this.config.timeframe)) {
         this.followTenSecondAppend(oldAppliedCount, appendedCount, beforeLogical);
       } else if (beforeScrollPosition !== null) {
         const mode = this.managedViewportMode(beforeScrollPosition);
@@ -458,7 +488,7 @@ export class ChartController {
       elapsedMs: Math.round((performance.now() - startedAt) * 10) / 10,
     });
     if (bars.length > 0) {
-      if (this.config.timeframe === "10s") {
+      if (isSecondsChart(this.config.timeframe)) {
         this.restoreTenSecondViewport(bars, beforeTime, beforeLogical, oldLastLogical, oldTailBucket, sameTimeSlots, confirmedDataGap);
       } else if (this.viewportInteractionActive && oldLastLogical >= 0) {
         this.pendingBoundaryFollowMs = null;
@@ -576,7 +606,7 @@ export class ChartController {
       else if (beforeTime) this.facade.setVisibleRange(beforeTime);
       return;
     }
-    if (confirmedDataGap) {
+    if (confirmedDataGap && this.config.timeframe !== "1s") {
       if (beforeLogical) this.facade.setVisibleLogicalRange(beforeLogical);
       else if (beforeTime) this.facade.setVisibleRange(beforeTime);
       return;
@@ -822,13 +852,14 @@ export class ChartController {
   // bandsFromBars' exact run-detection/edge semantics — see its comment — one
   // bar at a time using the already-parsed barsMsCache instead of re-parsing.
   private extendBandsFrom(from: number, bars: DisplayBar[]): void {
+    const stockDay = this.config.timeframe === "1s" ? this.deps.stockSecondDay?.() : undefined;
     for (let i = from; i < bars.length; i++) {
       const ms = this.barsMsCache[i];
       if (!this.daySeg || ms < this.daySeg.dayStartMs || ms >= this.daySeg.dayEndMs) {
         this.daySeg = buildDaySegment(ms);
         this.daySegmentBuildsThisSync++;
       }
-      const session = classify(ms, this.daySeg);
+      const session = stockDay ? stockSecondPhase(ms, stockDay) : classify(ms, this.daySeg);
       const cur = this.bandsCache[this.bandsCache.length - 1];
       if (!cur || cur.session !== session) {
         if (cur) cur.endMs = ms; // close the previous run at this bar
@@ -847,6 +878,7 @@ export class ChartController {
   }
 
   private applyIndicators(): void {
+    if (this.deps.studiesReady?.() === false) return;
     for (const { inst, series } of this.indicators.values()) {
       if (isLocalIndicator(inst.type)) continue;
       const descriptors = describeIndicator(inst, this.palette);
@@ -1128,6 +1160,7 @@ export class ChartController {
   }
 
   setSymbol(symbol: string): void { this.setSelection(symbol, this.config.timeframe); }
+  reloadSelection(): void { this.resetForReload(); }
   setTimeframe(timeframe: string): void { this.setSelection(this.config.symbol, timeframe); }
   setSelection(symbol: string, timeframe: string): void {
     const timeframeChanged = timeframe !== this.config.timeframe;
@@ -1396,21 +1429,32 @@ function candleRangeOf(bars: readonly DisplayBar[]): PriceRange | null {
   return minValue <= maxValue ? { minValue, maxValue } : null;
 }
 export function fillEmptyTenSecondSlots(bars: Bar[], nowMs: number, openDDown = false): DisplayBar[] {
+  return fillSecondsSlots(bars, nowMs, openDDown, 10_000);
+}
+
+function stockSecondPhase(at: number, day: StockSecondDay) {
+  if (at < day.startMs || at >= day.endMs) return "closed";
+  if (at < day.openMs) return "pre";
+  return at < day.closeMs ? "rth" : "post";
+}
+
+export function fillSecondsSlots(bars: Bar[], nowMs: number, openDDown: boolean, step: number, day?: StockSecondDay): DisplayBar[] {
   if (bars.length === 0 || !Number.isFinite(nowMs)) return bars;
-  const current = bucketStartMs(nowMs, "10s");
+  const current = Math.floor(Math.min(nowMs, day?.endMs ?? nowMs) / step) * step;
+  const phase = (at: number) => day ? stockSecondPhase(at, day) : sessionAt(at);
   const out: DisplayBar[] = [];
   const valid = bars.filter((bar) => Number.isFinite(Date.parse(bar.bucketStart)));
   let previous: Bar | undefined;
 
   const addNoTradeBars = (base: Bar, fromMs: number, limitMs: number) => {
-    if (openDDown) return;
-    const session = sessionAt(fromMs);
+    if (openDDown && step !== 1000) return;
+    const session = phase(fromMs);
     if (session === "closed") return;
     // limitMs is the current bucket start, so only completed slots are filled.
-    for (let ms = fromMs + 10_000; ms < limitMs; ms += 10_000) {
+    for (let ms = fromMs + step; ms < limitMs; ms += step) {
       // Do not carry yesterday's close into a new session. A new session gets
       // No-Trade Bars only after its first real bar arrives.
-      if (sessionAt(ms) !== session) break;
+      if (phase(ms) !== session) break;
       const withoutGap = { ...base };
       delete withoutGap.gap;
       delete withoutGap.volumeOnly;
@@ -1421,15 +1465,15 @@ export function fillEmptyTenSecondSlots(bars: Bar[], nowMs: number, openDDown = 
 
   const addDataGap = (base: Bar, fromMs: number, limitMs: number) => {
     if (base.symbol.startsWith("PERP.")) {
-      if (fromMs + 10_000 < limitMs) {
-        out.push({ ...base, bucketStart: new Date(fromMs + 10_000).toISOString(), inProgress: false, dataGap: true });
+      if (fromMs + step < limitMs) {
+        out.push({ ...base, bucketStart: new Date(fromMs + step).toISOString(), inProgress: false, dataGap: true });
       }
       return;
     }
-    const session = sessionAt(fromMs);
+    const session = phase(fromMs);
     if (session === "closed") return;
-    for (let ms = fromMs + 10_000; ms < limitMs; ms += 10_000) {
-      if (sessionAt(ms) !== session) break;
+    for (let ms = fromMs + step; ms < limitMs; ms += step) {
+      if (phase(ms) !== session) break;
       const withoutGap = { ...base };
       delete withoutGap.gap;
       out.push({ ...withoutGap, bucketStart: new Date(ms).toISOString(), inProgress: false, dataGap: true });
@@ -1450,7 +1494,9 @@ export function fillEmptyTenSecondSlots(bars: Bar[], nowMs: number, openDDown = 
     out.push(real);
     previous = real;
   }
-  if (previous) addNoTradeBars(previous, Date.parse(previous.bucketStart), current);
+  if (previous && (step !== 1000 || (previous.secondLive && !openDDown))) {
+    addNoTradeBars(previous, Date.parse(previous.bucketStart), current);
+  }
   return out;
 }
 

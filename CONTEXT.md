@@ -474,17 +474,25 @@ _Avoid_: Profile high, session high
 The lower price boundary of a Volume Profile's Value Area.
 _Avoid_: Profile low, session low
 
+**Tick-Derived Bar**:
+A candle formed from Reported Prints within a fixed interval of exchange time. Each print can contribute independently to the high and low, the open and close, and the traded volume.
+_Avoid_: Tick-count bar
+
 **No-Trade Bar**:
-A completed 10-second interval with no statistically eligible price or volume activity, displayed as a flat candle at the previous close with zero volume. A delayed eligible bar replaces it in place.
+A completed one-second or ten-second interval with trustworthy coverage and no eligible price or volume activity, displayed as a flat candle at the preceding close in the same session with zero volume. A delayed eligible bar replaces it in place.
 _Avoid_: Blank bar, empty placeholder, synthetic candle
 
 **Volume-Only Bar**:
-A completed 10-second interval containing Volume-Eligible Prints but no Price-Forming Print, displayed as a flat candle at the previous last-eligible close while retaining its volume, delta, and tick count.
+A completed one-second or ten-second interval containing Volume-Eligible Prints but no Price-Forming Print. Its candle is flat at the previous last-eligible close and retains its volume, delta, and tick count.
 _Avoid_: No-trade bar, odd-lot candle
 
 **Data Gap**:
 An interval known to lack trustworthy market data, including a confirmed feed interruption. It remains visually empty and is never represented by No-Trade Bars.
 _Avoid_: Halt, no-trade interval
+
+**Partial History**:
+A chart history whose available candles cover only part of the requested trading period or whose trade coverage is uncertain. An interval with trustworthy coverage and no eligible activity is still covered.
+_Avoid_: Partial Volume Profile, forming candle
 
 ## Chart Drawings
 

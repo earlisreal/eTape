@@ -10,6 +10,20 @@ const snap = (bars: Bar[]): SnapshotMsg => ({ kind: "snapshot", topic: "md.bars"
 const delta = (b: Bar): DeltaMsg => ({ kind: "delta", topic: "md.bars", key: "US.AAPL:1m", payload: b });
 
 describe("BarStore", () => {
+  it("replaces stale second candles on reconnect and keeps live changes during the query", () => {
+    const store = new BarStore();
+    const first = "2026-12-22T14:30:00.000Z";
+    const second = "2026-12-22T14:30:01.000Z";
+    const stockBar = (at: string, close: number, forming: boolean) => ({ ...bar(at, close, forming), timeframe: "1s" });
+    store.apply(delta(stockBar(first, 3.5, true)));
+    const revision = store.getRev("US.AAPL", "1s");
+    store.apply(delta(stockBar(second, 3.59, true)));
+    store.mergeStockDay("US.AAPL", [stockBar(first, 3.55, false), stockBar(second, 3.56, true)],
+      Date.parse(first), Date.parse(second) + 1000, revision);
+    expect(store.series("US.AAPL", "1s")).toMatchObject([
+      { c: 3.55, inProgress: false }, { c: 3.59, inProgress: true },
+    ]);
+  });
   it("seeds from a burst snapshot in bucket order", () => {
     const s = new BarStore();
     s.apply(snap([bar("09:31", 3.5, false), bar("09:30", 3.4, false)]));

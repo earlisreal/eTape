@@ -21,7 +21,7 @@ eTape is a local-first US-stock trading platform with a Go engine and a TypeScri
 
 - Keep high-frequency data in imperative stores and controllers, outside React state. Coalesce canvas and chart rendering.
 - Change the WebSocket contract in `engine/internal/uihub/wsmsg` and regenerate `ui/src/gen/wsmsg.ts` from the Go types.
-- TICKER ticks build exchange-time 10-second bars. One-minute K-lines feed larger intraday bars. Weekly and monthly bars derive from fetched daily bars.
+- TICKER ticks build exchange-time 10-second bars and independent one-second U.S. stock chart candles. One-minute K-lines feed larger intraday bars. Weekly and monthly bars derive from fetched daily bars.
 - OpenD uses raw TCP plus protobuf at the configured address. Unlock trading in the OpenD GUI.
 - Keep credentials, config, and the database under `~/.eTape/`. Keep sensitive runtime data out of commits.
 

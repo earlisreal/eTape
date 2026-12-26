@@ -32,6 +32,18 @@ func Schedule(t time.Time) DaySchedule {
 
 func IsTradingDay(t time.Time) bool { return Schedule(t).TradingDay }
 
+// StockChartDay returns the trading date whose premarket most recently
+// opened and the beginning of the next chart day.
+func StockChartDay(now time.Time) (DaySchedule, time.Time, time.Time) {
+	day := Schedule(now)
+	start := day.Date.Add(4 * time.Hour)
+	if !day.TradingDay || now.Before(start) {
+		day = Schedule(PreviousTradingDay(now))
+		start = day.Date.Add(4 * time.Hour)
+	}
+	return day, start, NextTradingDay(day.Date).Add(4 * time.Hour)
+}
+
 func PreviousTradingDay(t time.Time) time.Time {
 	d := midnightET(t).AddDate(0, 0, -1)
 	for !IsTradingDay(d) {

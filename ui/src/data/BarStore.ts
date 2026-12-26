@@ -4,7 +4,7 @@ import { perf } from "../perf/PerfMonitor";
 
 function sameBar(a: Bar, b: Bar): boolean {
   return a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
-    && a.inProgress === b.inProgress && !!a.gap === !!b.gap && !!a.volumeOnly === !!b.volumeOnly;
+    && a.inProgress === b.inProgress && !!a.gap === !!b.gap && !!a.volumeOnly === !!b.volumeOnly && !!a.secondLive === !!b.secondLive;
 }
 
 // One ordered series per (symbol, timeframe). The last bar may be in-progress
@@ -21,6 +21,7 @@ export class BarStore extends PaintStore {
   // global fallback, unchanged.
   private readonly revs = new Map<string, number>();
   private readonly historyRevs = new Map<string, number>();
+  private readonly secondLiveRevs = new Map<string, Map<string, number>>();
 
   private key(symbol: string, timeframe: string): string { return `${symbol}:${timeframe}`; }
 
@@ -83,6 +84,11 @@ export class BarStore extends PaintStore {
     }
     this.series_.set(k, arr);
     this.bumpRev(k, last !== undefined && b.bucketStart < last.bucketStart);
+    if (b.timeframe === "1s") {
+      let revisions = this.secondLiveRevs.get(k);
+      if (!revisions) this.secondLiveRevs.set(k, revisions = new Map());
+      revisions.set(b.bucketStart, this.revs.get(k) ?? 0);
+    }
   }
 
   series(symbol: string, timeframe: string): Bar[] {
@@ -97,6 +103,23 @@ export class BarStore extends PaintStore {
 
   latestBar(symbol: string, timeframe: string): Bar | undefined {
     return this.series_.get(this.key(symbol, timeframe))?.at(-1);
+  }
+
+  mergeStockDay(symbol: string, bars: Bar[], startMs: number, endMs: number, queryRev: number): void {
+    const k = this.key(symbol, "1s");
+    const byTime = new Map(bars.map((bar) => [bar.bucketStart, bar]));
+    const revisions = this.secondLiveRevs.get(k);
+    for (const bar of this.series_.get(k) ?? []) {
+      const at = Date.parse(bar.bucketStart);
+      if (at < startMs || at >= endMs) {
+        revisions?.delete(bar.bucketStart);
+      } else if (!byTime.has(bar.bucketStart) || (revisions?.get(bar.bucketStart) ?? 0) > queryRev) {
+        byTime.set(bar.bucketStart, bar);
+      }
+    }
+    this.series_.set(k, [...byTime.values()].sort((a, b) => a.bucketStart.localeCompare(b.bucketStart)));
+    this.visible.set(k, { fromMs: startMs, toMs: endMs });
+    this.bumpRev(k, true);
   }
 
   mergeWindow(symbol: string, timeframe: string, bars: Bar[], fromMs: number, toMs: number, select = true): void {

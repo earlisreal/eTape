@@ -101,6 +101,7 @@ func (historyBarrierMsg) isInMsg()   {}
 
 // Core is the single-writer market-data state machine.
 type Core struct {
+	secondCoverage     feed.Coverage
 	tradeRates         map[string]*tradeRateWindow
 	tradeRateLatest    atomic.Pointer[tradeRateSample]
 	tradeRatePublished wsmsg.ScannerTradeRates
@@ -382,6 +383,8 @@ func (c *Core) emitBook(b feed.Book) {
 
 func (c *Core) apply(m inMsg) {
 	switch msg := m.(type) {
+	case mergeSecondsMsg:
+		c.mergeSeconds(msg)
 	case eventMsg:
 		c.applyEventAt(msg.ev, msg.at)
 	case ensureIndicatorMsg:
@@ -470,18 +473,21 @@ func (c *Core) applyEventAt(ev feed.Event, at time.Time) {
 		c.advanceTransport(false, at)
 		c.emit(ConnUpdate{Up: true})
 	case feed.ConnDownEvent:
+		c.bars.markSecondGaps(c)
 		c.resetTradeRates("")
 		c.executionGap(at)
 		c.advanceTransport(true, at)
 		c.eligiblePrints <- EligiblePrint{Gap: true, RecvTsMs: at.UnixMilli()}
 		c.emit(ConnUpdate{Up: false})
 	case feed.ResyncedEvent:
+		c.bars.markSecondGaps(c)
 		c.resetTradeRates("")
 		c.executionGap(at)
 		c.bars.markGaps() // Task 11: next tick-derived bars carry Gap
 		c.eligiblePrints <- EligiblePrint{Gap: true, RecvTsMs: at.UnixMilli()}
 		c.emit(ResyncedUpdate{})
 	case feed.DataGapEvent:
+		c.bars.markSecondGaps(c)
 		c.resetTradeRates("")
 		c.executionGap(at)
 		c.bars.markGaps()
@@ -489,6 +495,7 @@ func (c *Core) applyEventAt(ev feed.Event, at time.Time) {
 	case feed.SymbolGapEvent:
 		c.resetTradeRates(e.Symbol)
 		c.bars.sym(e.Symbol).gapPending = true
+		c.bars.sym(e.Symbol).suspendSecondCoverage(c)
 		c.eligiblePrints <- EligiblePrint{Symbol: e.Symbol, Gap: true, RecvTsMs: at.UnixMilli()}
 	}
 }
@@ -538,6 +545,7 @@ func (c *Core) advanceTransport(down bool, now time.Time) {
 // unchanged visible value.
 func (c *Core) applyTime(now time.Time) {
 	c.now = now
+	c.bars.expireSeconds(c, now)
 	if c.cfg.TradeRateCoverage != nil {
 		c.publishTradeRates(now)
 	}
@@ -567,7 +575,7 @@ func (c *Core) dedupTicks(symbol string, ticks []feed.Tick) []feed.Tick {
 			c.lastSeq[t.Symbol] = 0
 		}
 		if t.Seq != 0 && t.Seq <= c.lastSeq[t.Symbol] {
-			c.recordTick(t, false, false, false)
+			c.recordTick(t, false, false, false, false)
 			continue // seed/live overlap or duplicate push
 		}
 		c.lastSeq[t.Symbol] = t.Seq
@@ -596,6 +604,10 @@ func (c *Core) stampEligibility(ticks []feed.Tick) []feed.Tick {
 // bars, and emits one TapeUpdate + one Mark per accepted batch.
 func (c *Core) applyTicks(e feed.TicksEvent) {
 	c.recordingSeed = e.Seed
+	c.secondCoverage = e.Execution
+	if e.Seed {
+		c.secondCoverage = feed.Coverage{}
+	}
 	if len(e.Ticks) == 0 {
 		return
 	}
@@ -648,6 +660,7 @@ func (c *Core) applyTicks(e feed.TicksEvent) {
 // seedHistory1m/seedDaily pattern.
 func (c *Core) seedSessionTicks(symbol string, ticks []feed.Tick) {
 	c.recordingSeed = true
+	c.secondCoverage = feed.Coverage{}
 	if len(ticks) == 0 {
 		return
 	}

@@ -130,15 +130,17 @@ type EligiblePrint struct {
 // display state. BuyV/SellV/Ticks are zero when no tick data covers the bar
 // (e.g. deep-history backfill) — consumers see 0 there, honestly.
 type Bar struct {
-	Symbol     string
-	TF         session.Timeframe
-	BucketMs   int64
-	O, H, L, C float64
-	V          int64
-	BuyV       int64
-	SellV      int64
-	Ticks      int32
-	InProgress bool
-	Gap        bool // first bar after a feed gap (resync) — UI renders the flag
-	VolumeOnly bool // eligible volume with no eligible price-forming print
+	SecondLive     bool // verified live coverage immediately after this second
+	secondFromLive bool // at least one report arrived from the verified live stream
+	Symbol         string
+	TF             session.Timeframe
+	BucketMs       int64
+	O, H, L, C     float64
+	V              int64
+	BuyV           int64
+	SellV          int64
+	Ticks          int32
+	InProgress     bool
+	Gap            bool // first bar after a feed gap (resync) — UI renders the flag
+	VolumeOnly     bool // eligible volume with no eligible price-forming print
 }

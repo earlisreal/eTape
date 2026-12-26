@@ -13,7 +13,7 @@ Current durable domain decisions:
 - Live and synthetic feeds enter the same market-data core; bars and execution state persist locally.
 - Execution remains broker-agnostic above adapters, with global/per-venue gates and explicit venue arming.
 - Demo state must not poison persisted live workspace or symbols.
-- Exchange timestamps control bar buckets. Ticks create live 10-second bars; finalized one-minute K-lines conservatively bound completed 10-second highs/lows when open and close remain valid, and feed larger intraday resolutions. Daily history feeds daily/weekly/monthly.
+- Exchange timestamps control bar buckets. Ticks create 10-second bars and independent one-second U.S. stock charts. Finalized one-minute K-lines can bound the smaller intervals when both open and close remain valid. Daily history feeds daily/weekly/monthly. See [One-second U.S. stock charts](../plans/2026-12-26-one-second-stock-charts.md).
 - SQLite uses single-writer batching and WAL. Journal/archive failure is visible but must not stop live market flow.
 - Orders use stable client IDs and normalized lifecycle events. Ambiguous submit outcomes require reconciliation, never blind duplicate submission.
 - Watchlist membership is authoritative engine state; row snapshots may lag membership and render placeholders.

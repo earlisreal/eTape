@@ -13,6 +13,12 @@ color takes precedence.
 
 ## 10-second display
 
+The stock `1s` chart uses the same viewport behavior with one-second
+slots and the engine's trading-date boundaries. Recovered real bars and
+coverage are loaded after the initial candle window. The renderer leaves
+Data Gaps blank and synthesizes flat No-Trade Bars only in covered sessions.
+Price remains visible on the native axis without a Bar Close Timer.
+
 The `10s` display contains real bars, explicit Volume-Only Bars, and completed No-Trade Bars, plus explicit
 time-scale whitespace for confirmed Data Gaps. The current incomplete interval
 is never fabricated. A No-Trade Bar is flat at the previous same-session real

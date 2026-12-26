@@ -46,6 +46,16 @@ every print in 369–385 ms, including to a client that started reading
 The producer enqueued the expanded burst over 1–4 ms. The historical live
 feed was unavailable for replay.
 
+## One-second stock charts (2026-12-26)
+
+In a 15-second headless Chromium run of the three-window steady-hours
+fixture, replacing the Main window's `10s` chart with a `1s` chart yielded
+p95 frame gaps of 20.6 ms on Main and 18.1 ms on both Watchlist and Scanner.
+All three windows displayed the last fixture price within 19 ms. The Main
+baseline with `10s` was 18.6 ms. This run used about 19,800 historical
+one-second candles. The measurement covers the browser fixture and leaves
+live-feed and physical-display performance unverified.
+
 ## Market data and quotas
 
 - **2026-10-09 tick recording fixture (Windows):** 50 symbols, 500 Reported

@@ -17,6 +17,7 @@ const concealed: CSSProperties = { position: "absolute", visibility: "hidden" };
 
 export interface ChartHeaderControlsProps {
   palette: Palette; timeframe: string;
+  oneSecondAvailable?: boolean;
   onTimeframe: (tf: string) => void;
   onAddIndicator: (type: IndicatorType) => void; onScreenshot: () => void; onOpenSettings: () => void;
   volumeAvailable?: boolean;
@@ -32,10 +33,11 @@ export interface ChartHeaderControlsProps {
 // header already shows — no separate symbol button here, and styled with the app
 // Daylight-Ledger palette + sans font so it reads as chrome, not canvas.
 export function ChartHeaderControls(
-  { palette, timeframe, onTimeframe, onAddIndicator, onScreenshot, onOpenSettings, volumeAvailable = true, profileAvailable = true,
+  { palette, timeframe, oneSecondAvailable = true, onTimeframe, onAddIndicator, onScreenshot, onOpenSettings, volumeAvailable = true, profileAvailable = true,
     crosshairSyncEnabled, onToggleCrosshairSync, crosshairSyncDisabledReason,
     drawingToolsVisible, onToggleDrawingTools }: ChartHeaderControlsProps,
 ): JSX.Element {
+  const timeframes = oneSecondAvailable ? TIMEFRAMES : TIMEFRAMES.slice(1);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [layout, setLayout] = useState(initialLayout);
   const measuredLayout = useRef(initialLayout);
@@ -109,7 +111,7 @@ export function ChartHeaderControls(
       <div style={{ flex: "1 0 auto" }}>
         <div ref={rowRef} className="chart-header-timeframes" style={{ display: "flex", alignItems: "center", gap, width: "max-content",
           ...layout.dropdown && concealed }}>
-          {TIMEFRAMES.map((tf) => {
+          {timeframes.map((tf) => {
             const on = tf === timeframe;
             return (
               <HoverButton key={tf} type="button" aria-label={`timeframe ${tf}`} aria-pressed={on} onClick={() => onTimeframe(tf)}
@@ -122,7 +124,7 @@ export function ChartHeaderControls(
         </div>
         <select ref={selectRef} aria-label="timeframe" value={timeframe}
           onChange={(e) => onTimeframe(e.currentTarget.value)} style={{ ...timeframeSelect, ...!layout.dropdown && concealed }}>
-          {TIMEFRAMES.map((tf) => <option key={tf} value={tf}>{tf}</option>)}
+          {timeframes.map((tf) => <option key={tf} value={tf}>{tf}</option>)}
         </select>
       </div>
       {(!layout.dropdown || layout.visibleTools > 0) && (

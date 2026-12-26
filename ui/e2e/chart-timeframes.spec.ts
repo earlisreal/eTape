@@ -49,8 +49,8 @@ test("timeframe controls fit independently as the chart divider moves", async ({
   const dropdown = first.getByRole("combobox", { name: "timeframe" });
   const buttons = (header: Locator) => header.getByRole("button", { name: /^timeframe / });
   const toolLabel = first.getByText("Indicators", { exact: true });
-  await expect(buttons(first)).toHaveCount(9);
-  await expect(buttons(second)).toHaveCount(9);
+  await expect(buttons(first)).toHaveCount(10);
+  await expect(buttons(second)).toHaveCount(10);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
   const resizeChart = async (width: number) => {
@@ -82,12 +82,15 @@ test("timeframe controls fit independently as the chart divider moves", async ({
       await expect(buttons(first)).toHaveCount(0);
       await expect(toolLabel).toBeVisible();
     } else {
-      await expect(buttons(first)).toHaveCount(9);
+      await expect(buttons(first)).toHaveCount(10);
     }
-    await expect(buttons(second)).toHaveCount(9);
+    await expect(buttons(second)).toHaveCount(10);
   }
 
   await expect(dropdown.locator("option")).toHaveText([...TIMEFRAMES]);
+  await dropdown.selectOption("1s");
+  await expect(dropdown).toHaveValue("1s");
+  await expect.poll(() => saved.panels.find(panel => panel.id === "resize-chart")?.settings.timeframe).toBe("1s");
   await dropdown.selectOption("D");
   await expect(dropdown).toHaveValue("D");
 
@@ -118,7 +121,7 @@ test("timeframe controls fit independently as the chart divider moves", async ({
   await page.keyboard.press("Tab");
   await expect(first.getByRole("button", { name: "close panel" })).toBeFocused();
 
-  await resizeChart(680);
+  await resizeChart(firstWidthWithFullRow + 12);
   const daily = first.getByRole("button", { name: "timeframe D" });
   await expect(daily).toHaveAttribute("aria-pressed", "true");
   await expect.poll(controlsFit).toBe(true);

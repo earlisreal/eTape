@@ -33,6 +33,9 @@ type ProfileRead struct {
 	Prints                            []feed.Tick
 	Reasons                           []string
 	AsOfMs, FirstPrintMs, LastPrintMs int64
+	secondReports                     []secondReport
+	secondBars                        []recordedSecond
+	secondDirections                  map[secondSource]feed.Direction
 }
 
 // ProfileReader owns no persistent SQLite handles or writer connection. Each
@@ -48,7 +51,14 @@ func NewProfileReader(directory string, owner *Store) *ProfileReader {
 }
 
 func (r *ProfileReader) Read(ctx context.Context, symbol string, from, to int64) (ProfileRead, error) {
+	return r.read(ctx, symbol, from, to, false)
+}
+
+func (r *ProfileReader) read(ctx context.Context, symbol string, from, to int64, seconds bool) (ProfileRead, error) {
 	out := ProfileRead{Prints: []feed.Tick{}, Reasons: []string{"coverage_unproven"}}
+	if seconds {
+		out.secondDirections = make(map[secondSource]feed.Direction)
+	}
 	if from <= 0 || to <= from || to > 253402300799999 || symbol == "" {
 		return out, errors.New("invalid profile range")
 	}
@@ -125,30 +135,39 @@ func (r *ProfileReader) Read(ctx context.Context, symbol string, from, to int64)
 	dayFrom := session.DayMs(from)
 	lastDay := time.UnixMilli(session.DayMs(to - 1)).In(session.Loc())
 	dayTo := lastDay.AddDate(0, 0, 1).UnixMilli()
+	if seconds {
+		dayFrom, dayTo = from, to
+	}
+	kinds := []string{""}
+	if seconds {
+		kinds = []string{"processing", "print", "second_boundary"}
+	}
 	for _, path := range paths {
 		boundary := snapshot.segments[path]
 		out.AsOfMs = max(out.AsOfMs, boundary.AsOfMs)
-		cursor := profileCursor{Time: dayFrom}
-		for {
-			if err := ctx.Err(); err != nil {
-				return out, err
-			}
-			count, err := r.readChunk(ctx, path, boundary.ID, symbol, dayFrom, dayTo, &cursor, &out)
-			if err != nil {
-				if ctxErr := ctx.Err(); ctxErr != nil {
-					return out, ctxErr
-				}
-				if errors.Is(err, md.ErrVolumeProfileTooLarge) || errors.Is(err, ErrProfileBusy) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		for _, kind := range kinds {
+			cursor := profileCursor{Time: dayFrom}
+			for {
+				if err := ctx.Err(); err != nil {
 					return out, err
 				}
-				out.addReason("unreadable_segment")
-				break
-			}
-			if count == 0 {
-				break
-			}
-			if count < 1024 {
-				break
+				count, err := r.readChunk(ctx, path, boundary.ID, symbol, dayFrom, dayTo, &cursor, &out, kind)
+				if err != nil {
+					if ctxErr := ctx.Err(); ctxErr != nil {
+						return out, ctxErr
+					}
+					if errors.Is(err, md.ErrVolumeProfileTooLarge) || errors.Is(err, ErrProfileBusy) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+						return out, err
+					}
+					out.addReason("unreadable_segment")
+					break
+				}
+				if count == 0 {
+					break
+				}
+				if count < 1024 {
+					break
+				}
 			}
 		}
 	}
@@ -206,7 +225,7 @@ func readProfileMetadata(ctx context.Context, db *sql.DB, path string, sealed bo
 	return b, incomplete != 0, err
 }
 
-func (r *ProfileReader) readChunk(ctx context.Context, path string, maxID int64, symbol string, from, to int64, cursor *profileCursor, out *ProfileRead) (count int, err error) {
+func (r *ProfileReader) readChunk(ctx context.Context, path string, maxID int64, symbol string, from, to int64, cursor *profileCursor, out *ProfileRead, secondKind string) (count int, err error) {
 	if r.owner != nil {
 		// Avoid permanent timer-phase collisions without opening a handle or
 		// delaying the writer while maintenance owns the gate.
@@ -244,7 +263,7 @@ func (r *ProfileReader) readChunk(ctx context.Context, path string, maxID int64,
 	if incomplete {
 		out.addReason("archive_incomplete")
 	}
-	if cursor.ID == 0 {
+	if cursor.ID == 0 && (secondKind == "" || secondKind == "second_boundary") {
 		var gap bool
 		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM observations WHERE kind IN ('capture_gap','decode_gap','request_gap','transport_gap','restart_gap') AND id<=?)`, maxID).Scan(&gap); err != nil {
 			return 0, err
@@ -252,6 +271,9 @@ func (r *ProfileReader) readChunk(ctx context.Context, path string, maxID int64,
 		if gap {
 			out.addReason("capture_gap_in_retained_segment")
 		}
+	}
+	if secondKind != "" {
+		return readSecondChunk(ctx, db, maxID, symbol, from, to, cursor, out, secondKind)
 	}
 	rows, err := db.QueryContext(ctx, `SELECT id,time_ms,data FROM observations INDEXED BY observation_exchange
 	 WHERE kind='print' AND symbol=? AND timeframe='' AND time_ms>=? AND time_ms<? AND id<=?

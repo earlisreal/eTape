@@ -11,6 +11,11 @@ Startup/storage failure warns through existing sys.events while market data
 continues. Shutdown joins recording producers before draining the archive;
 execution SQLite schema and persistence remain independent.
 
+Stock `1s` charts aggregate stamped TICKER prints independently from `10s`
+and execution. The tick archive supplies earlier trades and coverage evidence.
+The market-data core holds the chart's working bars in memory. See the
+[history decision](../docs/adr/0010-reconstruct-one-second-stock-history.md).
+
 Engine-held protective stops corroborate suspicious prices against separate
 trade/book evidence with a 100 ms receipt budget. Unresolved adverse crossings
 retain the exit fallback; unconfirmed favorable prices cannot tighten trailing

@@ -24,7 +24,7 @@ import {
 import { DrawingsPrimitive } from "../../render/chart/drawings/primitive";
 import { DrawingInteraction, type Tool } from "../../render/chart/drawings/interaction";
 import { timeframeToMs } from "../../render/chart/drawings/geometry";
-import { bucketStartMs, type Timeframe } from "../../render/chart/barBucket";
+import { bucketStartMs, isSecondsChart, type Timeframe } from "../../render/chart/barBucket";
 import { aggregateFillMarkers } from "../../render/chart/fillAggregate";
 import { isIntradayTimeframe, latestEligibleCountdownBar } from "../../render/chart/barClose";
 import { formatPrice, marketPriceDecimals } from "../../render/format";
@@ -54,7 +54,7 @@ import { BarCloseTimer } from "./tv/BarCloseTimer";
 import { positionOrderPillLayer } from "./tv/orderPillLayer";
 import { perf } from "../../perf/PerfMonitor";
 import { bareSymbol } from "../exec/orderStatus";
-import type { QueryChartWindowResult, QueryVolumeProfileResult } from "../../gen/wsmsg";
+import type { QueryChartWindowResult, QueryStockSecondHistoryResult, QueryVolumeProfileResult, StockSecondDay } from "../../gen/wsmsg";
 import { uiLog } from "../../logging/logger";
 
 const ALL_CHART_BARS = 1_000_000;
@@ -240,12 +240,14 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
 
   // Config surfaces (timeframe + indicators) ARE low-rate chrome, so React state is
   // fine here (the hard rule is about market data, not per-chart config).
-  const [timeframe, setTf] = useState(timeframe0);
+  const preferredTf = useRef(timeframe0);
+  const [timeframe, setTf] = useState(symbol.startsWith("PERP.") && timeframe0 === "1s" ? "10s" : timeframe0);
+  const [secondStatus, setSecondStatus] = useState("");
   const [crosshairSyncEnabled, setCrosshairSyncEnabled] = useState(() => config.settings.crosshairSync === true);
   const [instances, setInstances] = useState<IndicatorInstance[]>(normalizedIndicators.instances);
 
   const interactionRef = useRef<DrawingInteraction | null>(null);
-  const tfRef = useRef<string>(timeframe0);
+  const tfRef = useRef<string>(timeframe);
   // Timeframe/symbol switches clear the controller's series synchronously but
   // bump no store revision, so the scheduler's revision-based isDirty() would
   // otherwise never repaint them until an unrelated bar delta happens to
@@ -377,6 +379,10 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     let awaitingIndicatorBars = false;
     let chartSnapshotLoaded = false;
     let chartSnapshotPending = false;
+    let secondDay: StockSecondDay | undefined;
+    let recoveringSeconds = false;
+    let secondRefreshSequence = 0;
+    let secondRequestId: string | undefined;
     let reconnectRefresh = false;
     let disposed = false;
     let extremaDirty = true;
@@ -390,7 +396,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     };
     const queryIndicatorHydration = async (instanceId: string) => {
       const pending = pendingIndicators.get(instanceId);
-      if (!pending?.ready || pending.querying || !chartSnapshotLoaded || reconnectRefresh) return;
+      if (!pending?.ready || pending.querying || !chartSnapshotLoaded || reconnectRefresh || recoveringSeconds) return;
       const symbol = currentSymbol;
       const timeframe = tfRef.current;
       const bars = stores.bars.series(symbol, timeframe);
@@ -431,25 +437,78 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       awaitingIndicatorBars = false;
       for (const id of pendingIndicators.keys()) void queryIndicatorHydration(id);
     };
-    const mergeSnapshot = (result: QueryChartWindowResult, generation: number) => {
+    const mergeSnapshot = (result: QueryChartWindowResult, generation: number, queryRev = 0) => {
       const accepted = !disposed && generation === viewportGeneration && result.symbol === currentSymbol && result.timeframe === tfRef.current;
       if (!accepted) return false;
-      stores.bars.mergeWindow(result.symbol, result.timeframe, result.bars ?? [], result.fromMs, result.toMs);
+      if (result.stockDay) {
+        secondDay = result.stockDay;
+        stores.bars.mergeStockDay(result.symbol, result.bars ?? [], secondDay.startMs, secondDay.endMs, queryRev);
+      } else {
+        stores.bars.mergeWindow(result.symbol, result.timeframe, result.bars ?? [], result.fromMs, result.toMs);
+      }
       forceRepaintRef.current = true;
       return true;
+    };
+    const refreshSecondBars = async (generation: number) => {
+      if (!secondDay) return;
+      const sequence = ++secondRefreshSequence;
+      const queryRev = stores.bars.getRev(currentSymbol, "1s");
+      const result = await commands.sendQuery("QueryChartWindow", {
+        symbol: currentSymbol, timeframe: "1s", fromMs: secondDay.startMs, toMs: secondDay.endMs,
+        tailBars: 0, indicatorSeriesKeys: [],
+      }) as QueryChartWindowResult;
+      if (sequence === secondRefreshSequence) {
+        mergeSnapshot(result, generation, queryRev);
+      }
+    };
+    const recoverSeconds = async (generation: number) => {
+      if (!secondDay) return;
+      const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4)), part => part.toString(16).padStart(8, "0")).join("");
+      secondRequestId = requestId;
+      let partial = true;
+      try {
+        const result = await commands.sendQuery("QueryStockSecondHistory", {
+          symbol: currentSymbol, startMs: secondDay.startMs, requestId,
+        }) as QueryStockSecondHistoryResult;
+        partial = result.partial;
+        if (generation === viewportGeneration && !disposed) await refreshSecondBars(generation);
+      } catch {
+        // The in-memory tail is still available when archive recovery fails.
+      } finally {
+        if (secondRequestId === requestId) secondRequestId = undefined;
+        if (generation === viewportGeneration && !disposed) {
+          recoveringSeconds = false;
+          setSecondStatus(partial ? "Partial history" : "");
+          flushPendingIndicatorHydration();
+          forceRepaintRef.current = true;
+        }
+      }
+    };
+    const cancelSecondRecovery = () => {
+      const requestId = secondRequestId;
+      secondRequestId = undefined;
+      if (requestId && commands.isConnected?.() !== false) {
+        void commands.sendQuery("QueryStockSecondHistory", { requestId, cancel: true }).catch(() => {});
+      }
     };
     const querySnapshot = async () => {
       if (chartSnapshotPending || (chartSnapshotLoaded && !reconnectRefresh) || commands.isConnected?.() === false) return;
       chartSnapshotPending = true;
       const generation = ++viewportGeneration;
+      const oneSecond = tfRef.current === "1s";
+      if (oneSecond) {
+        recoveringSeconds = true;
+        setSecondStatus("Loading history");
+      }
       try {
         const startedAt = performance.now();
+        const queryRev = oneSecond ? stores.bars.getRev(currentSymbol, "1s") : 0;
         const result = await commands.sendQuery("QueryChartWindow", {
-          symbol: currentSymbol, timeframe: tfRef.current, fromMs: 0, toMs: 0, tailBars: ALL_CHART_BARS,
+          symbol: currentSymbol, timeframe: tfRef.current, fromMs: 0, toMs: 0, tailBars: oneSecond ? 600 : ALL_CHART_BARS,
           indicatorSeriesKeys: [],
         }) as QueryChartWindowResult;
-        if (mergeSnapshot(result, generation)) {
-          stores.bars.expandWindow(result.symbol, result.timeframe, result.fromMs, Number.POSITIVE_INFINITY);
+        if (mergeSnapshot(result, generation, queryRev)) {
+          if (!oneSecond) stores.bars.expandWindow(result.symbol, result.timeframe, result.fromMs, Number.POSITIVE_INFINITY);
           if (!chartSnapshotLoaded) {
             facade.resetPriceScale();
             viewportModeRef.current = "live";
@@ -457,7 +516,11 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
           }
           chartSnapshotLoaded = true;
           reconnectRefresh = false;
-          flushPendingIndicatorHydration();
+          if (oneSecond && secondDay) void recoverSeconds(generation);
+          else {
+            recoveringSeconds = false;
+            flushPendingIndicatorHydration();
+          }
           uiLog.debug("chart snapshot loaded", {
             symbol: result.symbol,
             timeframe: result.timeframe,
@@ -467,6 +530,10 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         }
       } catch {
         // A disconnected request is settled by WsClient; reconnect reopens the chart.
+        if (oneSecond && generation === viewportGeneration && !disposed) {
+          recoveringSeconds = false;
+          setSecondStatus("Partial history");
+        }
       } finally {
         if (generation === viewportGeneration) chartSnapshotPending = false;
       }
@@ -505,6 +572,8 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       {
         bars: stores.bars, indicators: chartIndicators, commands,
         bindIndicator,
+        stockSecondDay: () => secondDay,
+        studiesReady: () => !recoveringSeconds,
         isOpenDDown: () => stores.health.getSnapshot().links.find((link) => link.link === "engine-moomoo")?.status === "down",
         viewportMode: () => viewportModeRef.current,
         setViewportMode: (mode) => { viewportModeRef.current = mode; },
@@ -655,12 +724,15 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       const linkedSymbol = linkGroups.symbolFor(groupRef.current);
       if (linkedSymbol !== undefined) ownSymbolRef.current = linkedSymbol;
       const nextSymbol = linkedSymbol ?? ownSymbolRef.current;
-      const nextTimeframe = tfRef.current;
+      const nextTimeframe = preferredTf.current === "1s" && nextSymbol.startsWith("PERP.") ? "10s" : preferredTf.current;
+      tfRef.current = nextTimeframe;
+      setTf(nextTimeframe);
       const symbolChanged = nextSymbol !== lastOpenedSymbol;
       const timeframeChanged = nextTimeframe !== lastOpenedTimeframe;
       // Link-group notifications can repeat the displayed symbol. Reloading it
       // would reset live indicator series such as VWAP.
       if (initialized && !symbolChanged && !timeframeChanged) return;
+      cancelSecondRecovery();
       currentSymbol = nextSymbol;
       lastOpenedSymbol = nextSymbol;
       lastOpenedTimeframe = nextTimeframe;
@@ -670,6 +742,9 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         lastFirstPaintSequence = timing.sequence;
       }
       viewportGeneration++;
+      secondDay = undefined;
+      recoveringSeconds = nextTimeframe === "1s";
+      setSecondStatus(recoveringSeconds ? "Loading history" : "");
       if (symbolChanged) {
         symbolPrepared = earlyChartReady.has(nextSymbol);
         earlyChartReady.clear();
@@ -706,6 +781,15 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         const key = eventKey(event);
         nextSeen.add(key);
         if (seenEventKeys.has(key)) continue;
+        if (event.kind === "second-history-ready" && tfRef.current === "1s" && event.detail === currentSymbol) {
+          if (recoveringSeconds) void refreshSecondBars(viewportGeneration).catch(() => {});
+          continue;
+        }
+        if (event.kind === "second-studies-revised" && tfRef.current === "1s" && event.detail === currentSymbol && !recoveringSeconds) {
+          controller.clearIndicatorSubscriptions();
+          controller.resubscribeIndicators();
+          continue;
+        }
         if (event.kind === "indicator-ready") {
           const pending = pendingIndicators.get(event.detail);
           if (!pending || pending.ready) continue;
@@ -734,6 +818,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         earlyChartReady.clear();
         viewportGeneration++;
         chartSnapshotPending = false;
+        recoveringSeconds = tfRef.current === "1s";
         awaitingIndicatorBars = false;
         controller.clearIndicatorSubscriptions();
         forceRepaintRef.current = true;
@@ -749,7 +834,8 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
 
     const updateLegend = () => {
       const bars = controller.displayBars();
-      const view = computeLegendView(bars, chartIndicators, instancesRef.current, paletteRef.current, crosshairLogicalRef.current, profile.snapshot());
+      const view = computeLegendView(bars, recoveringSeconds ? { series: () => [] } : chartIndicators,
+        instancesRef.current, paletteRef.current, crosshairLogicalRef.current, profile.snapshot());
       legendRef.current?.update(view);
     };
     // subscribeCrosshairMove has the same unthrottled-input-rate shape as
@@ -902,7 +988,15 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         }
         const fillsRev = stores.fills.getRev();
         const drawingsRev = stores.drawings.getRev();
-        const openDStatus = tfRef.current === "10s"
+        if (tfRef.current === "1s" && secondDay && !chartSnapshotPending && !reconnectRefresh
+          && stores.marketClock.nowMs() >= secondDay.nextMs) {
+          secondDay = undefined;
+          cancelSecondRecovery();
+          chartSnapshotLoaded = false;
+          controller.reloadSelection();
+          void querySnapshot();
+        }
+        const openDStatus = isSecondsChart(tfRef.current)
           ? stores.health.getSnapshot().links.find((link) => link.link === "engine-moomoo")?.status ?? ""
           : "";
         const paneSig = `${facade.paneHeights().join(",")}|${facade.priceScaleWidth()}`;
@@ -1011,11 +1105,13 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         // Anchor on the newest eligible raw exchange bar, not only an
         // in-progress tail. Quiet/delayed buckets retain the last confirmed
         // same-day price while the active ET session remains open.
-        const candidate = latestEligibleCountdownBar(rawBars, tfRef.current as Timeframe, nowMs);
-        const y = candidate ? facade.priceToCoordinate(candidate.c) : null;
-        const next = candidate && y != null && Number.isFinite(y) ? { y, up: candidate.c >= candidate.o, price: candidate.c } : null;
-        setLastPriceTag((prev) =>
-          prev === next || (prev && next && prev.y === next.y && prev.up === next.up && prev.price === next.price) ? prev : next);
+        if (tfRef.current !== "1s") {
+          const candidate = latestEligibleCountdownBar(rawBars, tfRef.current as Timeframe, nowMs);
+          const y = candidate ? facade.priceToCoordinate(candidate.c) : null;
+          const next = candidate && y != null && Number.isFinite(y) ? { y, up: candidate.c >= candidate.o, price: candidate.c } : null;
+          setLastPriceTag((prev) =>
+            prev === next || (prev && next && prev.y === next.y && prev.up === next.up && prev.price === next.price) ? prev : next);
+        }
         orderMarkerLayoutRef.current();
         alertLayoutRef.current();
         riskEntryLayoutRef.current();
@@ -1027,8 +1123,16 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       controller.resize(Math.floor(r.width), Math.floor(r.height));
     });
     ro.observe(host);
+    const renewSecondHistory = window.setInterval(() => {
+      if (tfRef.current !== "1s" || !secondDay || recoveringSeconds || reconnectRefresh) return;
+      void commands.sendQuery("QueryStockSecondHistory", {
+        symbol: currentSymbol, startMs: secondDay.startMs, refresh: true,
+      }).catch(() => {});
+    }, 45_000);
 
     return () => {
+      cancelSecondRecovery();
+      window.clearInterval(renewSecondHistory);
       disposed = true;
       viewportGeneration++;
       profile.dispose(); offProfileSession(); refreshProfileRef.current = () => {};
@@ -1132,6 +1236,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     // Imperative chart reset/query runs before React commits state. Keep hot-path
     // ref authoritative now; otherwise Weekly switch resubscribes engine to W
     // while the snapshot query still requests stale D (and vice versa).
+    preferredTf.current = tf;
     tfRef.current = tf;
     setTf(tf);
     applySymbolRef.current?.();
@@ -1328,7 +1433,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
   // own last-value tag: whenever this is true the tag is suppressed (see the effect
   // below) so the badge's price row is the only thing drawn at that coordinate,
   // rather than doubling up behind it.
-  const showBarCloseTimer = chartSettings.barCloseTimer && isIntradayTimeframe(timeframe as Timeframe) && !!lastPriceTag && rightAxisWidth > 0;
+  const showBarCloseTimer = timeframe !== "1s" && chartSettings.barCloseTimer && isIntradayTimeframe(timeframe as Timeframe) && !!lastPriceTag && rightAxisWidth > 0;
   useEffect(() => {
     controllerRef.current?.setLastValueVisible(!showBarCloseTimer);
   }, [showBarCloseTimer]);
@@ -1341,6 +1446,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
   // provider is mounted but its DOM node hasn't attached yet — render nothing for
   // that one tick rather than flash the controls inline first.
   const headerControls = <ChartHeaderControls palette={appPalette} timeframe={timeframe}
+    oneSecondAvailable={!chartSymbol.startsWith("PERP.")}
     onTimeframe={changeTimeframe} onAddIndicator={addIndicator}
     volumeAvailable={!instances.some((inst) => inst.type === "VOLUME")}
     profileAvailable={!instances.some((inst) => inst.type === "VOLUME_PROFILE")}
@@ -1354,6 +1460,10 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       {headerSlot === undefined ? headerControls : headerSlot ? createPortal(headerControls, headerSlot) : null}
       <div ref={hostRef} data-testid="chart-host" tabIndex={0} style={{ flex: 1, minHeight: 0, position: "relative" }}
         onContextMenu={onContextMenu}>
+        {timeframe === "1s" && secondStatus && <span role="status" style={{
+          position: "absolute", zIndex: 1, bottom: 24, right: 72, color: palette.text,
+          fontSize: 11, pointerEvents: "none",
+        }}>{secondStatus}</span>}
         {chartSymbol ? <>
           {drawingToolsVisible && <TVDrawingRail chrome={chrome} activeTool={activeTool} hideAll={hideAll} symbol={chartSymbol}
             alertArmed={alertArmed} onAlertTool={()=>{setAlertArmed(v=>!v);setActiveTool("select");interactionRef.current?.setTool("select");}}

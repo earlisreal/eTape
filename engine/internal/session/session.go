@@ -16,6 +16,7 @@ import (
 type Timeframe string
 
 const (
+	TF1s    Timeframe = "1s"
 	TF10s   Timeframe = "10s"
 	TF1m    Timeframe = "1m"
 	TF5m    Timeframe = "5m"
@@ -160,6 +161,9 @@ func BucketStartMs(tsMs int64, tf Timeframe) int64 {
 // 5m–60m floor against anchorSecs (pre-market offsets are negative — floored
 // division, matching the UI mirror); D/W/M are calendar buckets.
 func BucketStartMsAnchored(tsMs int64, tf Timeframe, anchorSecs int64) int64 {
+	if tf == TF1s {
+		return floorDiv(tsMs, 1000) * 1000
+	}
 	midnight := dayMidnightMs(tsMs)
 	secsIntoDay := (tsMs - midnight) / 1000
 	floorTo := func(span, anchor int64) int64 {

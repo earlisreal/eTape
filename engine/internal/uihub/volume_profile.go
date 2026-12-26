@@ -18,7 +18,7 @@ func (q *queries) volumeProfile(ctx context.Context, raw json.RawMessage) wsmsg.
 	out := wsmsg.QueryVolumeProfileResult{Status: "invalid", Source: "captured", Rows: []wsmsg.VolumeProfileRow{}, Reasons: []string{}}
 	err := json.Unmarshal(raw, &a)
 	out.Selection = a
-	if err != nil || !strings.HasPrefix(a.Symbol, "US.") || len(a.Symbol) > 32 || a.FromMs <= 0 || a.ToMs <= a.FromMs || a.ToMs > 253402300799999 || a.Rows < 1 || a.Rows > 200 || a.ValueArea < 1 || a.ValueArea > 100 || !slices.Contains([]string{"10s", "1m", "5m", "15m", "30m", "60m"}, a.Timeframe) {
+	if err != nil || !strings.HasPrefix(a.Symbol, "US.") || len(a.Symbol) > 32 || a.FromMs <= 0 || a.ToMs <= a.FromMs || a.ToMs > 253402300799999 || a.Rows < 1 || a.Rows > 200 || a.ValueArea < 1 || a.ValueArea > 100 || !slices.Contains([]string{"1s", "10s", "1m", "5m", "15m", "30m", "60m"}, a.Timeframe) {
 		out.Reasons = []string{"invalid_selection"}
 		return out
 	}

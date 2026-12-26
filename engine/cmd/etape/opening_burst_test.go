@@ -16,6 +16,7 @@ import (
 	"github.com/earlisreal/eTape/engine/internal/clock"
 	"github.com/earlisreal/eTape/engine/internal/feed"
 	"github.com/earlisreal/eTape/engine/internal/md"
+	"github.com/earlisreal/eTape/engine/internal/session"
 	"github.com/earlisreal/eTape/engine/internal/uihub"
 	"github.com/earlisreal/eTape/engine/internal/uihub/wsmsg"
 )
@@ -63,6 +64,7 @@ func TestOpeningBurstDelivery(t *testing.T) {
 		}
 	})
 	symbol := func(i int) string { return fmt.Sprintf("US.FIX%c", 'A'+i) }
+	_, chartStart, _ := session.StockChartDay(open)
 	for i := range symbols {
 		sym := symbol(i)
 		history := func(size int, span time.Duration) []feed.Bar {
@@ -92,6 +94,9 @@ func TestOpeningBurstDelivery(t *testing.T) {
 			}
 		}
 		study[i] = symbol(6 * i)
+		if err := core.MergeSecondHistory(ctx, study[i], chartStart.UnixMilli(), nil, true); err != nil {
+			t.Fatal(err)
+		}
 		args, err := json.Marshal(map[string]string{"instanceId": "study", "symbol": study[i], "timeframe": "1m", "type": "VWAP"})
 		if err != nil {
 			t.Fatal(err)
@@ -189,6 +194,7 @@ func readOpeningBurst(ctx context.Context, conn *websocket.Conn, symbol string, 
 	book := false
 	var vwap float64
 	for received < total || !book || math.Abs(vwap-expectedVWAP) > 1e-9 ||
+		opening["1s"].V != 99_900 || opening["1s"].InProgress || afterOpen["1s"].V != 100 ||
 		opening["10s"].V != float64((perSymbol-1)*100) || opening["10s"].InProgress ||
 		opening["1m"].V != 1000 || opening["1m"].InProgress ||
 		afterOpen["10s"].V != 100 || afterOpen["1m"].C != 102 {

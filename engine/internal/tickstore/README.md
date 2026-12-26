@@ -34,6 +34,9 @@ Earlier cached prints have no fabricated contemporaneous book observation.
 delivery. `processing` records the actual MD dedup result, processing ordinal,
 stamped eligibility and independent 10s/shadow lateness. A missing processing
 row is unknown processing coverage, never an inferred rejection.
+New processing rows carry one-second lateness and aggressor direction.
+`second_boundary` preserves the opening price reference and feed gap flag
+used to reconstruct a completed stock second from the accepted reports.
 `bucket_basis`/`bucket_final` retain the contributing extreme/first/last reports,
 anchor value/time/origin, volume totals, finalization trigger and watermark.
 Dirty open bases also checkpoint at the existing one-second MD clock and shutdown,

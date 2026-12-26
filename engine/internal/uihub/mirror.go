@@ -177,7 +177,9 @@ func (m *mirror) applyMD(u md.Update) []staged {
 	case md.BarUpdate:
 		wb := mapBar(v.Bar)
 		m.upsertBar(wb)
-		m.marks[wb.Symbol] = wb.C
+		if wb.Timeframe != "1s" {
+			m.marks[wb.Symbol] = wb.C
+		}
 		return []staged{{Topic: wsmsg.TopicBars, Payload: wb}}
 	case md.BarSnapshot:
 		// The lossless replacement for a history seed's per-bar BarUpdates
@@ -185,7 +187,7 @@ func (m *mirror) applyMD(u md.Update) []staged {
 		// shot instead of len(v.Bars) individual O(n) upsertBar scans, and
 		// broadcast it as a snapshot (see Hub.stageMD's Snap fast-path) so it
 		// can never be coalesced away like a keep-latest bars delta.
-		if len(v.Bars) == 0 {
+		if len(v.Bars) == 0 && v.TF != "1s" {
 			return nil
 		}
 		out := make([]wsmsg.Bar, len(v.Bars))
@@ -194,7 +196,9 @@ func (m *mirror) applyMD(u md.Update) []staged {
 		}
 		m.bars[barKey(v.Symbol, string(v.TF))] = out
 		m.historyRevision++
-		m.marks[v.Symbol] = out[len(out)-1].C
+		if v.TF != "1s" {
+			m.marks[v.Symbol] = out[len(out)-1].C
+		}
 		return []staged{{Topic: wsmsg.TopicBars, Payload: out, Snap: true}}
 	case md.BarPrepend:
 		// SeedOlder1m's pan-triggered deepening chunk: bars are ascending and
@@ -253,15 +257,14 @@ func (m *mirror) appendTape(symbol string, ticks []wsmsg.Tick) {
 func (m *mirror) upsertBar(b wsmsg.Bar) {
 	k := barKey(b.Symbol, b.Timeframe)
 	series := m.bars[k]
-	for i := range series {
-		if series[i].BucketStart == b.BucketStart {
-			series[i] = b
-			m.bars[k] = series
-			return
-		}
+	i := sort.Search(len(series), func(i int) bool { return series[i].BucketStart >= b.BucketStart })
+	if i < len(series) && series[i].BucketStart == b.BucketStart {
+		series[i] = b
+		return
 	}
-	series = append(series, b)
-	sort.Slice(series, func(i, j int) bool { return series[i].BucketStart < series[j].BucketStart })
+	series = append(series, wsmsg.Bar{})
+	copy(series[i+1:], series[i:])
+	series[i] = b
 	m.bars[k] = series
 }
 
