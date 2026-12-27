@@ -134,18 +134,25 @@ func (s *Store) commitExecAppend(op execAppendOp) execAppendResult {
 	return execAppendResult{seq: seq}
 }
 
+// Materialize the excluded pairs once. A correlated lookup in exec_events
+// otherwise revisits every update for an order for each of its updates.
+const archivedOrdersSQL = `archived_orders AS MATERIALIZED (
+ SELECT DISTINCT prior.venue, prior.order_id
+ FROM paper_periods p JOIN paper_executions x ON x.period=p.id
+ JOIN exec_events prior ON prior.seq=x.seq WHERE p.ended_ms IS NOT NULL
+)`
+
 const activeOrderHistorySQL = `NOT EXISTS (
  SELECT 1 FROM paper_periods p WHERE p.venue=e.venue AND p.ended_ms IS NULL AND e.ts<p.started_ms
 ) AND NOT EXISTS (
- SELECT 1 FROM exec_events prior JOIN paper_executions x ON x.seq=prior.seq JOIN paper_periods p ON p.id=x.period
- WHERE prior.order_id=e.order_id AND prior.venue=e.venue AND p.ended_ms IS NOT NULL
+ SELECT 1 FROM archived_orders a WHERE a.order_id=e.order_id AND a.venue=e.venue
 )`
 
 // ReadExecEventsSince returns events with ts >= fromMs, ordered by seq (the boot
 // recovery order). Payload bytes are copied out of the row scan.
 func (s *Store) ReadExecEventsSince(fromMs int64) ([]exec.EventEnvelope, error) {
 	rows, err := s.db.Query(
-		`SELECT seq, ts, source, venue, type, order_id, payload
+		`WITH `+archivedOrdersSQL+` SELECT seq, ts, source, venue, type, order_id, payload
          FROM exec_events e WHERE ts >= ? AND `+activeOrderHistorySQL+` ORDER BY seq`, fromMs)
 	if err != nil {
 		return nil, err
@@ -171,15 +178,14 @@ func (s *Store) ReadExecEventsSince(fromMs int64) ([]exec.EventEnvelope, error) 
 // pre-cutoff submission events needed to reconstruct full terminal rows.
 func (s *Store) ReadExecOrderHistoriesSince(fromMs int64) ([]exec.EventEnvelope, error) {
 	rows, err := s.db.Query(
-		`WITH touched AS (
+		`WITH `+archivedOrdersSQL+`, touched AS (
 			SELECT DISTINCT order_id
 			FROM exec_events
 			WHERE order_id <> '' AND (ts >= ? OR source = 'reconcile')
 		)
 		SELECT e.seq, e.ts, e.source, e.venue, e.type, e.order_id, e.payload
-		FROM exec_events e
-		JOIN touched t ON t.order_id = e.order_id
-  WHERE `+activeOrderHistorySQL+`
+		FROM touched t CROSS JOIN exec_events e ON e.order_id = t.order_id
+		WHERE `+activeOrderHistorySQL+`
 		ORDER BY e.seq`, fromMs)
 	if err != nil {
 		return nil, err

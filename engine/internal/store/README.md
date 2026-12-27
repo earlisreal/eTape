@@ -14,6 +14,11 @@ event. Older fills may omit the reference.
 
 SQLite journal, bars, execution state, settings, and event queries. Single writer owns writes; WAL permits readers; batching preserves order. At boot, `bars_10s` is pruned to the rolling calendar-day window configured by `[store].retention_days` (30 by default, 0 disables); large freelists reuse the existing conditional vacuum. `bar_archive_ranges` records successfully explored provider intervals, including empty results; `MissingRanges` merges overlapping/adjacent rows and returns only uncovered gaps without changing the compatible schema. Failure surfaces without recording coverage. Runtime DB stays under `~/.eTape/`. Test: `go test ./internal/store`.
 
+Execution recovery computes the excluded archived Simulator venue and order
+pairs once per read. Closed Orders loads complete histories for its candidate
+IDs in journal sequence order, including reconciliation seeds and events
+before the current trading cycle.
+
 `scanner_history` keeps the first captured row for each Scanner, trading
 cycle, and stock. Browsing and expiry use the row's New York calendar date.
 On startup and after the ET date changes, expiry uses the 30th NYSE trading

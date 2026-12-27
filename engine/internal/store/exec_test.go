@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/earlisreal/eTape/engine/internal/exec"
 )
@@ -76,6 +77,28 @@ func TestReadExecOrderHistoriesSinceReturnsCompleteCandidateHistories(t *testing
 		got[1].OrderID != "other" || got[1].TsMs != 120 ||
 		got[2].OrderID != "old" || got[2].TsMs != 150 {
 		t.Fatalf("candidate histories not in global seq order or missing pre-cutoff event: %+v", got)
+	}
+}
+
+func TestOrderHistoryRecoverySkipsUnrelatedJournalHistory(t *testing.T) {
+	s := openTestStore(t)
+	_, err := s.db.Exec(`WITH RECURSIVE old(n) AS (
+		SELECT 1 UNION ALL SELECT n+1 FROM old WHERE n<3000
+	) INSERT INTO exec_events(ts,source,venue,type,order_id,payload)
+	SELECT 1,'local','broker','held_order_changed','unrelated','{}' FROM old;
+	INSERT INTO paper_periods(id,venue,started_ms,payload) VALUES ('p','sim',0,'{}');
+	INSERT INTO exec_events(ts,source,venue,type,order_id,payload)
+	VALUES (11,'local','sim','order_submitted','recent','{}');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	events, err := s.ReadExecOrderHistoriesSince(10)
+	if err != nil || len(events) != 1 || events[0].OrderID != "recent" {
+		t.Fatalf("recovered %d events, error %v", len(events), err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("recovering one order took %s", elapsed)
 	}
 }
 
