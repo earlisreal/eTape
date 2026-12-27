@@ -95,6 +95,19 @@ files and symlinked segment/sidecar paths are not deletion candidates.
 Held readers, failed checkpoints/deletions or insufficient recovery space can
 pause or prevent recording startup; committed evidence is retained.
 
+Recovery inventories the archive before reserving checkpoint space. It can
+retire verified closed files under the configured policy to make room.
+Unresolved files and their sidecars stay together. Recording reserves
+checkpoint room ahead of writes and reports any shortfall in archive capacity
+or available disk space. Back up the archive with the owner stopped. Copy the
+database files with their sidecars and the run marker, verify the backup, and
+try recovery against a separate copy before changing retention.
+
+New segments track committed exchange-time bounds and gap flags. Chart readers
+use these bounds to skip unrelated segments while still reporting their
+attribution and gap state. Legacy files are checked conservatively within the
+reader budget. Receipt filenames never exclude late or out-of-order reports.
+
 The size cap can shorten retained history dramatically under heavy traffic.
 Copy closed investigation segments outside this managed directory to preserve
 them. For active files use SQLite's backup API; copying just the live database

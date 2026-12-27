@@ -21,12 +21,24 @@ import (
 
 var ErrProfileBusy = errors.New("volume profile reader busy")
 
-type profileBoundary struct{ ID, AsOfMs int64 }
+type profileBoundary struct {
+	ID, AsOfMs int64
+	bounds     exchangeBounds
+	incomplete bool
+}
 type profileCursor struct{ Time, ID int64 }
-type profileSnapshot struct{ segments map[string]profileBoundary }
+type profileSnapshot struct {
+	segments   map[string]profileBoundary
+	activePath string
+	active     profileBoundary
+}
 
 func (s *Store) publishProfileSnapshot() {
-	s.profileSnapshot.Store(&profileSnapshot{segments: maps.Clone(s.profileBounds)})
+	if s.sealedSnapshot == nil {
+		s.sealedSnapshot = maps.Clone(s.profileBounds)
+		delete(s.sealedSnapshot, s.path)
+	}
+	s.profileSnapshot.Store(&profileSnapshot{segments: s.sealedSnapshot, activePath: s.path, active: s.profileBounds[s.path]})
 }
 
 type ProfileRead struct {
@@ -44,6 +56,9 @@ type ProfileReader struct {
 	directory string
 	owner     *Store
 	reads     chan struct{}
+	// The archive owner lock serializes access to this cache when recording
+	// is off. Each use still checks the file identity and WAL state.
+	sealedCache map[string]sealedSegment
 }
 
 func NewProfileReader(directory string, owner *Store) *ProfileReader {
@@ -102,6 +117,7 @@ func (r *ProfileReader) read(ctx context.Context, symbol string, from, to int64,
 			return out, err
 		}
 		snapshot = &profileSnapshot{segments: make(map[string]profileBoundary)}
+		nextCache := make(map[string]sealedSegment)
 		for _, entry := range entries {
 			if err := ctx.Err(); err != nil {
 				return out, err
@@ -110,28 +126,31 @@ func (r *ProfileReader) read(ctx context.Context, symbol string, from, to int64,
 				continue
 			}
 			path := filepath.Join(root, entry.Name())
-			db, err := r.openReadDB(path)
-			if err != nil {
-				out.addReason("unreadable_segment")
-				continue
+			sealed, ok := r.sealedCache[path]
+			if !ok || !sameSealedFile(path, sealed) {
+				sealed, ok = readSealed(ctx, path)
 			}
-			boundary, _, err := readProfileMetadata(ctx, db, path, true)
-			_ = db.Close()
-			if err != nil {
+			if !ok {
 				out.addReason("uncoordinated_segment")
 				continue
 			}
-			snapshot.segments[path] = boundary
+			snapshot.segments[path] = sealed.boundary
+			nextCache[path] = sealed
 		}
+		r.sealedCache = nextCache
 	}
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	if snapshot == nil || len(snapshot.segments) == 0 {
+	if snapshot == nil || (len(snapshot.segments) == 0 && snapshot.activePath == "") {
 		out.addReason("missing_capture")
 		return out, nil
 	}
 	paths := slices.Sorted(maps.Keys(snapshot.segments))
+	if snapshot.activePath != "" {
+		paths = append(paths, snapshot.activePath)
+		slices.Sort(paths)
+	}
 	dayFrom := session.DayMs(from)
 	lastDay := time.UnixMilli(session.DayMs(to - 1)).In(session.Loc())
 	dayTo := lastDay.AddDate(0, 0, 1).UnixMilli()
@@ -144,7 +163,19 @@ func (r *ProfileReader) read(ctx context.Context, symbol string, from, to int64,
 	}
 	for _, path := range paths {
 		boundary := snapshot.segments[path]
+		if path == snapshot.activePath {
+			boundary = snapshot.active
+		}
 		out.AsOfMs = max(out.AsOfMs, boundary.AsOfMs)
+		if boundary.incomplete {
+			out.addReason("archive_incomplete")
+		}
+		if boundary.bounds.Gap {
+			out.addReason("capture_gap_in_retained_segment")
+		}
+		if !boundary.bounds.covers(dayFrom, dayTo) {
+			continue
+		}
 		for _, kind := range kinds {
 			cursor := profileCursor{Time: dayFrom}
 			for {

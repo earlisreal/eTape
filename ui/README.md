@@ -1,6 +1,10 @@
 # UI
 
 Press **Ctrl+Alt+P** in a workspace to show its local performance measurements.
+
+The workspace shows a warning while an Execution Venue's positions and orders
+are unverified. A separate warning identifies a paused or unavailable tick
+recorder. The master trading lock has its own status.
 The overlay reports recent animation callback gaps, estimated cadence,
 input dispatch and next-frame timing, time spent checking panels for changes,
 panel paint times, message and print rates, and chart reload counts. It counts

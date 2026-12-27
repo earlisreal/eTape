@@ -113,7 +113,7 @@ type Store struct {
 	lastLoss        [feed.RecordingLaneCount]atomic.Pointer[feed.SourceRef]
 	basisWork       atomic.Int64
 	basis           map[string]string
-	segments        map[string]int64
+	sealed          map[string]sealedSegment
 	basisBytes      int64
 	incomplete      bool
 	lastFailure     error
@@ -121,6 +121,7 @@ type Store struct {
 	profileGate     sync.RWMutex
 	profileSnapshot atomic.Pointer[profileSnapshot]
 	profileBounds   map[string]profileBoundary
+	sealedSnapshot  map[string]profileBoundary
 }
 
 func Open(o Options) (*Store, error) {
@@ -178,7 +179,7 @@ func Open(o Options) (*Store, error) {
 		_ = release()
 		return nil, err
 	}
-	s := &Store{opt: o, run: hex.EncodeToString(token[:]), started: o.Now(), release: release, queue: make(chan queued, o.QueueItems), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), basis: make(map[string]string), segments: make(map[string]int64)}
+	s := &Store{opt: o, run: hex.EncodeToString(token[:]), started: o.Now(), release: release, queue: make(chan queued, o.QueueItems), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), basis: make(map[string]string), sealed: make(map[string]sealedSegment)}
 	s.profileBounds = make(map[string]profileBoundary)
 	if err = s.recoverRun(); err != nil {
 		_ = release()
@@ -435,7 +436,10 @@ drained:
 	}
 	s.profileGate.Lock()
 	defer s.profileGate.Unlock()
-	err := s.ensureBudget(growth)
+	reserve, err := walReserve(s.path)
+	if err == nil {
+		err = s.ensureBudget(growth + reserve + (growth - (2 << 20)))
+	}
 	if err == nil && s.path != "" {
 		size, statErr := segmentSize(s.path)
 		if statErr != nil {
@@ -492,9 +496,11 @@ func (s *Store) commit(rows []encoded) error {
 	basis := maps.Clone(s.basis)
 	basisBytes := s.basisBytes
 	incomplete := s.incomplete
+	bounds := s.profileBounds[s.path].bounds
 	var lastID int64
 	for _, row := range rows {
 		r := row.record
+		bounds.observe(r.Kind, r.TimeMs)
 		if r.Kind == "bucket_basis" {
 			key := fmt.Sprintf("%s/%s/%d", r.Symbol, r.Timeframe, r.TimeMs)
 			old := basis[key]
@@ -535,6 +541,9 @@ func (s *Store) commit(rows []encoded) error {
 	if _, err = tx.ExecContext(ctx, "UPDATE tickstore_meta SET last_commit_ms=?,attribution_incomplete=?,last_ingress=MAX(last_ingress,?),last_processing=MAX(last_processing,?)", s.opt.Now().UnixMilli(), incomplete, ingress, processing); err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, "UPDATE archive_summary SET from_ms=?,through_ms=?,gap=?,last_id=MAX(last_id,?)", bounds.From, bounds.Through, bounds.Gap, lastID); err != nil {
+		return err
+	}
 	if err = tx.Commit(); err != nil {
 		return err
 	}
@@ -560,7 +569,7 @@ func (s *Store) commit(rows []encoded) error {
 	s.committed.Add(uint64(len(rows)))
 	s.basisWork.Store(s.basisBytes)
 	if lastID > 0 {
-		s.profileBounds[s.path] = profileBoundary{ID: lastID, AsOfMs: s.opt.Now().UnixMilli()}
+		s.profileBounds[s.path] = profileBoundary{ID: lastID, AsOfMs: s.opt.Now().UnixMilli(), bounds: bounds, incomplete: incomplete}
 	}
 	s.publishProfileSnapshot()
 	return nil
@@ -615,7 +624,7 @@ func (s *Store) newSegment() error {
 		return err
 	}
 	if _, err = db.Exec("PRAGMA journal_mode=WAL;"); err == nil {
-		_, err = db.Exec(schema)
+		_, err = db.Exec(schema + summarySchema)
 	}
 	configuration, _ := json.Marshal(struct {
 		RetentionDays int
@@ -653,8 +662,7 @@ func (s *Store) newSegment() error {
 	initialized = true
 	s.db = db
 	s.path = path
-	s.segments[path] = s.opt.Now().UnixMilli()
-	s.profileBounds[path] = profileBoundary{}
+	s.profileBounds[path] = profileBoundary{bounds: exchangeBounds{Known: true}}
 	s.publishProfileSnapshot()
 	return nil
 }
@@ -696,6 +704,12 @@ func (s *Store) seal(clean bool) error {
 	if err = s.db.Close(); err != nil {
 		return err
 	}
+	if clean {
+		if sealed, ok := readSealed(context.Background(), s.path); ok {
+			s.sealed[s.path] = sealed
+		}
+	}
+	s.sealedSnapshot = nil
 	s.db = nil
 	s.path = ""
 	return nil

@@ -173,6 +173,9 @@ func (b *OwnedBrowser) waitMainWindowReady() {
 	}
 }
 
+// WaitMainWindow waits for the initial window capture, or its bounded fallback.
+func (b *OwnedBrowser) WaitMainWindow() { b.waitMainWindowReady() }
+
 // FocusMain restores and foregrounds the owned main workspace. Native
 // behavior is supplied by the platform adapter; the mutex serializes focus,
 // replacement, and shutdown so concurrent requests cannot create duplicates.

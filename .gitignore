@@ -39,3 +39,4 @@ engine/cmd/etape/*.syso
 
 *.exe
 *.db
+engine/.etape-icon-key

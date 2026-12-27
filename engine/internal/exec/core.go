@@ -129,6 +129,10 @@ func (m markState) LastTrade(sym string) (float64, bool) { v, ok := m[sym]; retu
 
 // Core is the single-writer execution coordinator.
 type Core struct {
+	recoveryCalls sync.WaitGroup
+	recovering    bool
+	// RecoveryProgress reports local history reads and completed broker checks.
+	RecoveryProgress       func(string)
 	paperCalls             sync.WaitGroup
 	paperCallTails         map[stockPaperBroker]chan struct{}
 	venues                 []VenueID
@@ -365,11 +369,19 @@ func isEngineOrderID(id string) bool { return strings.HasPrefix(id, "ET") }
 // account/positions/open-orders from each venue's broker snapshot. Call before
 // Run.
 func (c *Core) Recover(ctx context.Context) error {
+	c.recovering = true
+	defer func() { c.recovering = false }()
+	stage := func(step string) {
+		if c.RecoveryProgress != nil {
+			c.RecoveryProgress(step)
+		}
+	}
 	c.closed = newClosedOrders()
 	cutoffMs := session.PoolDay(c.clk.Now()) * 1000
 	c.closedRecoveryCutoff = cutoffMs
 	defer func() { c.closedRecoveryCutoff = 0 }()
 	fromMs := session.DayMs(c.now())
+	stage("Reading execution journal")
 	envs, err := c.store.ReadExecEventsSince(fromMs)
 	if err != nil {
 		return err
@@ -430,6 +442,7 @@ func (c *Core) Recover(ctx context.Context) error {
 		return err
 	}
 	var history []EventEnvelope
+	stage("Restoring Closed Orders")
 	if hs, ok := c.store.(closedHistoryStore); ok {
 		history, err = hs.ReadExecOrderHistoriesSince(cutoffMs)
 		if err != nil {
@@ -457,7 +470,8 @@ func (c *Core) Recover(ctx context.Context) error {
 	}
 	c.closed.seedState(c.state)
 	foundBrokerOrders := make(map[string]bool)
-	for _, v := range c.venues {
+	stage(fmt.Sprintf("Checking brokers 0 of %d", len(c.venues)))
+	for i, v := range c.venues {
 		b, ok := c.brokers[v]
 		if !ok {
 			continue
@@ -465,6 +479,7 @@ func (c *Core) Recover(ctx context.Context) error {
 		snapCtx, cancel := context.WithTimeout(ctx, c.recoverSnapshotTimeout)
 		acct, pos, orders, err := b.Snapshot(snapCtx)
 		cancel()
+		stage(fmt.Sprintf("Checking brokers %d of %d", i+1, len(c.venues)))
 		if err != nil {
 			c.syslog("exec.recover", "snapshot "+string(v)+": "+err.Error())
 			continue
@@ -495,6 +510,7 @@ func (c *Core) Recover(ctx context.Context) error {
 		c.state.Venue(v).flattenBaselineReady = true
 		c.maybeClearFlattenPending(v)
 	}
+	stage("Reconciling orders and protection")
 	if hs, ok := c.store.(orderHistoryByIDStore); ok {
 		ids := make([]string, 0)
 		for _, vs := range c.state.Venues {
@@ -1654,7 +1670,11 @@ func (c *Core) handleReplaceSingle(ctx context.Context, cm ReplaceOrder) CmdAck 
 func (c *Core) startBrokerCall(b Broker, call func()) {
 	paper, ok := b.(stockPaperBroker)
 	if !ok {
-		go call()
+		if c.recovering {
+			c.recoveryCalls.Go(call)
+		} else {
+			go call()
+		}
 		return
 	}
 	// Keep the core's dispatch order for local submit, replace and cancel.
@@ -1673,6 +1693,13 @@ func (c *Core) startBrokerCall(b Broker, call func()) {
 			call()
 		}
 	})
+}
+
+// WaitRecoveryCalls joins calls started by Recover after a failed boot has
+// canceled their context. A partially recovered core must never serve clients.
+func (c *Core) WaitRecoveryCalls() {
+	c.recoveryCalls.Wait()
+	c.paperCalls.Wait()
 }
 
 func (c *Core) startVenueAction(ctx context.Context, b Broker, venue VenueID, orderID string, kind OrderActionKind, req ReplaceRequest) {

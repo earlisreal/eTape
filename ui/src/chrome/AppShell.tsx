@@ -18,6 +18,7 @@ import { buildCryptoMonitoringWorkspace, buildMonitoringWorkspace, PRESETS } fro
 import { TopBar, targetCueFor } from "./TopBar";
 import { FeedStatusBanner } from "./FeedStatusBanner";
 import { BootStatusBanner } from "./BootStatusBanner";
+import { StartupWarnings } from "./StartupWarnings";
 import { DemoBanner } from "./DemoBanner";
 import { AlpacaBackfillBanner } from "./AlpacaBackfillBanner";
 import { EmptyState } from "./EmptyState";
@@ -1218,6 +1219,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
           )}
         </div>
         <BootStatusBanner boot={stores.boot} />
+        <StartupWarnings health={stores.health} execution={execStatus} />
         <PriceAlertNotifications store={stores.priceAlerts} commands={commands} onViewAlerts={onViewAlerts} navigation={alertNavigation} linkGroups={linkGroups}/>
         <DemoBanner session={stores.session} />
         <FeedStatusBanner health={stores.health} boot={stores.boot} engineState={engineState} onOpenConnection={onOpenConnection} />

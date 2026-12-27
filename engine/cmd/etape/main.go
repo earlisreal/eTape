@@ -113,6 +113,16 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	if v := os.Getenv("ETAPE_NO_OPEN"); v != "" && v != "0" && v != "false" {
 		*noOpen = true
 	}
+	progress := newStartupProgress(!*noOpen && *ownedBrowserPID == 0)
+	startupError := "See the eTape log or console for details."
+	defer func() {
+		if code != 0 {
+			progress.finish(startupError)
+		} else {
+			progress.finish("")
+		}
+	}()
+	progress.stage("Loading configuration")
 
 	// Destination policy: logToStderr and defaultLogPath are supplied by
 	// logdest_tray.go / logdest_default.go (chosen by the "tray" build tag).
@@ -172,6 +182,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	handlerOpts := &slog.HandlerOptions{Level: handlerLevel}
 	log := slog.New(slog.NewTextHandler(out, handlerOpts))
 	slog.SetDefault(log)
+	progress.logger = log
 	log.Info("etape starting", "version", buildinfo.Version)
 
 	var cfg config.Config
@@ -245,10 +256,12 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	if errors.Is(err, singleinstance.ErrAlreadyRunning) {
 		log.Info("eTape is already running; opening it instead", "addr", cfg.UIHub.Addr())
 		if !*noOpen {
-			// Best-effort: reaches the already-running instance's UI. If it
-			// fails (no browser handler, etc.) there's nothing more useful
-			// to do than exit -- the other instance is already up.
-			_ = openbrowser.Open(browserURL(cfg.UIHub.Addr(), handlerLevel == slog.LevelDebug))
+			releaseReady, readyErr := singleinstance.Acquire(dbPath + ".ready.lock")
+			if errors.Is(readyErr, singleinstance.ErrAlreadyRunning) {
+				_ = openbrowser.Open(browserURL(cfg.UIHub.Addr(), handlerLevel == slog.LevelDebug))
+			} else if releaseReady != nil {
+				_ = releaseReady()
+			}
 		}
 		return 0, false, nil
 	}
@@ -310,6 +323,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	var execClk clock.Clock = clock.System{}
 
 	// --- store ---
+	progress.stage("Opening local store")
 	log.Debug("store opening", "db", dbPath)
 	st, err := store.Open(store.Options{
 		Path: dbPath, Clock: clock.System{},
@@ -319,11 +333,13 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		log.Error("open store", "err", err)
 		return 1, false, nil
 	}
+	defer func() { _ = st.Close() }()
 	scannerDefaults, migratedScan, migrateErr := scannerDefaultsAtBoot(st, cfg.Scan, *demo)
 	if migrateErr != nil {
 		log.Warn("legacy scanner defaults were not migrated; keeping TOML fields", "err", migrateErr)
 	}
 	if cfg.Store.RetentionDays > 0 {
+		progress.stage("Checking bar retention")
 		cutoff := bars10sRetentionCutoff(time.Now(), cfg.Store.RetentionDays)
 		rows, pruneErr := st.PruneBars10sBefore(cutoff)
 		if pruneErr != nil {
@@ -341,7 +357,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		}
 	}
 	// NOTE: st.Close() is deferred until AFTER every store-writer goroutine has
-	// stopped (feed pipe + forwardMD + exec.Core) — see the shutdown block below.
+	// stopped (feed pipe + forwardMD + exec.Core) â€” see the shutdown block below.
 
 	// relaunchAckFlushDelay mirrors uihub's own restartAckFlushDelay (package-
 	// private, so not importable from here): give the "accepted" ack time to
@@ -419,6 +435,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		}
 	}
 	if live && cfg.TickRecording.Enabled {
+		progress.stage("Restoring recordings")
 		recorder, recordingBootError = tickstore.Open(tickstore.Options{Directory: filepath.Join(home, ".eTape", "ticks"), RetentionDays: cfg.TickRecording.RetentionDays, MaxBytes: cfg.TickRecording.MaxBytes, MinFreeBytes: uint64(cfg.TickRecording.MinFreeBytes), AnchorSecs: anchorSecs, Decode: opend.DecodeRecording, Health: reportRecording})
 		if recorder != nil {
 			recordingSink = recorder
@@ -446,9 +463,9 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		_ = core.Run(ctx)
 	}()
 	defer func() {
+		stop(nil)
+		<-coreDone
 		if recorder != nil {
-			stop(nil)
-			<-coreDone
 			closeCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			if err := recorder.Close(closeCtx); err != nil {
@@ -461,6 +478,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	}()
 
 	// --- exec subsystem (Recover -> Run) ---
+	progress.stage("Preparing execution venues")
 	var credsFile creds.File
 	if live {
 		if credsFile, err = creds.Load(creds.DefaultPath()); err != nil {
@@ -537,7 +555,6 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	})
 	if err != nil {
 		log.Error("build brokers", "err", err)
-		_ = st.Close()
 		return 1, false, nil
 	}
 	var stockPapers []*sim.Stock
@@ -550,7 +567,6 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 			paper, err := sim.OpenStock(vbs[i].ID, execClk, v.EffectiveStartingBalance(), sim.Options{SlippageBps: v.SlippageBps, FillLatencyMs: v.FillLatencyMs}, v.FillModel != "book", st)
 			if err != nil {
 				log.Error("restore stock simulator", "venue", vbs[i].ID, "err", err)
-				_ = st.Close()
 				return 1, false, nil
 			}
 			vbs[i].Broker, vbs[i].Run = paper, func(ctx context.Context) { paper.Run(ctx) }
@@ -595,9 +611,26 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		HeldStopLimitAcknowledged:      heldStopLimitAck,
 		HeldLimitIfTouchedAcknowledged: heldLITAck,
 	})
+	execCore.RecoveryProgress = progress.stage
 	if err := execCore.Recover(ctx); err != nil {
-		log.Warn("exec recover (continuing; reactive reconcile will catch up)", "err", err)
+		log.Error("execution recovery failed", "err", err)
+		startupError = "Could not recover local order state. Order protection may be unconfirmed. See the eTape log."
+		stop(err)
+		execCore.WaitRecoveryCalls()
+		brokerWG.Wait()
+		return 1, false, nil
 	}
+	progress.stage("Binding workspace server")
+	listener, err := net.Listen("tcp", cfg.UIHub.Addr())
+	if err != nil {
+		log.Error("uihub listen", "err", err)
+		startupError = "Could not bind the workspace server. See the eTape log."
+		stop(err)
+		execCore.WaitRecoveryCalls()
+		brokerWG.Wait()
+		return 1, false, nil
+	}
+	defer listener.Close()
 	execDone := make(chan struct{})
 	go func() { defer close(execDone); _ = execCore.Run(ctx) }()
 	for _, vb := range vbs {
@@ -662,7 +695,11 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	})
 	if alertErr != nil {
 		log.Error("load price alerts", "err", alertErr)
-		_ = st.Close()
+		stop(alertErr)
+		<-accountDone
+		<-execDone
+		execCore.WaitRecoveryCalls()
+		brokerWG.Wait()
 		return 1, false, nil
 	}
 	hub.SetPriceAlerts(alerts)
@@ -686,15 +723,20 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		BaseContext: func(net.Listener) context.Context { return uiCtx },
 	}
 	go func() {
-		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		if err := httpSrv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Error("uihub listen", "err", err)
 		}
 	}()
 	log.Info("uihub up", "addr", cfg.UIHub.Addr(), "dist", cfg.UIHub.DistDir)
+	releaseReady, readyErr := singleinstance.Acquire(dbPath + ".ready.lock")
+	if readyErr == nil {
+		defer releaseReady()
+	}
 	if onListening != nil {
 		onListening(cfg.UIHub.Addr())
 	}
 	if !*noOpen && startupBrowser.Load() == nil {
+		progress.stage("Opening workspace")
 		var openErr error
 		mainURL := browserURL(cfg.UIHub.Addr(), handlerLevel == slog.LevelDebug)
 		restored := restoredWindowSpecs(st, cfg.UIHub.Addr(), handlerLevel == slog.LevelDebug)
@@ -704,7 +746,17 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		}
 		if openErr != nil {
 			log.Warn("open browser", "err", openErr)
+			progress.finish("The workspace server is ready. Could not open the browser. See the eTape log.")
+		} else if browser != nil {
+			go func() {
+				browser.WaitMainWindow()
+				progress.finish("")
+			}()
+		} else {
+			progress.finish("")
 		}
+	} else {
+		progress.finish("")
 	}
 	if browser := startupBrowser.Load(); browser != nil {
 		releaseIcon, err := browser.SetTaskbarIcon(appIcon, taskbarLaunchArgs(base, *demo))
@@ -1060,9 +1112,9 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	// forwardWG), backfill's orch.Backfill
 	// goroutines (ArchiveBar1m/
 	// ArchiveDaily for freshly-fetched history, joined via backfillWG),
-	// watchDroppedUpdates (AppendSysEvent, joined via dropWG — depends only
+	// watchDroppedUpdates (AppendSysEvent, joined via dropWG â€” depends only
 	// on ctx, so it can be waited anywhere after <-ctx.Done()),
-	// runSealScheduler (RequestSeal, joined via sealSchedWG — also depends
+	// runSealScheduler (RequestSeal, joined via sealSchedWG â€” also depends
 	// only on ctx, same reasoning as dropWG), exec.Core.Run
 	// (AppendExecEvent, joined via execDone), and every uihub connection's
 	// dispatch loop (config and chart bootstrap writes, joined via
@@ -1278,7 +1330,7 @@ func hz(rate float64) time.Duration {
 // forwardMD drains md.Core.Updates(), publishes each to the hub, and, on
 // every feed-up transition, kicks the
 // moomoo auto-config probe. seeder is nil outside a real live boot (-demo or
-// the auto-config already ran this process) — see boot's own
+// the auto-config already ran this process) â€” see boot's own
 // venueseed.New call site for the exact gate; forwardMD only ever guards
 // against nil, it doesn't decide when a Seeder exists.
 func forwardMD(ctx context.Context, core *md.Core, execCore *exec.Core, hub *uihub.Hub, seeder *venueseed.Seeder, venues []venueBroker) {
@@ -1334,7 +1386,7 @@ func forwardExec(ctx context.Context, execCore *exec.Core, hub *uihub.Hub) {
 }
 
 // simSink receives last-trade marks and L2 book snapshots. Implemented by
-// *sim.Broker (SetMark/SetBook) — any configured sim venue, so a submitted order fills
+// *sim.Broker (SetMark/SetBook) â€” any configured sim venue, so a submitted order fills
 // against the fed marks and (from Task 2 onward) prices against the fed
 // book. Named simSink rather than markSink now that it carries both.
 type simSink interface {
@@ -1358,7 +1410,7 @@ func simSinksOf(vbs []venueBroker) []simSink {
 // seam) and -> every sim broker's SetMark (sinks) so a submitted order fills
 // against the fed marks; it also copies md.Core.Books() -> every sim broker's
 // SetBook so those brokers track the latest L2 snapshot per symbol (stored
-// only as of Task 1 — Task 2 makes fills price off it). Non-sim live venues
+// only as of Task 1 â€” Task 2 makes fills price off it). Non-sim live venues
 // get marks/books from their own broker feed instead and are excluded from
 // sinks by simSinksOf.
 func markBridge(ctx context.Context, core *md.Core, execCore *exec.Core, sinks []simSink, alerts ...*pricealert.Manager) {

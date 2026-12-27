@@ -183,9 +183,53 @@ func TestCrashWALRetainsCommittedEvidenceAndMarksRestart(t *testing.T) {
 			t.Fatalf("rejected recovery changed %s: %v", path, err)
 		}
 	}
-	s, err := tickstore.Open(tickstore.Options{Directory: dir, MinFreeBytes: 1})
+	// Exercise the production order of operations at the cap. There is space
+	// for a new segment only after retiring a verified, already sealed file.
+	oldDir := t.TempDir()
+	old, err := tickstore.Open(tickstore.Options{Directory: oldDir, MinFreeBytes: 1,
+		Now: func() time.Time { return time.Now().AddDate(0, 0, -90) }})
 	if err != nil {
 		t.Fatal(err)
+	}
+	closeArchive(t, old)
+	oldPath := archiveFiles(t, oldDir)[0]
+	oldDB, err := sql.Open("sqlite", oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oldDB.Exec("CREATE TABLE fixture_padding (data BLOB); INSERT INTO fixture_padding VALUES (zeroblob(4194304))"); err != nil {
+		_ = oldDB.Close()
+		t.Fatal(err)
+	}
+	if err := oldDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+	oldBytes, err := os.ReadFile(oldPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	retired := filepath.Join(dir, filepath.Base(oldPath))
+	if err := os.WriteFile(retired, oldBytes, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var total int64
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		info, err := entry.Info()
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += info.Size()
+	}
+	s, err := tickstore.Open(tickstore.Options{Directory: dir, MinFreeBytes: 1, MaxBytes: total + 4096})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(retired); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired segment remains: %v", err)
 	}
 	closeArchive(t, s)
 	var prints, gaps int

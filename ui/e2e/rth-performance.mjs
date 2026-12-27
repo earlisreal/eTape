@@ -17,6 +17,7 @@ const { values: args } = parseArgs({ options: {
   "one-second": { type: "boolean" },
   "size-scale": { type: "string", default: "1" },
   hud: { type: "boolean" },
+  "startup-only": { type: "boolean" },
 } });
 const duration = Number(args.seconds) * 1000;
 const repeats = Number(args.repeats);
@@ -320,11 +321,11 @@ function publishMarker(price) {
 async function waitForClosePrice(page, price) {
   await page.waitForFunction((expected) => {
     const items = [...document.querySelectorAll('[data-testid="legend-c"]')];
-    return items.length > 0 && items.every((legend) => legend.textContent === expected);
-  }, price.toFixed(2), { timeout: 5000 });
+    return items.length > 0 && items.every((legend) => Number(legend.textContent.replaceAll(",", "")) === expected);
+  }, price, { timeout: 5000 });
 }
 
-async function compare(browser, url, scenario, run) {
+async function compare(browser, url, scenario, run, launchedAt) {
   marketTime = start;
   const wallStarted = Date.now();
   opening = scenario === "open";
@@ -333,6 +334,7 @@ async function compare(browser, url, scenario, run) {
   const contexts = [];
   try {
     const pages = [];
+    const restoreMs = {};
     for (const name of names) {
       const context = await browser.newContext({ viewport });
       contexts.push(context);
@@ -363,9 +365,32 @@ async function compare(browser, url, scenario, run) {
       const charts = page.getByTestId("legend-c");
       await charts.first().waitFor();
       assert.equal(await charts.count(), name === "main" ? 4 : name === "watchlist" ? 7 : 6);
+      if (args["startup-only"]) {
+        const box = await page.getByTestId("chart-host").first().boundingBox();
+        assert(box && box.width > 0 && box.height > 0);
+        await page.waitForFunction(() => {
+          const close = document.querySelector('[data-testid="legend-c"]')?.textContent ?? "";
+          return Number(close.replaceAll(",", "")) > 0;
+        });
+        const close = await charts.first().textContent();
+        await page.mouse.move(box.x + box.width * 0.52, box.y + box.height * 0.42);
+        await page.waitForFunction((prior) => {
+          const value = document.querySelector('[data-testid="legend-c"]')?.textContent ?? "";
+          return value !== prior && Number(value.replaceAll(",", "")) > 0;
+        }, close);
+        restoreMs[name] = Math.round(performance.now() - launchedAt);
+        await page.mouse.move(0, 0);
+      }
       pages.push({ name, page, cdp: await context.newCDPSession(page), box: await page.getByTestId("chart-host").first().boundingBox() });
     }
     assert.equal(connections.size, 3);
+    if (args["startup-only"]) {
+      publishMarker(149.99);
+      await waitForClosePrice(pages[0].page, 149.99);
+      console.log(JSON.stringify({ run: run + 1, restoreMs, firstUpdateMs: Math.round(performance.now() - launchedAt) }));
+      assert.deepEqual(errors, []);
+      return;
+    }
     await sleep(1500);
     for (const { page } of pages) await page.evaluate(() => { window.samples = { gaps: [], dispatch: [], next: [], hits: 0 }; });
     await sleep(750);
@@ -439,9 +464,18 @@ async function compare(browser, url, scenario, run) {
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
 let browser;
 try {
-  browser = await chromium.launch({ headless: !args.headed });
   const url = `http://127.0.0.1:${server.address().port}`;
-  for (const scenario of scenarios) for (let run = 0; run < repeats; run++) await compare(browser, url, scenario, run);
+  if (args["startup-only"]) {
+    for (let run = 0; run < repeats; run++) {
+      const launchedAt = performance.now();
+      browser = await chromium.launch({ headless: !args.headed });
+      try { await compare(browser, url, "pre", run, launchedAt); }
+      finally { await browser.close(); browser = undefined; }
+    }
+  } else {
+    browser = await chromium.launch({ headless: !args.headed });
+    for (const scenario of scenarios) for (let run = 0; run < repeats; run++) await compare(browser, url, scenario, run);
+  }
 } finally {
   await browser?.close();
   wss.close();

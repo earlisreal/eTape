@@ -1,5 +1,26 @@
 # Performance Evidence
 
+## Windows startup and archive recovery
+
+On December 27, a controlled demo required 2.35–3.00 seconds to serve the UI
+across ten cached source launches. The rebuild took 24.73 seconds. Ten
+packaged starts served the same demo UI in 0.38–0.50 seconds. These were
+headless Windows runs, so the timestamps stop at HTTP readiness.
+
+The Chromium three-workspace fixture uses an external timer from browser
+launch, verifies a real saved candle and crosshair interaction, and reports
+each window and the first controlled price update. Run
+`node e2e/rth-performance.mjs --startup-only --one-second --repeats 10`
+from `ui/` after building the bundle. Main was usable in about one second.
+This uses simulated market data. Live provider and full desktop launch
+latency remain separate measurements.
+
+The recorder opened 1,400 synthetic sealed segments in 1.47 seconds on
+Windows. One-second and Volume Profile lookups both finished within the
+existing two-second deadline. The earlier implementation took 5.30 seconds
+to open those files and timed out on both lookups. Empty fixture files measure
+segment overhead. Dense and conflicting reports still have their own bounds.
+
 Measurements describe Earl's network, entitlements, symbols, and market sessions; they are evidence, not service guarantees. Raw scripts and captures remain under [prototypes](../prototypes/README.md).
 
 ## Regular-hours workspaces (2026-12-19)

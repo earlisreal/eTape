@@ -15,6 +15,56 @@ $Dist      = Join-Path $UIDir 'dist'
 
 function Log($msg) { [Console]::Error.WriteLine("run.ps1: $msg") }
 
+$script:ProgressFile = $null
+$script:Step = $null
+$script:StepClock = [Diagnostics.Stopwatch]::StartNew()
+function Write-StartupProgress([string]$Line) {
+    if ($script:ProgressFile) {
+        try { [IO.File]::AppendAllText($script:ProgressFile, "$Line`n", (New-Object Text.UTF8Encoding($false))) }
+        catch { Log 'startup progress unavailable' }
+    }
+}
+function Set-StartupStage([string]$Stage) {
+    if ($script:Step) {
+        $summary = '{0} ({1:0} ms)' -f $script:Step, $script:StepClock.Elapsed.TotalMilliseconds
+        Log "$env:ETAPE_STARTUP_ID $summary"
+        Write-StartupProgress "  $summary"
+    }
+    $script:Step = $Stage
+    $script:StepClock.Restart()
+    Write-StartupProgress "stage|$Stage"
+}
+
+function Get-BuildKey([string]$Kind, [string]$Directory, [string[]]$Extra = @()) {
+    $scriptPath = Join-Path $Root 'scripts/windows-build-key.mjs'
+    if (!(Test-Path -LiteralPath $scriptPath)) { return $null }
+    $ErrorActionPreference = 'Continue'
+    $key = & node $scriptPath $Kind $Directory @Extra 2>$null
+    if ($LASTEXITCODE -eq 0 -and $key -match '^[a-f0-9]{64}$') { return $key }
+    return $null
+}
+
+function Get-VerifiedHash([string]$Path) {
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        $stream = [IO.File]::OpenRead($Path)
+        $algorithm = [Security.Cryptography.SHA256]::Create()
+        try { return [BitConverter]::ToString($algorithm.ComputeHash($stream)) }
+        finally { $stream.Dispose(); $algorithm.Dispose() }
+    }
+}
+
+function Test-BuildRecord([string]$Path, [string]$InputKey, [string]$OutputKey) {
+    return !$ForceRebuild -and $InputKey -and $OutputKey -and
+        (Test-Path -LiteralPath $Path -PathType Leaf) -and
+        ([IO.File]::ReadAllText($Path) -ceq "$InputKey $OutputKey")
+}
+
+function Save-BuildRecord([string]$Path, [string]$InputKey, [string]$OutputKey) {
+    if ($InputKey -and $OutputKey) {
+        [IO.File]::WriteAllText($Path, "$InputKey $OutputKey")
+    }
+}
+
 function Show-Usage {
     Write-Output @'
 Usage: run.cmd <mode> [options]     (or: powershell -File run.ps1 <mode> [options])
@@ -44,31 +94,121 @@ Examples:
 }
 
 function Build-UI {
-    Log 'building UI bundle'
+    $record = Join-Path $Dist '.etape-build-key'
+    $key = Get-BuildKey 'ui' $UIDir
+    if (Test-BuildRecord $record $key (Get-BuildKey 'dist' $Dist)) { return }
+    if (Test-Path -LiteralPath $record) { Remove-Item -LiteralPath $record }
+    Set-StartupStage 'Building workspace'
     Push-Location $UIDir
     try {
         & npm run build
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        if ($LASTEXITCODE -ne 0) { throw 'Workspace build failed. See the console.' }
+        if ($key -ceq (Get-BuildKey 'ui' $UIDir)) {
+            Save-BuildRecord $record $key (Get-BuildKey 'dist' $Dist)
+        }
     } finally {
         Pop-Location
     }
 }
 
 function Build-WindowsEngine {
-    Log 'embedding Windows icon resource'
     Push-Location $EngineDir
     try {
-        & go run github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0 `
-            -64 -arm=false -icon cmd/etape/assets/etape.ico `
-            -o cmd/etape/etape_windows_amd64.syso cmd/etape/versioninfo.json
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        $tool = 'github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0'
+        $flags = @('-64','-arm=false','-icon','cmd/etape/assets/etape.ico','-o','cmd/etape/etape_windows_amd64.syso','cmd/etape/versioninfo.json')
+        $resource = Join-Path $EngineDir 'cmd/etape/etape_windows_amd64.syso'
+        $record = Join-Path $EngineDir '.etape-icon-key'
+        $goVersion = & go version
+        if ($LASTEXITCODE -ne 0) { throw 'Could not identify the Go toolchain.' }
+        $key = Get-BuildKey 'icon' (Join-Path $EngineDir 'cmd/etape') (@($goVersion, $tool) + $flags)
+        if (!(Test-BuildRecord $record $key (Get-VerifiedHash $resource))) {
+            if (Test-Path -LiteralPath $record) { Remove-Item -LiteralPath $record }
+            Set-StartupStage 'Building Windows icon'
+            & go run $tool @flags
+            if ($LASTEXITCODE -ne 0) { throw 'Windows icon build failed. See the console.' }
+            if ($key -ceq (Get-BuildKey 'icon' (Join-Path $EngineDir 'cmd/etape') (@($goVersion, $tool) + $flags))) {
+                Save-BuildRecord $record $key (Get-VerifiedHash $resource)
+            }
+        }
         # Explorer keeps taskbar shortcuts after go run's temporary executable disappears.
-        Log 'building engine at its persistent taskbar path'
-        & go build -o $EngineExe ./cmd/etape
-        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Set-StartupStage 'Checking engine build'
+        $candidate = "$EngineExe.$PID.exe"
+        try {
+            if ($ForceRebuild) { & go build -a -o $candidate ./cmd/etape }
+            else { & go build -o $candidate ./cmd/etape }
+            if ($LASTEXITCODE -ne 0) { throw 'Engine build failed. See the console.' }
+            if ((Get-VerifiedHash $candidate) -cne (Get-VerifiedHash $EngineExe)) {
+                if (Test-Path -LiteralPath $EngineExe) {
+                    [IO.File]::Replace($candidate, $EngineExe, "$candidate.bak")
+                    Remove-Item -LiteralPath "$candidate.bak"
+                }
+                else { [IO.File]::Move($candidate, $EngineExe) }
+            }
+        } finally {
+            if (Test-Path -LiteralPath $candidate) { Remove-Item -LiteralPath $candidate }
+        }
     } finally {
         Pop-Location
     }
+}
+
+function Invoke-EtapeLaunch([string[]]$EngineFlags) {
+    $splash = $null
+    $splashDir = $null
+    $mutex = $null
+    $held = $false
+    $code = 1
+    $env:ETAPE_STARTUP_ID = [guid]::NewGuid().ToString('N')
+    try {
+        $headless = @($EngineFlags -match '^--?no-open(=true|=1|=t)?$').Count -gt 0 -or
+            ($env:ETAPE_NO_OPEN -and $env:ETAPE_NO_OPEN -notin @('0','false'))
+        if (!$headless) {
+            try {
+                $splashDir = Join-Path ([IO.Path]::GetTempPath()) ('etape-startup-' + [guid]::NewGuid())
+                [void][IO.Directory]::CreateDirectory($splashDir)
+                $script:ProgressFile = Join-Path $splashDir 'progress'
+                $env:ETAPE_STARTUP_PROGRESS = $script:ProgressFile
+                $env:ETAPE_SPLASH_PARENT = [string]$PID
+                $env:ETAPE_SPLASH_ICON = Join-Path $EngineDir 'cmd/etape/assets/etape.ico'
+                $scriptPath = Join-Path $EngineDir 'cmd/etape/startup-splash.ps1'
+                $splash = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NonInteractive -STA -File `"$scriptPath`"" -WindowStyle Hidden -PassThru
+            } catch { Log 'startup splash unavailable' }
+        }
+        Set-StartupStage 'Checking build'
+        $algorithm = [Security.Cryptography.SHA256]::Create()
+        try { $mutexKey = [BitConverter]::ToString($algorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes($Root.ToUpperInvariant()))) }
+        finally { $algorithm.Dispose() }
+        $mutex = New-Object Threading.Mutex($false, "Local\eTape-build-$mutexKey")
+        try { $held = $mutex.WaitOne() }
+        catch [Threading.AbandonedMutexException] { $held = $true }
+        Build-UI
+        Build-WindowsEngine
+        Set-StartupStage 'Starting engine'
+        Set-Location $EngineDir
+        # Release the build lock before waiting on the foreground engine.
+        if ($script:ProgressFile) { $env:ETAPE_STARTUP_PROGRESS = $script:ProgressFile }
+        $mutex.ReleaseMutex()
+        $held = $false
+        & $EngineExe -dist $Dist @EngineFlags
+        $code = $LASTEXITCODE
+        if ($code -ne 0) {
+            if (!$script:ProgressFile -or !([IO.File]::ReadAllText($script:ProgressFile) -match '(?m)^error\|')) {
+                Write-StartupProgress 'error|Engine startup failed. See the eTape log or console.'
+            }
+        }
+        else { Write-StartupProgress 'done' }
+    } catch {
+        Log $_.Exception.Message
+        Write-StartupProgress 'error|Could not build or launch eTape. See the console.'
+    } finally {
+        if ($held) { $mutex.ReleaseMutex() }
+        if ($mutex) { $mutex.Dispose() }
+        if ($splash -and $code -ne 0) { $splash.WaitForExit() }
+        if ($splash -and !$splash.HasExited) { Write-StartupProgress 'done'; [void]$splash.WaitForExit(1000) }
+        if ($script:ProgressFile) { Remove-Item -LiteralPath $script:ProgressFile -ErrorAction SilentlyContinue }
+        if ($splashDir) { try { [IO.Directory]::Delete($splashDir) } catch {} }
+    }
+    exit $code
 }
 
 # Parse args WITHOUT a param() block so engine flags like -log=... pass
@@ -77,16 +217,13 @@ $Mode = 'live'
 $Rest = @()
 if ($args.Count -ge 1) { $Mode = [string]$args[0] }
 if ($args.Count -ge 2) { $Rest = @($args[1..($args.Count - 1)]) }
+$ForceRebuild = $Rest -contains '--rebuild'
+$Rest = @($Rest | Where-Object { $_ -cne '--rebuild' })
 
 switch ($Mode) {
     'live' {
-        Build-UI
-        Build-WindowsEngine
-        Log 'booting engine (live) -- open http://127.0.0.1:8686'
-        Set-Location $EngineDir
         $env:SLOG_LEVEL = 'info'
-        & $EngineExe -dist $Dist @Rest
-        exit $LASTEXITCODE
+        Invoke-EtapeLaunch $Rest
     }
 
     'demo' {
@@ -98,18 +235,12 @@ switch ($Mode) {
             $Rest = @($Rest | Select-Object -Skip 1)
         }
 
-        Build-UI
-        Build-WindowsEngine
-
-        Log 'booting engine (demo synthetic market) -- open http://127.0.0.1:8686'
-        Set-Location $EngineDir
         $env:SLOG_LEVEL = 'debug'
         if ($seed) {
-            & $EngineExe -dist $Dist -demo -demo-seed $seed @Rest
+            Invoke-EtapeLaunch (@('-demo','-demo-seed',$seed) + $Rest)
         } else {
-            & $EngineExe -dist $Dist -demo @Rest
+            Invoke-EtapeLaunch (@('-demo') + $Rest)
         }
-        exit $LASTEXITCODE
     }
 
     'dev' {

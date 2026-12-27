@@ -14,7 +14,7 @@ func TestFailedInitializationRemovesOnlyNewSegment(t *testing.T) {
 	if err := os.WriteFile(unknown, []byte("keep"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	s := &Store{run: "0123456789abcdef0123456789abcdef", basis: map[string]string{"fixture": "{}"}, segments: make(map[string]int64)}
+	s := &Store{run: "0123456789abcdef0123456789abcdef", basis: map[string]string{"fixture": "{}"}}
 	calls := 0
 	s.opt = Options{Directory: dir, MaxBytes: 10 << 30, MinFreeBytes: 1, RetentionDays: 30, FreeSpace: func(string) (uint64, error) { return 1 << 40, nil }, Now: func() time.Time {
 		calls++

@@ -539,10 +539,18 @@ The Windows title bar and taskbar previews show each workspace as
 as soon as the name is saved. Custom windows show `eTape` while their saved
 name loads.
 
+Source and packaged Windows launches show eTape's current startup step.
+After 10 seconds the splash offers step timings through **Details**. The
+workspace opens after execution recovery and server binding. A broker whose
+startup check timed out appears as unverified until reconciliation succeeds.
+The optional Auto-unlock setting still applies.
+
 `run.cmd` mirrors `./run.sh` exactly — same modes, same arguments — and needs nothing
-beyond Go, Node.js, and (for live mode) OpenD for Windows. Live/demo launches
-generate the Windows PE icon resource with the same pinned Go tool used by
-release builds, then build and run `engine/etape.exe`. This stable path keeps
+beyond Go, Node.js, and (for live mode) OpenD for Windows. Live and demo reuse
+the UI bundle and Windows icon resource when the verified build inputs and
+outputs still match. Go checks its own build inputs. Add `--rebuild` after
+`live` or `demo` to force a rebuild. The launcher runs `engine/etape.exe`.
+This stable path keeps
 Explorer's saved taskbar icon and relaunch target valid across rebuilds. The
 icon tool's first run may download it. For manual `go run`/`go build`, run
 `make windows-icon` in `engine` first. For a self-contained distributable there's also:

@@ -5,6 +5,7 @@ interface HealthState {
   links: HealthLink[];
   events: SysEvent[];
   feedConnected: boolean | null;
+  recordingWarning?: string | undefined;
   quota?: QuotaInfo;
 }
 const MAX_EVENTS = 500;
@@ -45,11 +46,14 @@ export class HealthStore extends ReactStore<HealthState> {
         m.payload == null ? [] : Array.isArray(m.payload) ? (m.payload as SysEvent[]) : [m.payload as SysEvent];
       const events = [...cur.events, ...incoming];
       let feedConnected = cur.feedConnected;
+      let recordingWarning = m.kind === "snapshot" ? undefined : cur.recordingWarning;
       for (const event of incoming) {
         if (event.kind === "feed-up") feedConnected = true;
         if (event.kind === "feed-down") feedConnected = false;
+        if (event.kind === "recording-unavailable") recordingWarning = event.detail;
+        if (event.kind === "recording-recovered") recordingWarning = undefined;
       }
-      this.set({ ...cur, events: events.slice(Math.max(0, events.length - MAX_EVENTS)), feedConnected });
+      this.set({ ...cur, events: events.slice(Math.max(0, events.length - MAX_EVENTS)), feedConnected, recordingWarning });
     }
   }
 
@@ -88,6 +92,6 @@ export class HealthStore extends ReactStore<HealthState> {
     // exactOptionalPropertyTypes forbids assigning `quota: undefined` outright
     // (the optional key must be omitted, not present-with-undefined), so spread
     // it in only when the engine has ever reported a quota reading.
-    this.set({ links, events: cur.events, feedConnected: cur.feedConnected, ...(this.engineQuota === undefined ? {} : { quota: this.engineQuota }) });
+    this.set({ ...cur, links, ...(this.engineQuota === undefined ? {} : { quota: this.engineQuota }) });
   }
 }
