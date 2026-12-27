@@ -4,6 +4,7 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 **Approved**
 
+- [Open eTape faster and recover tick recording safely](2026-12-27-faster-startup.md)
 - [Entry Value for stock positions and closed trades](2026-12-27-account-entry-value.md)
 - [One-second U.S. stock charts](2026-12-26-one-second-stock-charts.md)
 - [Move a protective stop with a modifier and chart click](2026-12-16-chart-protective-stop-move.md)
