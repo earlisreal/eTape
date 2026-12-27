@@ -54,7 +54,7 @@ import { BarCloseTimer } from "./tv/BarCloseTimer";
 import { positionOrderPillLayer } from "./tv/orderPillLayer";
 import { perf } from "../../perf/PerfMonitor";
 import { bareSymbol } from "../exec/orderStatus";
-import type { QueryChartWindowResult, QueryStockSecondHistoryResult, QueryVolumeProfileResult, StockSecondDay } from "../../gen/wsmsg";
+import type { Bar, QueryChartWindowResult, QueryStockSecondHistoryResult, QueryVolumeProfileResult, StockSecondDay } from "../../gen/wsmsg";
 import { uiLog } from "../../logging/logger";
 
 const ALL_CHART_BARS = 1_000_000;
@@ -381,6 +381,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     let awaitingIndicatorBars = false;
     let chartSnapshotLoaded = false;
     let chartSnapshotPending = false;
+    let chartCachePending = false;
     let secondDay: StockSecondDay | undefined;
     let recoveringSeconds = false;
     let secondRefreshSequence = 0;
@@ -439,14 +440,14 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       awaitingIndicatorBars = false;
       for (const id of pendingIndicators.keys()) void queryIndicatorHydration(id);
     };
-    const mergeSnapshot = (result: QueryChartWindowResult, generation: number, queryRev = 0) => {
+    const mergeSnapshot = (result: QueryChartWindowResult, generation: number, queryRev = 0, before?: readonly Bar[]) => {
       const accepted = !disposed && generation === viewportGeneration && result.symbol === currentSymbol && result.timeframe === tfRef.current;
       if (!accepted) return false;
       if (result.stockDay) {
         secondDay = result.stockDay;
         stores.bars.mergeStockDay(result.symbol, result.bars ?? [], secondDay.startMs, secondDay.endMs, queryRev);
       } else {
-        stores.bars.mergeWindow(result.symbol, result.timeframe, result.bars ?? [], result.fromMs, result.toMs);
+        stores.bars.mergeWindow(result.symbol, result.timeframe, result.bars ?? [], result.fromMs, result.toMs, true, before);
       }
       forceRepaintRef.current = true;
       return true;
@@ -493,11 +494,16 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         void commands.sendQuery("QueryStockSecondHistory", { requestId, cancel: true }).catch(() => {});
       }
     };
-    const querySnapshot = async () => {
-      if (chartSnapshotPending || (chartSnapshotLoaded && !reconnectRefresh) || commands.isConnected?.() === false) return;
-      chartSnapshotPending = true;
-      const generation = ++viewportGeneration;
+    const querySnapshot = async (cacheRefresh = false): Promise<void> => {
       const oneSecond = tfRef.current === "1s";
+      if (disposed || (cacheRefresh && oneSecond) || commands.isConnected?.() === false) return;
+      if (chartSnapshotPending) {
+        chartCachePending ||= cacheRefresh;
+        return;
+      }
+      if (!cacheRefresh && chartSnapshotLoaded && !reconnectRefresh) return;
+      chartSnapshotPending = true;
+      const generation = cacheRefresh && chartSnapshotLoaded ? viewportGeneration : ++viewportGeneration;
       if (oneSecond) {
         recoveringSeconds = true;
         setSecondStatus("Loading history");
@@ -505,11 +511,12 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       try {
         const startedAt = performance.now();
         const queryRev = oneSecond ? stores.bars.getRev(currentSymbol, "1s") : 0;
+        const before = oneSecond ? undefined : stores.bars.captureWindow(currentSymbol, tfRef.current);
         const result = await commands.sendQuery("QueryChartWindow", {
           symbol: currentSymbol, timeframe: tfRef.current, fromMs: 0, toMs: 0, tailBars: oneSecond ? 600 : ALL_CHART_BARS,
           indicatorSeriesKeys: [],
         }) as QueryChartWindowResult;
-        if (mergeSnapshot(result, generation, queryRev)) {
+        if (mergeSnapshot(result, generation, queryRev, before)) {
           if (!oneSecond) stores.bars.expandWindow(result.symbol, result.timeframe, result.fromMs, Number.POSITIVE_INFINITY);
           if (!chartSnapshotLoaded) {
             facade.resetPriceScale();
@@ -521,6 +528,10 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
           if (oneSecond && secondDay) void recoverSeconds(generation);
           else {
             recoveringSeconds = false;
+            if (cacheRefresh) {
+              controller.clearIndicatorSubscriptions();
+              controller.resubscribeIndicators();
+            }
             flushPendingIndicatorHydration();
           }
           uiLog.debug("chart snapshot loaded", {
@@ -537,7 +548,13 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
           setSecondStatus("Partial history");
         }
       } finally {
-        if (generation === viewportGeneration) chartSnapshotPending = false;
+        if (generation === viewportGeneration) {
+          chartSnapshotPending = false;
+          if (chartCachePending) {
+            chartCachePending = false;
+            void querySnapshot(true);
+          }
+        }
       }
     };
 
@@ -755,6 +772,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       initialized = true;
       chartSnapshotLoaded = false;
       chartSnapshotPending = false;
+      chartCachePending = false;
       controller.setSelection(currentSymbol, nextTimeframe);
       refreshProfile();
       refreshExtremaRef.current?.();
@@ -799,14 +817,14 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
           void queryIndicatorHydration(event.detail);
           continue;
         }
-        if (event.kind !== "chart-ready") continue;
+        if (event.kind !== "chart-ready" && event.kind !== "chart-cache-ready") continue;
         // EnsureSymbol can prepare a pinned symbol before its ACK lets the panel select it.
         if (event.detail !== currentSymbol) {
           earlyChartReady.set(event.detail, key);
           continue;
         }
         symbolPrepared = true;
-        void querySnapshot();
+        void querySnapshot(event.kind === "chart-cache-ready");
       }
       // HealthStore retains only its bounded event window. Mirroring that window
       // here keeps this dedup state bounded too.
@@ -820,6 +838,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         earlyChartReady.clear();
         viewportGeneration++;
         chartSnapshotPending = false;
+        chartCachePending = false;
         recoveringSeconds = tfRef.current === "1s";
         awaitingIndicatorBars = false;
         controller.clearIndicatorSubscriptions();

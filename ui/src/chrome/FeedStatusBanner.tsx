@@ -19,7 +19,14 @@ export function FeedStatusBanner(
 
   if (bootState.phase !== "ready") return null; // expected boot maintenance — the neutral BootStatusBanner owns this window
   if (engineState !== "open") return null;
-  if (state.feedConnected !== false) return null;
+  if (state.feedConnected === true) return null;
+  if (state.feedConnected === null) {
+    return (
+      <div role="status" style={{ padding: "5px 12px", fontSize: 12, color: palette.textMuted }}>
+        Connecting to market data…
+      </div>
+    );
+  }
 
   return (
     <div

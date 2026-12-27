@@ -122,10 +122,18 @@ export class BarStore extends PaintStore {
     this.bumpRev(k, true);
   }
 
-  mergeWindow(symbol: string, timeframe: string, bars: Bar[], fromMs: number, toMs: number, select = true): void {
+  captureWindow(symbol: string, timeframe: string): readonly Bar[] {
+    return this.series_.get(this.key(symbol, timeframe))?.slice() ?? [];
+  }
+
+  mergeWindow(symbol: string, timeframe: string, bars: Bar[], fromMs: number, toMs: number, select = true, before?: readonly Bar[]): void {
     const k = this.key(symbol, timeframe);
     const byTime = new Map((this.series_.get(k) ?? []).map((b) => [b.bucketStart, b]));
-    for (const bar of bars) byTime.set(bar.bucketStart, bar);
+    const prior = before && new Map(before.map((bar) => [bar.bucketStart, bar]));
+    for (const bar of bars) {
+      const current = byTime.get(bar.bucketStart);
+      if (!prior || !current || current === prior.get(bar.bucketStart)) byTime.set(bar.bucketStart, bar);
+    }
     this.series_.set(k, [...byTime.values()].sort((a, b) => a.bucketStart.localeCompare(b.bucketStart)));
     const ranges = [...(this.covered.get(k) ?? []), { fromMs, toMs }].sort((a, b) => a.fromMs - b.fromMs);
     const merged: { fromMs: number; toMs: number }[] = [];

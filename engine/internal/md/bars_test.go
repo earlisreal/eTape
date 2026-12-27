@@ -240,6 +240,34 @@ func TestSeedChartHistoryTrimsArchived10sWick(t *testing.T) {
 	}
 }
 
+func TestSeedChartHistoryKeepsLiveMinutesAndFillsHistory(t *testing.T) {
+	c, drain := runCore(t)
+	const symbol = "US.AAPL"
+	c.Feed(feed.Bars1mEvent{Bars: []feed.Bar{
+		bar1m(0, 100, 105, 99, 104, 500),
+		bar1m(2, 106, 108, 105, 107, 300),
+	}})
+	c.SeedChartHistory(symbol, nil, []feed.Bar{
+		bar1m(-1, 95, 99, 94, 98, 400),
+		bar1m(0, 111, 115, 110, 114, 600),
+		bar1m(1, 104, 106, 103, 105, 200),
+		bar1m(2, 121, 125, 120, 124, 700),
+	}, nil)
+	bars := snapshotBars(drain(), symbol, session.TF1m)
+	if len(bars) != 4 || bars[0].C != 98 || bars[1].C != 104 || bars[2].C != 105 ||
+		bars[3].C != 107 || !bars[3].InProgress {
+		t.Fatalf("history seed changed live minutes or omitted missing history: %+v", bars)
+	}
+	c.RefreshChartHistory(symbol, nil, []feed.Bar{
+		bar1m(0, 105, 110, 101, 108, 800),
+		bar1m(1, 104, 106, 102, 103, 300),
+	})
+	bars = snapshotBars(drain(), symbol, session.TF1m)
+	if len(bars) != 4 || bars[1].C != 104 || bars[2].C != 103 || bars[3].C != 107 {
+		t.Fatalf("cache refresh replaced a live bar or failed to correct an archived gap: %+v", bars)
+	}
+}
+
 func TestSeedChartHistoryLeavesUnsafe10sRangeUnchanged(t *testing.T) {
 	c, drain := runCore(t)
 	const symbol = "US.AEHL"

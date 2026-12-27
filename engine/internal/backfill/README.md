@@ -24,9 +24,11 @@ trading cycle beginning at the latest NYSE close/post-market start.
 `intraday_days` is the calendar-day 1m retention window for focused charts and
 generic scanner/watch archive warming. Scanner REL VOL fetches its own Alpaca
 SIP history and never reads or writes `bars_1m`. `daily_years` is a calendar-year
-lookback, clamped to the provider floor. Focused preparation reads OpenD's 1m
-and daily caches concurrently, clips all three archive windows, and submits one
-ordered core message and prepared barrier. When an OpenD cache read fails and
+lookback, clamped to the provider floor. Focused preparation publishes saved
+candles first. It reads OpenD's 1m and daily caches concurrently and signals
+the chart when the refreshed history is ready. Startup cache writes fill
+gaps in the archive and preserve existing stored bars. Chart cache seeds
+keep live minute and daily updates already received. When an OpenD cache read fails and
 a provider can supply that timeframe, the engine prepares the chart again after
 the background fill. Otherwise newly archived ranges appear on the next symbol
 open. Preparation timing is one structured DEBUG summary, with a WARN only for

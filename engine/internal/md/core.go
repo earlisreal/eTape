@@ -8,6 +8,7 @@ package md
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sort"
 	"sync/atomic"
 	"time"
@@ -64,6 +65,7 @@ type seedChartHistoryMsg struct {
 	daily, bars1m, bars10s []feed.Bar
 	queued                 time.Time
 	done                   chan struct{}
+	refresh                bool
 }
 type seedOlder1mMsg struct {
 	symbol string
@@ -281,10 +283,19 @@ func (c *Core) SeedHistory10s(symbol string, bars []feed.Bar) {
 // SeedChartHistory applies one complete focused-chart seed and waits for its
 // ordered chart-ready barrier.
 func (c *Core) SeedChartHistory(symbol string, daily, bars1m, bars10s []feed.Bar) {
+	c.seedChartHistory(symbol, daily, bars1m, bars10s, false)
+}
+
+// RefreshChartHistory publishes provider candles after the saved chart.
+func (c *Core) RefreshChartHistory(symbol string, daily, bars1m []feed.Bar) {
+	c.seedChartHistory(symbol, daily, bars1m, nil, true)
+}
+
+func (c *Core) seedChartHistory(symbol string, daily, bars1m, bars10s []feed.Bar, refresh bool) {
 	done := make(chan struct{})
 	c.inbox <- seedChartHistoryMsg{
 		symbol: symbol, daily: daily, bars1m: bars1m, bars10s: bars10s,
-		queued: time.Now(), done: done,
+		queued: time.Now(), done: done, refresh: refresh,
 	}
 	<-done
 }
@@ -407,10 +418,20 @@ func (c *Core) apply(m inMsg) {
 	case seedChartHistoryMsg:
 		started := time.Now()
 		queueWait := started.Sub(msg.queued)
+		// Chart-open caches can arrive after live pushes. Keep those minutes
+		// while filling gaps. Explicit historical corrections use a separate
+		// message and retain their ability to rewrite finalized bars.
+		if sb := c.bars.symbols[msg.symbol]; sb != nil && len(msg.bars1m) > 0 {
+			stream := sb.series[session.TF1m]
+			msg.bars1m = slices.DeleteFunc(slices.Clone(msg.bars1m), func(bar feed.Bar) bool {
+				existing := stream.get(bar.BucketMs)
+				return existing != nil && existing.minuteFromLive
+			})
+		}
 		c.bars.seedDaily(c, msg.symbol, msg.daily)
 		c.bars.seedHistory1m(c, msg.symbol, msg.bars1m)
 		c.bars.seedHistory10s(c, msg.symbol, msg.bars10s)
-		c.emit(HistoryReadyUpdate{Symbol: msg.symbol, Prepared: true})
+		c.emit(HistoryReadyUpdate{Symbol: msg.symbol, Prepared: true, Refreshed: msg.refresh})
 		close(msg.done)
 		slog.Debug("chart history core seed complete", "symbol", msg.symbol,
 			"daily", len(msg.daily), "bars1m", len(msg.bars1m), "bars10s", len(msg.bars10s),

@@ -186,6 +186,23 @@ func TestArchiveRangeWritesBarsAndCoverageAtomically(t *testing.T) {
 	}
 }
 
+func TestArchiveMissingRangeKeepsLiveBarsAndAddsCacheGaps(t *testing.T) {
+	s := open(t)
+	const symbol = "US.FIX"
+	s.ArchiveBar1m(feed.Bar{Symbol: symbol, BucketMs: 1000, C: 104})
+	err := s.ArchiveMissingRange(symbol, "1m", 1000, 2000, []feed.Bar{
+		{Symbol: symbol, BucketMs: 1000, C: 101},
+		{Symbol: symbol, BucketMs: 2000, C: 102},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bars, err := s.ReadBars1m(symbol, 0, 3000)
+	if err != nil || len(bars) != 2 || bars[0].C != 104 || bars[1].C != 102 {
+		t.Fatalf("cached startup range = %+v, %v", bars, err)
+	}
+}
+
 func TestMissingRangesMergesCoverageAndFindsGaps(t *testing.T) {
 	s := open(t)
 	if err := s.ArchiveRange("US.GAP", "1m", 100, 199, nil); err != nil {

@@ -986,6 +986,9 @@ func (h *Hub) handleMD(u md.Update) {
 		if ready.Prepared {
 			kind = "chart-ready"
 		}
+		if ready.Refreshed {
+			kind = "chart-cache-ready"
+		}
 		event := h.buildSysEvent(kind, ready.Symbol)
 		h.m.applyPub(event)
 		h.broadcast(event, false)

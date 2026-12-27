@@ -47,6 +47,7 @@ type flushReq struct{ done chan struct{} }
 func (flushReq) render() []pendingWrite { return nil }
 
 type archiveRangeOp struct {
+	keepStored        bool
 	symbol, timeframe string
 	fromMs, toMs      int64
 	bars              []feed.Bar

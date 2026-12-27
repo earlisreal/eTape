@@ -300,6 +300,32 @@ func (*blockingFetcher) DailyBars(context.Context, string, time.Time, time.Time)
 	return nil, nil
 }
 
+func TestPrepareChartPublishesSavedCandlesDuringProviderWait(t *testing.T) {
+	now := fixedNow()
+	bar := feed.Bar{Symbol: "US.FIX", BucketMs: now.Add(-time.Minute).UnixMilli(), C: 123}
+	seeder := &fakeSeeder{chartSeeded: make(chan struct{}, 1)}
+	tail := &fakeTail{block1m: true, blockDaily: true}
+	o := New(nil, nil, tail, seeder, &fakeArchive{m1: []feed.Bar{bar}}, clock.NewFake(now), Config{IntradayDays: 2})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { _, err := o.PrepareChart(ctx, bar.Symbol); done <- err }()
+	select {
+	case <-seeder.chartSeeded:
+	case <-time.After(time.Second):
+		cancel()
+		<-done
+		t.Fatal("saved candles waited for blocked provider caches")
+	}
+	seeder.mu.Lock()
+	if len(seeder.hist) != 1 || seeder.hist[0] != bar {
+		t.Errorf("saved candles = %+v", seeder.hist)
+	}
+	seeder.mu.Unlock()
+	cancel()
+	<-done
+}
+
 func TestPrepareChartDoesNotWaitForArchiveSlot(t *testing.T) {
 	fetch := &blockingFetcher{started: make(chan struct{}), release: make(chan struct{})}
 	o := New(nil, chain(fetch), nil, &fakeSeeder{}, &fakeArchive{},
@@ -349,6 +375,7 @@ type fakeSeeder struct {
 	ticks                []feed.Tick
 	calls                []string
 	syncs                int
+	chartSeeded          chan struct{}
 }
 
 func (s *fakeSeeder) SyncHistory(string) {
@@ -389,12 +416,22 @@ func (s *fakeSeeder) SeedChartHistory(_ string, daily, bars1m, bars10s []feed.Ba
 	s.hist10s = append(s.hist10s, bars10s...)
 	s.calls = append(s.calls, "chart")
 	s.syncs++
+	if s.chartSeeded != nil {
+		select {
+		case s.chartSeeded <- struct{}{}:
+		default:
+		}
+	}
 }
 func (s *fakeSeeder) SeedOlder1m(_ string, b []feed.Bar) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.older = append(s.older, b...)
 	s.calls = append(s.calls, "older")
+}
+
+func (s *fakeSeeder) RefreshChartHistory(symbol string, daily, bars1m []feed.Bar) {
+	s.SeedChartHistory(symbol, daily, bars1m, nil)
 }
 
 type fakeArchive struct {

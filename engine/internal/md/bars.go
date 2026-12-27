@@ -284,7 +284,8 @@ func (e *barEngine) apply1m(c *Core, bars []feed.Bar) {
 		nb := Bar{
 			Symbol: raw.Symbol, TF: session.TF1m, BucketMs: raw.BucketMs,
 			O: raw.O, H: raw.H, L: raw.L, C: raw.C, V: raw.Volume,
-			InProgress: true,
+			InProgress:     true,
+			minuteFromLive: true,
 		}
 		e.fillDelta(sb, &nb)
 		last := oneM.last()

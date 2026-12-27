@@ -74,8 +74,9 @@ type ResyncedUpdate struct{}
 // Indicator reseeds use IndicatorReadyUpdate instead so they cannot be
 // mistaken for a chart-history barrier.
 type HistoryReadyUpdate struct {
-	Symbol   string
-	Prepared bool
+	Symbol    string
+	Prepared  bool
+	Refreshed bool
 }
 
 // IndicatorReadyUpdate is ordered after one indicator instance has completed
@@ -132,6 +133,7 @@ type EligiblePrint struct {
 type Bar struct {
 	SecondLive     bool // verified live coverage immediately after this second
 	secondFromLive bool // at least one report arrived from the verified live stream
+	minuteFromLive bool // received from a K_1M push
 	Symbol         string
 	TF             session.Timeframe
 	BucketMs       int64

@@ -543,7 +543,8 @@ Source and packaged Windows launches show eTape's current startup step.
 After 10 seconds the splash offers step timings through **Details**. The
 workspace opens after execution recovery and server binding. A broker whose
 startup check timed out appears as unverified until reconciliation succeeds.
-The optional Auto-unlock setting still applies.
+The optional Auto-unlock setting still applies. Saved candles can appear while
+the workspace shows that market data is connecting.
 
 `run.cmd` mirrors `./run.sh` exactly — same modes, same arguments — and needs nothing
 beyond Go, Node.js, and (for live mode) OpenD for Windows. Live and demo reuse

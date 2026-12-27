@@ -198,7 +198,9 @@ func (m *mirror) applyMD(u md.Update) []staged {
 		m.bars[barKey(v.Symbol, string(v.TF))] = out
 		m.historyRevision++
 		if v.TF != "1s" {
-			m.marks[v.Symbol] = out[len(out)-1].C
+			if _, exists := m.marks[v.Symbol]; !exists {
+				m.marks[v.Symbol] = out[len(out)-1].C
+			}
 		}
 		return []staged{{Topic: wsmsg.TopicBars, Payload: out, Snap: true}}
 	case md.BarPrepend:

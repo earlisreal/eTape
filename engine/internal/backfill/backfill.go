@@ -64,6 +64,7 @@ type Seeder interface {
 	SeedHistory1m(symbol string, bars []feed.Bar)
 	SeedHistory10s(symbol string, bars []feed.Bar)
 	SeedChartHistory(symbol string, daily, bars1m, bars10s []feed.Bar)
+	RefreshChartHistory(symbol string, daily, bars1m []feed.Bar)
 	SeedOlder1m(symbol string, bars []feed.Bar)
 	SeedSessionTicks(symbol string, ticks []feed.Tick)
 }
@@ -227,9 +228,8 @@ func (o *Orchestrator) WarmArchive(ctx context.Context, symbol string) error {
 	return err
 }
 
-// PrepareChart loads the configured archive windows plus both OpenD caches,
-// then submits one ordered core seed. It reports whether a history provider
-// can fill in for a failed OpenD cache read.
+// PrepareChart publishes saved windows before waiting for OpenD caches. It
+// reports whether a history provider can fill in for a failed cache read.
 func (o *Orchestrator) PrepareChart(ctx context.Context, symbol string) (bool, error) {
 	started := time.Now()
 	queued := time.Now()
@@ -256,6 +256,17 @@ func (o *Orchestrator) PrepareChart(ctx context.Context, symbol string) (bool, e
 			"dailyErr", dailyErr, "bars1mErr", m1Err, "bars10sErr", s10Err)
 	}
 	daily = clipBars(daily, fromDaily.UnixMilli(), now.UnixMilli())
+	if ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	savedDaily, savedMinutes, savedSeconds := len(daily), len(bars1m), len(bars10s)
+	coreStarted := time.Now()
+	publishedSaved := o.tail != nil && savedDaily+savedMinutes+savedSeconds != 0
+	if publishedSaved {
+		o.seeder.SeedChartHistory(symbol, daily, bars1m, bars10s)
+		daily, bars1m, bars10s = nil, nil, nil
+	}
+	coreSeedDuration := time.Since(coreStarted)
 
 	type cacheResult struct {
 		bars []feed.Bar
@@ -282,22 +293,26 @@ func (o *Orchestrator) PrepareChart(ctx context.Context, symbol string) (bool, e
 	}
 	cacheDuration := time.Since(cacheStarted)
 	if cached1m.err == nil {
-		o.archiveCache(symbol, "1m", cached1m.bars)
+		o.archiveChartCache(symbol, "1m", cached1m.bars)
 		bars1m = append(bars1m, clipBars(cached1m.bars, from1m.UnixMilli(), now.UnixMilli())...)
 	}
 	if cachedDaily.err == nil {
-		o.archiveCache(symbol, "1d", cachedDaily.bars)
+		o.archiveChartCache(symbol, "1d", cachedDaily.bars)
 		daily = append(daily, clipBars(cachedDaily.bars, fromDaily.UnixMilli(), now.UnixMilli())...)
 	}
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
-	coreStarted := time.Now()
-	o.seeder.SeedChartHistory(symbol, daily, bars1m, bars10s)
-	coreSeedDuration := time.Since(coreStarted)
+	coreStarted = time.Now()
+	if !publishedSaved {
+		o.seeder.SeedChartHistory(symbol, daily, bars1m, bars10s)
+	} else if len(daily)+len(bars1m) != 0 {
+		o.seeder.RefreshChartHistory(symbol, daily, bars1m)
+	}
+	coreSeedDuration += time.Since(coreStarted)
 	total := time.Since(started)
 	slog.Debug("chart history prepared", "symbol", symbol,
-		"daily", len(daily), "bars1m", len(bars1m), "bars10s", len(bars10s),
+		"savedDaily", savedDaily, "savedMinutes", savedMinutes, "saved10s", savedSeconds,
 		"cachedDaily", len(cachedDaily.bars), "cached1m", len(cached1m.bars),
 		"queueWait", queueWait.Round(time.Millisecond),
 		"archive", archiveDuration.Round(time.Millisecond),
@@ -307,7 +322,7 @@ func (o *Orchestrator) PrepareChart(ctx context.Context, symbol string) (bool, e
 		"cachedDailyErr", cachedDaily.err, "cached1mErr", cached1m.err)
 	if total > chartHistorySlowThreshold && ctx.Err() == nil {
 		slog.Warn("chart history preparation slow", "symbol", symbol,
-			"daily", len(daily), "bars1m", len(bars1m), "bars10s", len(bars10s),
+			"savedDaily", savedDaily, "savedMinutes", savedMinutes, "saved10s", savedSeconds,
 			"queueWait", queueWait.Round(time.Millisecond),
 			"archive", archiveDuration.Round(time.Millisecond),
 			"cache", cacheDuration.Round(time.Millisecond),
@@ -315,6 +330,21 @@ func (o *Orchestrator) PrepareChart(ctx context.Context, symbol string) (bool, e
 			"total", total.Round(time.Millisecond))
 	}
 	return cached1m.err != nil && len(o.intraday) > 0 || cachedDaily.err != nil && len(o.daily) > 0, nil
+}
+
+func (o *Orchestrator) archiveChartCache(symbol, timeframe string, bars []feed.Bar) {
+	if len(bars) == 0 {
+		return
+	}
+	if archive, ok := o.archive.(interface {
+		ArchiveMissingRange(string, string, int64, int64, []feed.Bar) error
+	}); ok {
+		if err := archive.ArchiveMissingRange(symbol, timeframe, bars[0].BucketMs, bars[len(bars)-1].BucketMs, bars); err != nil {
+			slog.Warn("chart cache archive failed", "symbol", symbol, "timeframe", timeframe, "err", err)
+		}
+		return
+	}
+	o.archiveCache(symbol, timeframe, bars)
 }
 
 func clipBars(bars []feed.Bar, fromMs, toMs int64) []feed.Bar {

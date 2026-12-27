@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/earlisreal/eTape/engine/internal/feed"
@@ -145,9 +146,19 @@ func (s *Store) readBars(query string, args ...any) ([]feed.Bar, error) {
 // requested interval was completely explored. Empty successful segments are
 // recorded too, preventing repeated pre-IPO/provider-empty requests.
 func (s *Store) ArchiveRange(symbol, timeframe string, fromMs, toMs int64, bars []feed.Bar) error {
+	return s.archiveRange(symbol, timeframe, fromMs, toMs, bars, false)
+}
+
+// ArchiveMissingRange fills archive gaps with a provider cache snapshot. A
+// delayed cache request must preserve rows already committed by live pushes.
+func (s *Store) ArchiveMissingRange(symbol, timeframe string, fromMs, toMs int64, bars []feed.Bar) error {
+	return s.archiveRange(symbol, timeframe, fromMs, toMs, bars, true)
+}
+
+func (s *Store) archiveRange(symbol, timeframe string, fromMs, toMs int64, bars []feed.Bar, keepStored bool) error {
 	done := make(chan error, 1)
 	s.writes <- archiveRangeOp{symbol: symbol, timeframe: timeframe, fromMs: fromMs,
-		toMs: toMs, bars: append([]feed.Bar(nil), bars...), done: done}
+		toMs: toMs, bars: append([]feed.Bar(nil), bars...), done: done, keepStored: keepStored}
 	return <-done
 }
 
@@ -159,6 +170,9 @@ func (s *Store) commitArchiveRange(op archiveRangeOp) error {
 	query := bar1mUpsertSQL
 	if op.timeframe == "1d" {
 		query = dailyUpsertSQL
+	}
+	if op.keepStored {
+		query = strings.Replace(query, "INSERT OR REPLACE", "INSERT", 1) + " ON CONFLICT(symbol,ts) DO NOTHING"
 	}
 	for _, b := range op.bars {
 		if _, err := tx.Exec(query, b.Symbol, b.BucketMs, b.O, b.H, b.L, b.C, b.Volume); err != nil {

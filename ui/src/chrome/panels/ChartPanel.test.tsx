@@ -388,6 +388,32 @@ describe("ChartPanel", () => {
 	expect(commands.sendQuery.mock.calls.filter(([name]) => name === "QueryChartWindow")).toHaveLength(1);
   });
 
+  it("loads a late cache after an empty saved window and keeps an intervening live bar", async () => {
+    const { commands, stores } = renderChart();
+    let resolveSaved!: (value: QueryChartWindowResult) => void;
+    let resolveCache!: (value: QueryChartWindowResult) => void;
+    const saved = new Promise<QueryChartWindowResult>((resolve) => { resolveSaved = resolve; });
+    const cache = new Promise<QueryChartWindowResult>((resolve) => { resolveCache = resolve; });
+    let queries = 0;
+    commands.sendQuery.mockImplementation(async (name) => {
+      if (name !== "QueryChartWindow") return [];
+      return ++queries === 1 ? saved : cache;
+    });
+    await chartEvent(stores, 1, "chart-ready", "US.AAPL");
+    await chartEvent(stores, 2, "chart-cache-ready", "US.AAPL");
+    expect(queries).toBe(1);
+
+    const result = chartHistory({ symbol: "US.AAPL", timeframe: "1m", fromMs: 0, toMs: 0, tailBars: 1, indicatorSeriesKeys: [] });
+    await act(async () => resolveSaved({ ...result, bars: [] }));
+    expect(queries).toBe(2);
+    const live = { ...result.bars![0], c: 101.5, inProgress: true };
+    act(() => stores.bars.apply({ kind: "delta", topic: "md.bars", payload: live }));
+    const older = { ...result.bars![0], bucketStart: new Date(historyMs - 60_000).toISOString(), c: 98 };
+    await act(async () => resolveCache({ ...result, fromMs: historyMs - 60_000, bars: [older, ...result.bars!] }));
+    expect(stores.bars.series("US.AAPL", "1m")).toEqual([older, live]);
+    expect(queries).toBe(2);
+  });
+
   it("scopes indicator instanceIds to the panel, so two panels adding the same indicator type don't collide (Finding 2 regression)", () => {
     // Both panels share ONE store instance, exactly as App.tsx's single makeStores()
     // call shares BarStore/IndicatorStore across every chart panel in a workspace.

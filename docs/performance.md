@@ -15,6 +15,16 @@ from `ui/` after building the bundle. Main was usable in about one second.
 This uses simulated market data. Live provider and full desktop launch
 latency remain separate measurements.
 
+In a second fixture, the real Windows engine restored a saved four-chart Main
+with a local Simulator and an unavailable OpenD connection. A monotonic timer
+ran from process launch to a successful crosshair interaction with the saved
+candles. An unchanged source launch took 5.69 seconds before publishing saved
+bars ahead of the provider caches. Ten warm source runs then took 2.42–2.91
+seconds. Ten packaged starts took 0.48–0.59 seconds. Chromium was already
+running for these timings. The isolated native
+splash separately showed real stages, offered Details and dismissed on
+completion.
+
 The recorder opened 1,400 synthetic sealed segments in 1.47 seconds on
 Windows. One-second and Volume Profile lookups both finished within the
 existing two-second deadline. The earlier implementation took 5.30 seconds
