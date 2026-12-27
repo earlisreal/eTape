@@ -56,8 +56,10 @@ func readSealed(ctx context.Context, path string) (sealedSegment, bool) {
 	err = db.QueryRowContext(ctx, `SELECT owner,run_id,schema_version,clean,created_ms,
 		COALESCE(closed_ms,0),(SELECT COUNT(*) FROM tickstore_meta)
 		FROM tickstore_meta`).Scan(&owner, &out.run, &schema, &clean, &out.created, &closed, &count)
-	if err != nil || count != 1 || owner != "etape.tickstore" || schema != 1 || clean != 1 ||
-		closed < out.created || closed == 0 || !validSegmentRun(path, out.run) {
+	if err != nil || count != 1 || owner != "etape.tickstore" || schema != 1 ||
+		!validSegmentRun(path, out.run) ||
+		(clean != 1 && !hasRecoveryAck(ctx, db, out.run)) ||
+		(clean == 1 && (closed < out.created || closed == 0)) {
 		return sealedSegment{}, false
 	}
 	boundary, incomplete, err := readProfileMetadata(ctx, db, path, true)
@@ -73,6 +75,12 @@ func readSealed(ctx context.Context, path string) (sealedSegment, bool) {
 	cancel()
 	out.boundary = boundary
 	return out, true
+}
+
+func hasRecoveryAck(ctx context.Context, db *sql.DB, run string) bool {
+	var recovered string
+	err := db.QueryRowContext(ctx, "SELECT run_id FROM archive_recovery").Scan(&recovered)
+	return err == nil && recovered == run
 }
 
 func validSegmentRun(path, run string) bool {
@@ -95,6 +103,10 @@ func removeSealed(root, path string, prior sealedSegment) bool {
 		if errors.Join(err, db.Close()) != nil || pendingSidecar(path) {
 			return false
 		}
+	}
+	fresh, err := os.Lstat(path)
+	if err != nil || !os.SameFile(prior.info, fresh) {
+		return false
 	}
 	// Removal is one operation on the verified DB. Never unlink sidecars.
 	return os.Remove(path) == nil

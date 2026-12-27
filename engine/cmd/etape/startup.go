@@ -12,7 +12,6 @@ import (
 type startupProgress struct {
 	mu                   sync.Mutex
 	file                 *os.File
-	cleanup              func()
 	started, stepStarted time.Time
 	step                 string
 	id                   string
@@ -36,7 +35,7 @@ func newStartupProgress(visible bool) *startupProgress {
 		if path != "" {
 			p.file, _ = os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
 		} else {
-			p.file, p.cleanup = launchStartupSplash()
+			p.file = launchStartupSplash()
 		}
 	}
 	return p
@@ -87,8 +86,5 @@ func (p *startupProgress) finish(message string) {
 	}
 	if p.file != nil {
 		_ = p.file.Close()
-	}
-	if p.cleanup != nil {
-		p.cleanup()
 	}
 }

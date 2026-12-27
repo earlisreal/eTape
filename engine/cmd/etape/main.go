@@ -255,13 +255,8 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	releaseLock, err := singleinstance.Acquire(dbPath + ".lock")
 	if errors.Is(err, singleinstance.ErrAlreadyRunning) {
 		log.Info("eTape is already running; opening it instead", "addr", cfg.UIHub.Addr())
-		if !*noOpen {
-			releaseReady, readyErr := singleinstance.Acquire(dbPath + ".ready.lock")
-			if errors.Is(readyErr, singleinstance.ErrAlreadyRunning) {
-				_ = openbrowser.Open(browserURL(cfg.UIHub.Addr(), handlerLevel == slog.LevelDebug))
-			} else if releaseReady != nil {
-				_ = releaseReady()
-			}
+		if !*noOpen && existingWorkspaceReady(cfg.UIHub.Addr(), dbPath) {
+			_ = openbrowser.Open(browserURL(cfg.UIHub.Addr(), handlerLevel == slog.LevelDebug))
 		}
 		return 0, false, nil
 	}
@@ -357,7 +352,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		}
 	}
 	// NOTE: st.Close() is deferred until AFTER every store-writer goroutine has
-	// stopped (feed pipe + forwardMD + exec.Core) â€” see the shutdown block below.
+	// stopped (feed pipe + forwardMD + exec.Core) — see the shutdown block below.
 
 	// relaunchAckFlushDelay mirrors uihub's own restartAckFlushDelay (package-
 	// private, so not importable from here): give the "accepted" ack time to
@@ -714,7 +709,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	uiCtx, cancelUI := context.WithCancel(context.Background())
 	defer cancelUI()
 	httpSrv := &http.Server{
-		Addr: cfg.UIHub.Addr(), Handler: srv.Handler(), ReadHeaderTimeout: 5 * time.Second,
+		Addr: cfg.UIHub.Addr(), Handler: serveWorkspace(srv.Handler(), dbPath), ReadHeaderTimeout: 5 * time.Second,
 		// BaseContext ties every accepted connection's r.Context() to uiCtx.
 		// Shutdown waits for Hub.Run to issue the clean close reason first, then
 		// cancels uiCtx before Server.Wait. This keeps a clean WebSocket close
@@ -728,10 +723,6 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		}
 	}()
 	log.Info("uihub up", "addr", cfg.UIHub.Addr(), "dist", cfg.UIHub.DistDir)
-	releaseReady, readyErr := singleinstance.Acquire(dbPath + ".ready.lock")
-	if readyErr == nil {
-		defer releaseReady()
-	}
 	if onListening != nil {
 		onListening(cfg.UIHub.Addr())
 	}
@@ -1112,9 +1103,9 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	// forwardWG), backfill's orch.Backfill
 	// goroutines (ArchiveBar1m/
 	// ArchiveDaily for freshly-fetched history, joined via backfillWG),
-	// watchDroppedUpdates (AppendSysEvent, joined via dropWG â€” depends only
+	// watchDroppedUpdates (AppendSysEvent, joined via dropWG — depends only
 	// on ctx, so it can be waited anywhere after <-ctx.Done()),
-	// runSealScheduler (RequestSeal, joined via sealSchedWG â€” also depends
+	// runSealScheduler (RequestSeal, joined via sealSchedWG — also depends
 	// only on ctx, same reasoning as dropWG), exec.Core.Run
 	// (AppendExecEvent, joined via execDone), and every uihub connection's
 	// dispatch loop (config and chart bootstrap writes, joined via
@@ -1330,7 +1321,7 @@ func hz(rate float64) time.Duration {
 // forwardMD drains md.Core.Updates(), publishes each to the hub, and, on
 // every feed-up transition, kicks the
 // moomoo auto-config probe. seeder is nil outside a real live boot (-demo or
-// the auto-config already ran this process) â€” see boot's own
+// the auto-config already ran this process) — see boot's own
 // venueseed.New call site for the exact gate; forwardMD only ever guards
 // against nil, it doesn't decide when a Seeder exists.
 func forwardMD(ctx context.Context, core *md.Core, execCore *exec.Core, hub *uihub.Hub, seeder *venueseed.Seeder, venues []venueBroker) {
@@ -1386,7 +1377,7 @@ func forwardExec(ctx context.Context, execCore *exec.Core, hub *uihub.Hub) {
 }
 
 // simSink receives last-trade marks and L2 book snapshots. Implemented by
-// *sim.Broker (SetMark/SetBook) â€” any configured sim venue, so a submitted order fills
+// *sim.Broker (SetMark/SetBook) — any configured sim venue, so a submitted order fills
 // against the fed marks and (from Task 2 onward) prices against the fed
 // book. Named simSink rather than markSink now that it carries both.
 type simSink interface {
@@ -1410,7 +1401,7 @@ func simSinksOf(vbs []venueBroker) []simSink {
 // seam) and -> every sim broker's SetMark (sinks) so a submitted order fills
 // against the fed marks; it also copies md.Core.Books() -> every sim broker's
 // SetBook so those brokers track the latest L2 snapshot per symbol (stored
-// only as of Task 1 â€” Task 2 makes fills price off it). Non-sim live venues
+// only as of Task 1 — Task 2 makes fills price off it). Non-sim live venues
 // get marks/books from their own broker feed instead and are excluded from
 // sinks by simSinksOf.
 func markBridge(ctx context.Context, core *md.Core, execCore *exec.Core, sinks []simSink, alerts ...*pricealert.Manager) {

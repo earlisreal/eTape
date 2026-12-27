@@ -232,6 +232,11 @@ func TestCrashWALRetainsCommittedEvidenceAndMarksRestart(t *testing.T) {
 		t.Fatalf("expired segment remains: %v", err)
 	}
 	closeArchive(t, s)
+	reopened, err := tickstore.Open(tickstore.Options{Directory: dir, MinFreeBytes: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closeArchive(t, reopened)
 	var prints, gaps int
 	for _, file := range archiveFiles(t, dir) {
 		db, err := sql.Open("sqlite", file)

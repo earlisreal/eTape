@@ -31,6 +31,7 @@ type profileSnapshot struct {
 	segments   map[string]profileBoundary
 	activePath string
 	active     profileBoundary
+	incomplete bool
 }
 
 func (s *Store) publishProfileSnapshot() {
@@ -38,7 +39,10 @@ func (s *Store) publishProfileSnapshot() {
 		s.sealedSnapshot = maps.Clone(s.profileBounds)
 		delete(s.sealedSnapshot, s.path)
 	}
-	s.profileSnapshot.Store(&profileSnapshot{segments: s.sealedSnapshot, activePath: s.path, active: s.profileBounds[s.path]})
+	s.profileSnapshot.Store(&profileSnapshot{
+		segments: s.sealedSnapshot, activePath: s.path,
+		active: s.profileBounds[s.path], incomplete: s.incomplete,
+	})
 }
 
 type ProfileRead struct {
@@ -146,6 +150,9 @@ func (r *ProfileReader) read(ctx context.Context, symbol string, from, to int64,
 		out.addReason("missing_capture")
 		return out, nil
 	}
+	if snapshot.incomplete {
+		out.addReason("archive_incomplete")
+	}
 	paths := slices.Sorted(maps.Keys(snapshot.segments))
 	if snapshot.activePath != "" {
 		paths = append(paths, snapshot.activePath)
@@ -249,7 +256,8 @@ func readProfileMetadata(ctx context.Context, db *sql.DB, path string, sealed bo
 	if err != nil {
 		return b, false, err
 	}
-	if owner != "etape.tickstore" || version != 1 || !strings.Contains(filepath.Base(path), "-"+run+"-") || (sealed && clean != 1) {
+	if owner != "etape.tickstore" || version != 1 || !validSegmentRun(path, run) ||
+		(sealed && clean != 1 && !hasRecoveryAck(ctx, db, run)) {
 		return b, false, errors.New("unowned or unsealed archive segment")
 	}
 	err = db.QueryRowContext(ctx, "SELECT COALESCE(MAX(id),0) FROM observations").Scan(&b.ID)

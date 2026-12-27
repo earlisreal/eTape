@@ -15,15 +15,15 @@ import (
 //go:embed startup-splash.ps1
 var startupSplashScript string
 
-func launchStartupSplash() (*os.File, func()) {
+func launchStartupSplash() *os.File {
 	dir, err := os.MkdirTemp("", "etape-startup-")
 	if err != nil {
-		return nil, nil
+		return nil
 	}
 	progress, err := os.Create(filepath.Join(dir, "progress"))
 	if err != nil {
 		_ = os.Remove(dir)
-		return nil, nil
+		return nil
 	}
 	iconPath := filepath.Join(dir, "etape.ico")
 	_ = os.WriteFile(iconPath, appIcon, 0600)
@@ -44,11 +44,11 @@ func launchStartupSplash() (*os.File, func()) {
 	if err := cmd.Start(); err != nil {
 		_ = progress.Close()
 		remove()
-		return nil, nil
+		return nil
 	}
 	go func() {
 		_ = cmd.Wait()
 		remove()
 	}()
-	return progress, nil
+	return progress
 }

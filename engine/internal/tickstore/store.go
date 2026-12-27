@@ -118,6 +118,7 @@ type Store struct {
 	incomplete      bool
 	lastFailure     error
 	recovered       []string
+	recoveredPaths  map[string]string
 	profileGate     sync.RWMutex
 	profileSnapshot atomic.Pointer[profileSnapshot]
 	profileBounds   map[string]profileBoundary
@@ -181,6 +182,7 @@ func Open(o Options) (*Store, error) {
 	}
 	s := &Store{opt: o, run: hex.EncodeToString(token[:]), started: o.Now(), release: release, queue: make(chan queued, o.QueueItems), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), basis: make(map[string]string), sealed: make(map[string]sealedSegment)}
 	s.profileBounds = make(map[string]profileBoundary)
+	s.recoveredPaths = make(map[string]string)
 	if err = s.recoverRun(); err != nil {
 		_ = release()
 		return nil, err
@@ -198,10 +200,13 @@ func Open(o Options) (*Store, error) {
 		_ = release()
 		return nil, err
 	}
-	go s.runWriter()
-	for _, prior := range s.recovered {
-		s.Record(feed.Recording{Kind: "restart_gap", Data: struct{ PreviousRun, Reason string }{prior, "previous run did not close cleanly; uncommitted tail unknown"}})
+	if err = s.commitRestartGaps(); err != nil {
+		_ = s.db.Close()
+		_ = release()
+		return nil, err
 	}
+	s.releaseRecovered()
+	go s.runWriter()
 	return s, nil
 }
 
@@ -596,7 +601,7 @@ func openDB(path string) (*sql.DB, error) {
 }
 
 func (s *Store) newSegment() error {
-	if err := s.ensureBudget(2<<20 + int64(len(s.basis))*128<<10 + s.basisBytes*8); err != nil {
+	if err := s.ensureBudget((2 << 20) + (128 << 10) + int64(len(s.basis))*128<<10 + s.basisBytes*8); err != nil {
 		return err
 	}
 	s.segment++
@@ -656,6 +661,11 @@ func (s *Store) newSegment() error {
 		}
 	}
 	if err != nil {
+		_ = db.Close()
+		return err
+	}
+	// Persist ownership before accepting any uncheckpointed observations.
+	if err := checkpoint(db); err != nil {
 		_ = db.Close()
 		return err
 	}

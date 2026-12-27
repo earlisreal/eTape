@@ -4,4 +4,4 @@ package main
 
 import "os"
 
-func launchStartupSplash() (*os.File, func()) { return nil, nil }
+func launchStartupSplash() *os.File { return nil }

@@ -97,7 +97,9 @@ pause or prevent recording startup; committed evidence is retained.
 
 Recovery inventories the archive before reserving checkpoint space. It can
 retire verified closed files under the configured policy to make room.
-Unresolved files and their sidecars stay together. Recording reserves
+Unresolved files and their sidecars stay together. Recovery commits the
+restart gap before acknowledging a checkpointed interrupted segment for
+retention. Recording reserves
 checkpoint room ahead of writes and reports any shortfall in archive capacity
 or available disk space. Back up the archive with the owner stopped. Copy the
 database files with their sidecars and the run marker, verify the backup, and

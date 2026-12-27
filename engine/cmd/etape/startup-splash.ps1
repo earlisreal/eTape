@@ -5,7 +5,8 @@ Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
 $progressFile = $env:ETAPE_STARTUP_PROGRESS
 $parentID = [int]$env:ETAPE_SPLASH_PARENT
-$parentProcess = [Diagnostics.Process]::GetProcessById($parentID)
+$parentProcess = $null
+try { $parentProcess = [Diagnostics.Process]::GetProcessById($parentID) } catch {}
 $form = New-Object Windows.Forms.Form
 $form.Text = 'eTape'
 $form.ClientSize = New-Object Drawing.Size(440, 155)
@@ -71,7 +72,7 @@ $timer.Add_Tick({
             $stage.Text = $last.Substring(6)
         }
     }
-    if ($parentProcess.HasExited -and !$close.Visible) { $form.Close(); return }
+    if ((!$parentProcess -or $parentProcess.HasExited) -and !$close.Visible) { $form.Close(); return }
     $elapsed.Text = '{0:0.0} seconds' -f $clock.Elapsed.TotalSeconds
     $details.Visible = $clock.Elapsed.TotalSeconds -ge 10 -or $close.Visible
     $details.Tag = (@($lines | ForEach-Object { $_ -replace '^(stage|error)\|', '' }) -join [Environment]::NewLine)
@@ -83,7 +84,7 @@ try {
 } finally {
     $timer.Dispose()
     $form.Dispose()
-    $parentProcess.Dispose()
+    if ($parentProcess) { $parentProcess.Dispose() }
     if ($env:ETAPE_SPLASH_OWNED -eq '1') {
         $dir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($progressFile))
         if ([IO.Path]::GetDirectoryName($dir) -eq [IO.Path]::GetTempPath().TrimEnd('\') -and
