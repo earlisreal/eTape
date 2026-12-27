@@ -36,6 +36,11 @@ table; drag a header separator to resize and double-click it to auto-fit. The
 widths are shared when switching the selected venue, then scale proportionally
 to the panel width with per-column minimums before horizontal scrolling is
 needed.
+For Stocks, Positions shows **Entry Value** after **Avg** as the average entry
+price times the number of shares still open. Trade History shows **Entry Value**
+after **Entry** as the total dollar amount of all opening fills in the completed
+Position Cycle. Both columns show positive USD amounts for longs and shorts,
+sort numerically, and show a dash when the amount is unavailable.
 Open Orders and Closed Orders use compact uppercase headers: TIME, SYM, SIDE,
 QTY, PRICE, STOP, TYPE, and STATE. Closed Orders also shows FILLED, AVG FILL,
 and REASON. Header tooltips and accessible names provide the full meanings.

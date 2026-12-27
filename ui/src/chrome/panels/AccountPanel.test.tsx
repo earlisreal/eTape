@@ -53,6 +53,34 @@ function wrap(props: PanelProps) {
 }
 
 describe("AccountPanel", () => {
+  it("sorts open stock entry values numerically and updates them after a partial exit", () => {
+    const { props, stores } = mkProps();
+    stores.exec.apply({ kind: "snapshot", topic: "exec.status", payload: status(false) });
+    props.config.settings.posColumnWidths = { qty: 120 };
+    props.width = 500;
+    const positions = [
+      pos({ symbol: "US.LONG", qty: 20, avgPrice: 195.25 }),
+      pos({ symbol: "US.SHORT", qty: -2.5, avgPrice: 100 }),
+      pos({ symbol: "US.UNKNOWN", qty: 5, avgPrice: 0 }),
+    ];
+    const publish = () => stores.exec.apply({ kind: "snapshot", topic: "exec.positions", payload: positions });
+    publish();
+    wrap(props);
+    const header = screen.getByRole("columnheader", { name: /^Entry Value/ });
+    expect(header.previousElementSibling?.textContent?.trim()).toBe("Avg");
+    expect(screen.getByTestId("positions-resize-qty").getAttribute("aria-valuenow")).toBe("120");
+    fireEvent.click(header);
+    const values = () => Array.from(header.closest("table")!.querySelectorAll('tbody [data-column="entryValue"]'), (cell) => cell.textContent);
+    expect(values()).toEqual(["$3,905.00", "$250.00", "—"]);
+    fireEvent.click(header);
+    expect(values()).toEqual(["$250.00", "$3,905.00", "—"]);
+    act(() => {
+      positions[0] = { ...positions[0], qty: 10 };
+      publish();
+    });
+    expect(values()).toEqual(["$250.00", "$1,952.50", "—"]);
+  });
+
   it("shows since-reset Simulator trades as plain symbols in a saved History tab", async () => {
     const { props, stores, linkGroups } = mkProps();
     props.config.settings = { tab: "history", tradesSort: { col: "symbol", dir: "asc" } };
@@ -68,16 +96,25 @@ describe("AccountPanel", () => {
       seq: 1, venue: "sim", symbol: "US.TEST", isLong: true, qty: 1, entryPrice: 5, exitPrice: 6,
       realized: 1, openMs: 1, closeMs: 2, paperCycle: "cycle", paperPeriod: "before",
     }];
-    props.commands.sendQuery = vi.fn(async (_name, args) => ({
-      trades: (args as { period?: string }).period === "before" ? trades : [], fills: [],
-    }));
+    props.commands.sendQuery = vi.fn(async (_name, args) => {
+      const query = args as { period?: string; before?: number };
+      if (query.period !== "before") return { trades: [], fills: [] };
+      if (query.before === 1) {
+        return { trades: [{ ...trades[0], seq: 0, symbol: "US.OLDER", qty: 100, entryPrice: 11 }], fills: [] };
+      }
+      return { trades, fills: [], before: 1 };
+    });
     wrap(props);
     expect(await screen.findByText("TEST")).toBeTruthy();
+    expect(screen.getByText("$5.00", { exact: true })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "TEST" })).toBeNull();
     expect(screen.queryByRole("combobox", { name: "Trading period" })).toBeNull();
     expect(props.commands.sendQuery).toHaveBeenCalledWith("QueryPaperHistory", {
       venue: "sim", period: "before", before: 0, fills: false,
     });
+    fireEvent.click(screen.getByRole("button", { name: "Load older" }));
+    expect(await screen.findByText("$1,100.00", { exact: true })).toBeTruthy();
+    expect(screen.getByText("$5.00", { exact: true })).toBeTruthy();
     act(() => account("after"));
     await waitFor(() => expect(screen.getByText("0 closed trades")).toBeTruthy());
     expect(screen.queryByText("TEST")).toBeNull();
@@ -409,7 +446,7 @@ describe("AccountPanel", () => {
     expect(screen.getByTestId("positions-resize-openedMs").parentElement?.textContent).not.toContain("Opened Date Time");
     const row = screen.getByTestId("pos-row-alpaca-paper-US.AAPL");
     expect(Array.from(row.querySelectorAll("[data-column]")).map((cell) => cell.getAttribute("data-column"))).toEqual([
-      "symbol", "qty", "avgPrice", "unrealizedPnl", "openedMs", "flatten",
+      "symbol", "qty", "avgPrice", "entryValue", "unrealizedPnl", "openedMs", "flatten",
     ]);
     expect(row.querySelector('[data-column="openedMs"]')?.textContent).toBe("08/15 09:31:42");
     expect(screen.getByTestId("pos-row-alpaca-paper-US.MSFT").querySelector('[data-column="openedMs"]')?.textContent).toBe("—");

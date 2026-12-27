@@ -119,6 +119,7 @@ export function useResizableColumns(
   columns: readonly ResizableColumn[],
   onConfigChange: (patch: Record<string, unknown>) => void,
   availableWidth?: number,
+  allColumns = columns,
 ): {
   tableRef: RefCallback<HTMLTableElement>;
   widths: ColumnWidths;
@@ -127,7 +128,7 @@ export function useResizableColumns(
   autoFit: (column: string) => void;
   onKeyDown: (column: string, event: KeyboardEvent<HTMLSpanElement>) => void;
 } {
-  const [baseWidths, setBaseWidths] = useState<ColumnWidths>(() => readWidths(settings, settingsKey, columns));
+  const [baseWidths, setBaseWidths] = useState<ColumnWidths>(() => readWidths(settings, settingsKey, allColumns));
   const baseWidthsRef = useRef(baseWidths);
   baseWidthsRef.current = baseWidths;
   const savedWidths = settings[settingsKey];
@@ -191,7 +192,7 @@ export function useResizableColumns(
     cleanupRef.current?.(false);
     event.preventDefault();
     const startX = event.clientX;
-    const startWidths = { ...widthsRef.current };
+    const startWidths = { ...baseWidthsRef.current, ...widthsRef.current };
     let finalWidths = { ...startWidths };
     let active = true;
 
@@ -226,7 +227,7 @@ export function useResizableColumns(
     if (!delta) return;
     event.preventDefault();
     event.stopPropagation();
-    commitWidths(resizeWidths(widthsRef.current, columns, column, delta));
+    commitWidths(resizeWidths({ ...baseWidthsRef.current, ...widthsRef.current }, columns, column, delta));
   };
 
   return {

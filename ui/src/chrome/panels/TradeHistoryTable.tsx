@@ -7,6 +7,7 @@ import { formatPrice, formatClock, formatEtDateTime, formatDuration, quoteDecima
 import { bareSymbol } from "../exec/orderStatus";
 import { toggleSort, sortRows, sortIndicator, type SortState } from "../sortColumns";
 import { ColumnGroup, ColumnResizeHandle, useResizableColumns, type ResizableColumn } from "./ResizableColumns";
+import { ENTRY_VALUE_COLUMN, entryValue, formatEntryValue } from "./entryValue";
 
 // Task 6 (plan B6): read-only history of closed round trips, sibling to
 // PositionsTable inside the same Account panel (Task 7 wires both into a
@@ -32,6 +33,7 @@ const COLUMNS: (ResizableColumn & { align: "left" | "right"; sortable: boolean }
   { col: "symbol", label: "Symbol", defaultWidth: 84, minWidth: 68, align: "left", sortable: true },
   { col: "qty", label: "Qty", defaultWidth: 56, minWidth: 48, align: "right", sortable: true },
   { col: "entryPrice", label: "Entry", defaultWidth: 72, minWidth: 60, align: "right", sortable: true },
+  ENTRY_VALUE_COLUMN,
   { col: "exitPrice", label: "Exit", defaultWidth: 72, minWidth: 60, align: "right", sortable: true },
   { col: "diff", label: "Diff", defaultWidth: 72, minWidth: 60, align: "right", sortable: true },
   { col: "realized", label: "Realized", defaultWidth: 84, minWidth: 72, align: "right", sortable: true },
@@ -39,10 +41,12 @@ const COLUMNS: (ResizableColumn & { align: "left" | "right"; sortable: boolean }
   { col: "closeMs", label: "Closed", defaultWidth: 84, minWidth: 72, align: "right", sortable: true },
   { col: "duration", label: "Duration", defaultWidth: 76, minWidth: 64, align: "right", sortable: true },
 ];
+const CRYPTO_COLUMNS = COLUMNS.filter((column) => column !== ENTRY_VALUE_COLUMN);
 const SORT_ACCESSORS: Record<string, (r: ClosedTradeRow) => number | string | null> = {
   symbol: (r) => bareSymbol(r.symbol),
   qty: (r) => r.qty,
   entryPrice: (r) => r.entryPrice,
+  entryValue: (r) => entryValue(r.entryPrice, r.qty),
   exitPrice: (r) => r.exitPrice,
   diff: (r) => r.exitPrice - r.entryPrice,
   realized: (r) => r.realized,
@@ -52,7 +56,7 @@ const SORT_ACCESSORS: Record<string, (r: ClosedTradeRow) => number | string | nu
 };
 
 export function TradeHistoryTable({
-  stores, palette, config, onConfigChange, venue, availableWidth, history,
+  stores, palette, config, onConfigChange, venue, availableWidth, history, showEntryValue,
 }: {
   stores: PanelProps["stores"];
   palette: ReturnType<typeof useTheme>["palette"];
@@ -61,11 +65,14 @@ export function TradeHistoryTable({
   venue: string;
   availableWidth: number;
   history?: ClosedTradeRow[];
+  showEntryValue: boolean;
 }): JSX.Element {
   useSyncExternalStore((cb) => stores.trades.subscribe(cb), () => stores.trades.getSnapshot());
   const rows0 = history ?? stores.trades.trades().filter((r) => r.venue === venue);
-  const [sort, setSort] = useState<SortState>(() => readSort(config.settings));
-  const resize = useResizableColumns(config.settings, "tradesColumnWidths", COLUMNS, onConfigChange, availableWidth);
+  const [savedSort, setSort] = useState<SortState>(() => readSort(config.settings));
+  const sort = !showEntryValue && savedSort?.col === ENTRY_VALUE_COLUMN.col ? DEFAULT_SORT : savedSort;
+  const columns = showEntryValue ? COLUMNS : CRYPTO_COLUMNS;
+  const resize = useResizableColumns(config.settings, "tradesColumnWidths", columns, onConfigChange, availableWidth, COLUMNS);
   const rows = useMemo(() => sortRows(rows0, sort, SORT_ACCESSORS), [rows0, sort]);
 
   const clickSort = (col: string, sortable: boolean) => {
@@ -84,10 +91,10 @@ export function TradeHistoryTable({
       </div>
       <div style={{ flex: 1, overflow: "auto" }}>
         <table ref={resize.tableRef} data-testid="trade-history-table" style={{ width: "100%", minWidth: resize.totalWidth, tableLayout: "fixed", borderCollapse: "collapse", whiteSpace: "nowrap" }}>
-          <ColumnGroup columns={COLUMNS} widths={resize.widths} />
+          <ColumnGroup columns={columns} widths={resize.widths} />
           <thead>
             <tr style={{ color: palette.textMuted, textAlign: "center" }}>
-              {COLUMNS.map((c) => (
+              {columns.map((c) => (
                 <th key={c.col} data-column={c.col} style={{ ...th, textAlign: "center", cursor: c.sortable ? "pointer" : "default" }}
                   onClick={() => clickSort(c.col, c.sortable)}>
                   {c.label} {c.sortable ? sortIndicator(sort, c.col) : ""}
@@ -104,6 +111,7 @@ export function TradeHistoryTable({
                 <td data-column="symbol" style={{ padding: "2px 8px" }}>{bareSymbol(r.symbol)}{r.forcedReset && <span title="Includes a forced reset exit"> · Forced reset</span>}</td>
                 <td data-column="qty">{formatExecutionQuantity(r.qty, 4)}</td>
                 <td data-column="entryPrice">{formatPrice(r.entryPrice, quoteDecimals(r.entryPrice, 2))}</td>
+                {showEntryValue && <td data-column="entryValue" style={{ textAlign: "right", padding: "2px 8px" }}>{formatEntryValue(r.entryPrice, r.qty)}</td>}
                 <td data-column="exitPrice">{formatPrice(r.exitPrice, quoteDecimals(r.exitPrice, 2))}</td>
                 <td data-column="diff">{formatPrice(r.exitPrice - r.entryPrice, quoteDecimals(Math.abs(r.exitPrice - r.entryPrice), 2))}</td>
                 <td data-column="realized" style={{ color: r.realized >= 0 ? palette.up : palette.down }}>{formatPrice(r.realized, 2)}{r.symbol.startsWith("PERP.") ? " USDT" : ""}</td>

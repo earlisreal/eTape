@@ -39,7 +39,7 @@ function mkProps(settings: Record<string, unknown> = {}) {
 // harness mirrors that call site inside a ThemeProvider.
 function Harness(props: { stores: PanelProps["stores"]; config: PanelProps["config"]; onConfigChange: PanelProps["onConfigChange"]; venue: string; availableWidth: number }) {
   const { palette } = useTheme();
-  return <TradeHistoryTable {...props} palette={palette} />;
+  return <TradeHistoryTable {...props} palette={palette} showEntryValue />;
 }
 function renderHarness(props: ReturnType<typeof mkProps>["props"], venue: string) {
   return render(
@@ -50,6 +50,13 @@ function renderHarness(props: ReturnType<typeof mkProps>["props"], venue: string
 }
 
 describe("TradeHistoryTable", () => {
+  it("shows the total entry value for a completed short with multiple opening fills", () => {
+    const { props, stores } = mkProps();
+    stores.trades.apply(snap([row({ isLong: false, qty: 100, entryPrice: 11 })]));
+    renderHarness(props, "alpaca-paper");
+    expect(screen.getByText("$1,100.00")).toBeTruthy();
+  });
+
   it("rounds displayed quantities to at most four decimal places", () => {
     const { props, stores } = mkProps();
     stores.trades.apply(snap([
@@ -95,7 +102,7 @@ describe("TradeHistoryTable", () => {
     const table = screen.getByTestId("trade-history-table");
 
     expect([...table.querySelectorAll("thead th")].map((th) => th.getAttribute("data-column"))).toEqual([
-      "symbol", "qty", "entryPrice", "exitPrice", "diff", "realized", "openMs", "closeMs", "duration",
+      "symbol", "qty", "entryPrice", "entryValue", "exitPrice", "diff", "realized", "openMs", "closeMs", "duration",
     ]);
     expect(table.querySelector("[data-column='venue']")).toBeNull();
     expect(table.querySelector("tbody tr [data-column='diff']")?.textContent).toBe("4.50");

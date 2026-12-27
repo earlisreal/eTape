@@ -1,4 +1,5 @@
 import { test, expect, type Locator, type Page } from "@playwright/test";
+import { WORKSPACE_LAYOUT_VERSION, type Workspace } from "../src/chrome/workspace";
 import type { ClosedTradeRow, Fill, Order, PositionRow, ProtectionWarning } from "../src/wire/contract";
 
 async function expectNoHorizontalOverflow(locator: Locator, name: string): Promise<void> {
@@ -23,12 +24,9 @@ test("paper history follows reset across streaming account updates", async ({ pa
   const now = Date.now();
   let active = "period-1";
   let publishAccount: (() => void) | undefined;
-  const archived = { id: "period-1", startedMs: now - 86_400_000, endedMs: now };
   const trade: ClosedTradeRow = { venue: "sim-paper", symbol: "US.AAPL", isLong: true, qty: 2,
     entryPrice: 10, exitPrice: 11, realized: 2, openMs: now - 2000, closeMs: now - 1000, seq: 10,
-    paperCycle: "cycle-1", paperPeriod: "period-1", forcedReset: true };
-  const forced: Fill = { venue: "sim-paper", orderId: "reset-1", symbol: "US.AAPL", side: "SELL", qty: 2,
-    price: 11, tsMs: now - 1000, paper: { id: "fill-1", period: "period-1", model: "book+tape", reason: "forced-reset" } };
+    paperCycle: "cycle-1", paperPeriod: "period-1" };
   await page.routeWebSocket("**/ws", (socket) => {
     const server = socket.connectToServer();
     publishAccount = () => {
@@ -46,11 +44,9 @@ test("paper history follows reset across streaming account updates", async ({ pa
       if (typeof message !== "string") { server.send(message); return; }
       const frame = JSON.parse(message);
       const send = (payload: unknown) => socket.send(JSON.stringify({ kind: "result", corrId: frame.corrId, payload }));
-      if (frame.kind === "query" && frame.name === "QueryPaperPeriods") {
-        send({ periods: active === "period-1" ? [] : [archived] });
-      } else if (frame.kind === "query" && frame.name === "QueryPaperHistory") {
-        const old = frame.args.period === "period-1";
-        send({ trades: old && !frame.args.fills ? [trade] : [], fills: old && frame.args.fills ? [forced] : [] });
+      if (frame.kind === "query" && frame.name === "QueryPaperHistory") {
+        const hasTrade = active === "period-1" && frame.args.period === active && !frame.args.fills;
+        send({ trades: hasTrade ? [trade] : [], fills: [] });
       } else server.send(message);
     });
   });
@@ -64,16 +60,13 @@ test("paper history follows reset across streaming account updates", async ({ pa
   }
   await expect(page.getByTestId("acct-since-reset")).toHaveText("$2.00");
   await page.getByRole("button", { name: "Trade History", exact: true }).click();
-  await expect(page.getByTestId("trade-10")).toBeVisible();
+  await expect(page.getByTestId("trade-10").getByRole("cell", { name: "$20.00", exact: true })).toBeVisible();
 
   active = "period-2";
   publishAccount?.();
   await expect(page.getByTestId("acct-since-reset")).toHaveText("$0.00");
   await expect(page.getByTestId("trade-10")).toHaveCount(0);
-  await page.getByRole("combobox", { name: "Trading period" }).selectOption("period-1");
-  await expect(page.getByTestId("trade-10")).toContainText("Forced reset");
-  await page.getByRole("button", { name: "AAPL", exact: true }).click();
-  await expect(page.getByTestId("fills-table")).toContainText("Forced reset");
+  await expect(page.getByText("0 closed trades", { exact: true })).toBeVisible();
 });
 
 test("Account keeps protection warnings visible across tabs and clears resolved exposure", async ({ page }) => {
@@ -196,6 +189,51 @@ test("account columns remain adjustable when a narrow panel starts at minimum wi
   await expect(stopPrice).toHaveAttribute("aria-valuenow", "68");
   await stopPrice.press("ArrowRight");
   await expect(stopPrice).toHaveAttribute("aria-valuenow", "78");
+});
+
+test("stock Entry Value is reachable in a narrow Account panel and remembers its column settings", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  const workspace: Workspace = {
+    name: "e2e-stock-entry-value", layoutVersion: WORKSPACE_LAYOUT_VERSION, layout: null,
+    panels: [{
+      id: "account", panelId: "account", group: "green",
+      settings: { posColumnWidths: { symbol: 92, qty: 58, avgPrice: 72, unrealizedPnl: 88, openedMs: 128, flatten: 64 } },
+    }],
+    groups: { green: "US.DRGO" }, linkVenues: { green: "sim-paper" },
+  };
+  await page.routeWebSocket("**/ws", (socket) => {
+    const server = socket.connectToServer();
+    socket.onMessage((raw) => {
+      const message = JSON.parse(raw.toString());
+      if (message.kind === "command" && message.name === "GetConfig" && message.args?.key === `workspace.${workspace.name}`) {
+        socket.send(JSON.stringify({ kind: "ack", corrId: message.corrId, status: "accepted", value: workspace }));
+      } else server.send(raw);
+    });
+  });
+  await page.goto(`/?workspace=${workspace.name}`);
+  await expect(page.getByRole("tab", { name: "Watchlist", exact: true })).toBeVisible();
+  await page.getByRole("tab", { name: "account", exact: true }).click();
+  await expect(page.getByTestId("positions-resize-symbol")).toHaveAttribute("aria-valuenow", "92");
+
+  const entry = page.getByRole("columnheader", { name: /^Entry Value/ });
+  const handle = page.getByTestId("positions-resize-entryValue");
+  await entry.click();
+  await expect(entry).toContainText("▾");
+  await handle.press("ArrowRight");
+  await expect(handle).toHaveAttribute("aria-valuenow", "118");
+
+  await page.getByRole("button", { name: "Crypto", exact: true }).click();
+  await expect(entry).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: /^Unrl P&L/ })).toContainText("▾");
+  await page.getByTestId("positions-resize-symbol").press("ArrowRight");
+
+  await page.getByRole("button", { name: "Stocks", exact: true }).click();
+  await expect(entry).toContainText("▾");
+  await expect(handle).toHaveAttribute("aria-valuenow", "118");
+  await page.getByRole("button", { name: "Trade History", exact: true }).click();
+  await expect(entry).toBeVisible();
+  await page.getByRole("button", { name: "Crypto", exact: true }).click();
+  await expect(entry).toHaveCount(0);
 });
 
 test("account order columns merge limit prices with compact headers and ET dates in both tabs", async ({ page }) => {

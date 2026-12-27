@@ -23,6 +23,7 @@ import { displayStatus, STATUS_LABEL, sideLabel, bareSymbol, abbrevType, isTermi
 import { toggleSort, sortRows, sortIndicator, type SortState } from "../sortColumns";
 import type { OrderView } from "../../data/ExecStore";
 import { TradeHistoryTable } from "./TradeHistoryTable";
+import { ENTRY_VALUE_COLUMN, entryValue, formatEntryValue } from "./entryValue";
 import { PanelHeaderActionsSlotContext } from "./headerSlot";
 import { ExportTradesPopover } from "./ExportTradesPopover";
 import { ColumnGroup, ColumnResizeHandle, useResizableColumns, type ResizableColumn } from "./ResizableColumns";
@@ -49,14 +50,17 @@ const COLUMNS: (ResizableColumn & { align: "left" | "right"; sortable: boolean }
   { col: "symbol", label: "Symbol", defaultWidth: 84, minWidth: 68, align: "left", sortable: true },
   { col: "qty", label: "Qty", defaultWidth: 58, minWidth: 48, align: "right", sortable: true },
   { col: "avgPrice", label: "Avg", defaultWidth: 72, minWidth: 60, align: "right", sortable: true },
+  ENTRY_VALUE_COLUMN,
   { col: "unrealizedPnl", label: "Unrl P&L", defaultWidth: 88, minWidth: 72, align: "right", sortable: true },
   { col: "openedMs", label: "Opened", defaultWidth: 128, minWidth: 108, align: "left", sortable: true },
   { col: "flatten", label: "", defaultWidth: 64, minWidth: 60, align: "right", sortable: false },
 ];
+const CRYPTO_POSITION_COLUMNS = COLUMNS.filter((column) => column !== ENTRY_VALUE_COLUMN);
 const SORT_ACCESSORS: Record<string, (r: PositionRow) => number | string | null> = {
   symbol: (r) => bareSymbol(r.symbol),
   qty: (r) => r.qty,
   avgPrice: (r) => r.avgPrice,
+  entryValue: (r) => entryValue(r.avgPrice, r.qty),
   unrealizedPnl: (r) => r.unrealizedPnl,
   openedMs: (r) => r.openedMs,
 };
@@ -459,7 +463,7 @@ function StatsStrip({
 // ---- Positions table (folded from PositionsPanel, now sortable via T16) ----
 
 function PositionsTable({
-  stores, commands, oc, palette, config, onConfigChange, venue, extBufferPct, onOpenSymbol, availableWidth,
+  stores, commands, oc, palette, config, onConfigChange, venue, extBufferPct, onOpenSymbol, availableWidth, showEntryValue,
 }: {
   stores: PanelProps["stores"];
   commands: PanelProps["commands"];
@@ -471,14 +475,17 @@ function PositionsTable({
   extBufferPct: number;
   onOpenSymbol: (symbol: string) => void;
   availableWidth: number;
+  showEntryValue: boolean;
 }): JSX.Element {
   const toast = useToasts();
   const rows0 = stores.exec.positions().filter((p) => p.venue === venue && p.qty !== 0); // venue-scoped; NET (venue===null) rows drop out
   const status = stores.exec.status();
-  const [sort, setSort] = useState<SortState>(() => readSort(config.settings));
+  const [savedSort, setSort] = useState<SortState>(() => readSort(config.settings));
+  const sort = !showEntryValue && savedSort?.col === ENTRY_VALUE_COLUMN.col ? DEFAULT_SORT : savedSort;
   const [selectedPosition, setSelectedPosition] = useState<string | null>(null);
   const [hoveredPosition, setHoveredPosition] = useState<string | null>(null);
-  const resize = useResizableColumns(config.settings, "posColumnWidths", COLUMNS, onConfigChange, availableWidth);
+  const columns = showEntryValue ? COLUMNS : CRYPTO_POSITION_COLUMNS;
+  const resize = useResizableColumns(config.settings, "posColumnWidths", columns, onConfigChange, availableWidth, COLUMNS);
   const masterArmed = !!status?.masterArmed;
 
   const rows = useMemo(() => sortRows(rows0, sort, {
@@ -530,10 +537,10 @@ function PositionsTable({
       </div>
       <div style={{ flex: 1, overflow: "auto" }}>
         <table ref={resize.tableRef} style={{ width: "100%", minWidth: resize.totalWidth, tableLayout: "fixed", borderCollapse: "collapse", whiteSpace: "nowrap" }}>
-          <ColumnGroup columns={COLUMNS} widths={resize.widths} />
+          <ColumnGroup columns={columns} widths={resize.widths} />
           <thead>
             <tr style={{ color: palette.textMuted, textAlign: "center" }}>
-              {COLUMNS.map((c) => (
+              {columns.map((c) => (
                 <th key={c.col} data-column={c.col} style={{ ...th, textAlign: "center", cursor: c.sortable ? "pointer" : "default" }}
                   onClick={() => clickSort(c.col, c.sortable)}>
                   {c.label} {c.sortable ? sortIndicator(sort, c.col) : ""}
@@ -561,6 +568,7 @@ function PositionsTable({
                   <td data-column="symbol" style={{ padding: "2px 8px" }} title={r.leverage ? `${r.leverage}× isolated · ${r.marginUsed?.toFixed(2) ?? "—"} USDT margin · Stop ${r.protectionPrice ?? "—"}` : undefined}>{bareSymbol(r.symbol)}</td>
                   <td data-column="qty" style={{ color: r.qty >= 0 ? palette.up : palette.down }}>{formatExecutionQuantity(r.qty)}{r.leverage ? ` cont · ${r.leverage}×` : ""}</td>
                   <td data-column="avgPrice">{formatPrice(r.avgPrice, quoteDecimals(r.avgPrice, 2))}</td>
+                  {showEntryValue && <td data-column="entryValue" style={{ textAlign: "right", padding: "2px 8px" }}>{formatEntryValue(r.avgPrice, r.qty)}</td>}
                   {(() => {
                     const quote = stores.quote.get(r.symbol);
                     const dUnrealized = displayUnrealized(quote, r.avgPrice, r.qty, r.unrealizedPnl);
@@ -664,7 +672,7 @@ function paperFillLabel(fill: Fill): string {
   return paper.model === "book+tape" ? "Level 2 · Realistic" : "Level 2";
 }
 
-function PaperHistory({ venue, period, fillsOnly, commands, stores, palette, config, onConfigChange, availableWidth }: {
+function PaperHistory({ venue, period, fillsOnly, commands, stores, palette, config, onConfigChange, availableWidth, showEntryValue }: {
   venue: string;
   period: string;
   fillsOnly: boolean;
@@ -674,6 +682,7 @@ function PaperHistory({ venue, period, fillsOnly, commands, stores, palette, con
   config: PanelProps["config"];
   onConfigChange: PanelProps["onConfigChange"];
   availableWidth: number;
+  showEntryValue: boolean;
 }): JSX.Element {
   const [page, setPage] = useState<PaperHistoryResult>();
   const [request, setRequest] = useState(0);
@@ -711,7 +720,7 @@ function PaperHistory({ venue, period, fillsOnly, commands, stores, palette, con
       ? <FillsTable stores={stores} palette={palette} venue={venue} cycleStartMs={0} config={config}
         onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.fills ?? []} />
       : <TradeHistoryTable stores={stores} palette={palette} venue={venue} config={config}
-        onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.trades ?? []} />}
+        onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.trades ?? []} showEntryValue={showEntryValue} />}
     {!!page?.before && <button type="button" disabled={loading} onClick={() => { setLoading(true); setBefore(page.before!); }}>Load older</button>}
   </>;
 }
@@ -871,11 +880,11 @@ export function AccountPanel({ config, stores, commands, onConfigChange, linkGro
             </div>
           )}
         </div>
-        {activeTab === "positions" ? <PositionsTable stores={stores} commands={commands} oc={oc} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} extBufferPct={extBufferPct} onOpenSymbol={openPositionSymbol} availableWidth={width} />
+        {activeTab === "positions" ? <PositionsTable stores={stores} commands={commands} oc={oc} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} extBufferPct={extBufferPct} onOpenSymbol={openPositionSymbol} availableWidth={width} showEntryValue={!cryptoMode} />
           : paperPeriod ? <PaperHistory key={`${venue}:${activeTab}:${paperPeriod}`}
             venue={venue} period={paperPeriod} fillsOnly={activeTab === "fills"}
-            commands={commands} stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} availableWidth={width} />
-          : activeTab === "history" ? <TradeHistoryTable stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} availableWidth={width} />
+            commands={commands} stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} availableWidth={width} showEntryValue={!cryptoMode} />
+          : activeTab === "history" ? <TradeHistoryTable stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} availableWidth={width} showEntryValue={!cryptoMode} />
           : <FillsTable stores={stores} palette={palette} venue={venue} cycleStartMs={fillCycleStart} config={config} onConfigChange={onConfigChange} availableWidth={width} />}
       </div>
     </div>
