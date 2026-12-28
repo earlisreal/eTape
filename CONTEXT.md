@@ -248,7 +248,7 @@ A Scanner minimum Relative Volume (Daily Rate) multiplier. It is off at zero; wh
 _Avoid_: Percentage filter, volume filter
 
 **Dollar Turnover**:
-The total US-dollar value of shares traded over a specified period; the Scanner uses the Scanner Metric Day. It measures traded value, rather than shares traded or the fraction of Free Float traded.
+The total US-dollar value of shares traded over a specified period. The Scanner uses the Scanner Metric Day, and a Chart Panel legend uses the selected bar's interval.
 _Avoid_: Turnover rate, float rotation
 
 **Rolling Change**:

@@ -36,6 +36,14 @@ bar marked `gap` confirms a Data Gap since the previous trustworthy real bar;
 the interval remains visually empty and any provisional No-Trade Bars in it are
 removed. A delayed real bar replaces a No-Trade Bar at the same timestamp.
 
+## Stock bar turnover
+
+The stock chart legend shows the hovered bar's Dollar Turnover, or the latest
+displayed bar when the crosshair clears. The Turnover line sits below Vol and
+remains visible when the Volume Indicator is hidden or removed. All stock
+timeframes show compact USD, with $0 for a confirmed No-Trade Bar and an em
+dash for missing data or a total affected by an interruption.
+
 ## Volume Indicator
 
 Each Chart Panel normalizes one canonical `VOLUME` instance with a stable

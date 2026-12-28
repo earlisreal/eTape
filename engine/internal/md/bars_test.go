@@ -94,6 +94,27 @@ func TestCascadeAnchoredAggregation(t *testing.T) {
 	}
 }
 
+func TestIntradayTurnoverRecoversWhenMissingMinuteArrives(t *testing.T) {
+	c, drain := runCore(t)
+	first := bar1m(0, 2, 2, 2, 2, 100)
+	first.Turnover, first.TurnoverKnown = 200, true
+	second := bar1m(1, 3, 3, 3, 3, 100)
+	second.Turnover, second.TurnoverKnown = 300, true
+	third := bar1m(2, 4, 4, 4, 4, 100)
+	third.Turnover, third.TurnoverKnown = 400, true
+	c.Feed(feed.Bars1mEvent{Bars: []feed.Bar{first, third}})
+	fives := collectBars(drain(), session.TF5m)
+	if fives[len(fives)-1].TurnoverKnown {
+		t.Fatalf("partial aggregate: %+v", fives)
+	}
+	c.Feed(feed.Bars1mEvent{Bars: []feed.Bar{second}})
+	fives = collectBars(drain(), session.TF5m)
+	got := fives[len(fives)-1]
+	if !got.TurnoverKnown || got.Turnover != 900 {
+		t.Fatalf("recovered aggregate: %+v", got)
+	}
+}
+
 func TestShadowDeltaMergesIntoAuth1m(t *testing.T) {
 	c, drain := runCore(t)
 	// Ticks build the shadow 1m for [09:30,09:31): buy 30, sell 10.

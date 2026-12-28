@@ -88,6 +88,10 @@ func Open(opt Options) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: migrate Scanner History trade rate: %w", err)
 	}
+	if err := migrateBarTurnover(db); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("store: migrate bar turnover: %w", err)
+	}
 	s := &Store{
 		db:     db,
 		clk:    opt.Clock,

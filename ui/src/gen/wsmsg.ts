@@ -236,6 +236,7 @@ export interface Bar {
   l: number /* float64 */;
   c: number /* float64 */;
   v: number /* float64 */;
+  turnover?: number /* float64 */;
   inProgress: boolean;
   gap?: boolean;
   volumeOnly?: boolean;

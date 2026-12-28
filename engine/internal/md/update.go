@@ -139,6 +139,8 @@ type Bar struct {
 	BucketMs       int64
 	O, H, L, C     float64
 	V              int64
+	Turnover       float64
+	TurnoverKnown  bool
 	BuyV           int64
 	SellV          int64
 	Ticks          int32

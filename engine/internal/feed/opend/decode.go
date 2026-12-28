@@ -285,6 +285,12 @@ func decodeKLine(symbol string, k *qotcommon.KLine, res feed.Resolution) (feed.B
 	if res == feed.Res1m {
 		bucket -= 60_000
 	}
+	turnover := k.GetTurnover()
+	known := k.Turnover != nil && turnover >= 0 && !math.IsInf(turnover, 0) &&
+		(turnover > 0 || k.GetVolume() == 0)
+	if !known {
+		turnover = 0
+	}
 	return feed.Bar{
 		Symbol:   symbol,
 		BucketMs: bucket,
@@ -293,7 +299,7 @@ func decodeKLine(symbol string, k *qotcommon.KLine, res feed.Resolution) (feed.B
 		L:        k.GetLowPrice(),
 		C:        k.GetClosePrice(),
 		Volume:   k.GetVolume(),
-		Turnover: k.GetTurnover(),
+		Turnover: turnover, TurnoverKnown: known,
 	}, nil
 }
 

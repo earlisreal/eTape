@@ -337,10 +337,14 @@ func mapTick(t feed.Tick, level wsmsg.SignificanceLevel) wsmsg.Tick {
 }
 
 func mapBar(b md.Bar) wsmsg.Bar {
+	var turnover *float64
+	if b.TurnoverKnown {
+		turnover = &b.Turnover
+	}
 	return wsmsg.Bar{
 		Symbol: b.Symbol, Timeframe: string(b.TF), BucketStart: isoMs(b.BucketMs),
 		O: b.O, H: b.H, L: b.L, C: b.C, V: instrument.DisplayQuantity(b.Symbol, b.V), InProgress: b.InProgress, Gap: b.Gap,
-		VolumeOnly: b.VolumeOnly, SecondLive: b.SecondLive,
+		VolumeOnly: b.VolumeOnly, SecondLive: b.SecondLive, Turnover: turnover,
 	}
 }
 

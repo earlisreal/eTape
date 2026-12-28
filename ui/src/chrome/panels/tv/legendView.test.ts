@@ -12,6 +12,12 @@ const emptyReader: IndicatorReader = { series: () => [] };
 const volume = { instanceId: "v1", type: "VOLUME" as const, params: {} };
 
 describe("computeLegendView", () => {
+  it("shows the selected bar's turnover independently of Volume and clears it at a data gap", () => {
+    const display = [{ ...bars[0], turnover: 800 }, { ...bars[1], turnover: 0 }, { ...bars[1], dataGap: true }];
+    expect(computeLegendView(display, emptyReader, [], LIGHT, 0).turnover).toBe(800);
+    expect(computeLegendView(display, emptyReader, [], LIGHT, 1).turnover).toBe(0);
+    expect(computeLegendView(display, emptyReader, [], LIGHT, null).turnover).toBeNull();
+  });
   it("keeps the profile independent of the crosshair and IndicatorStore", () => {
     const profile = { status: "loading", result: null, detail: "" };
     const reader: IndicatorReader = { series: () => { throw new Error("local profile read IndicatorStore"); } };

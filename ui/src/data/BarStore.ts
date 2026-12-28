@@ -3,7 +3,7 @@ import type { Bar, SnapshotMsg, DeltaMsg } from "../wire/contract";
 import { perf } from "../perf/PerfMonitor";
 
 function sameBar(a: Bar, b: Bar): boolean {
-  return a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v
+  return a.o === b.o && a.h === b.h && a.l === b.l && a.c === b.c && a.v === b.v && (a.turnover ?? null) === (b.turnover ?? null)
     && a.inProgress === b.inProgress && !!a.gap === !!b.gap && !!a.volumeOnly === !!b.volumeOnly && !!a.secondLive === !!b.secondLive;
 }
 

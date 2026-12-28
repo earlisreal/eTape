@@ -2,6 +2,7 @@ package md
 
 import (
 	"context"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -60,6 +61,7 @@ func (sb *symbolBars) applySecond(c *Core, t feed.Tick) *Bar {
 		state.agg.open[session.BucketStartMs(t.TsMs, session.TF1s)].gap = true
 	}
 	state.revision = c.secondCoverage.Revision
+	state.agg.observeTurnoverCoverage(t, turnoverRevision(c, t))
 	discardUnanchoredSeconds(state.agg, t)
 	var forming *Bar
 	for _, b := range state.agg.addTick(t, state.gap) {
@@ -70,7 +72,9 @@ func (sb *symbolBars) applySecond(c *Core, t feed.Tick) *Bar {
 			b.SecondLive = covered
 		} else {
 			if c.cfg.Recorder != nil {
-				c.record(feed.Recording{Kind: "second_boundary", Symbol: b.Symbol, Timeframe: "1s", TimeMs: b.BucketMs, Data: SecondBoundary{Gap: b.Gap, Open: b.O}})
+				c.record(feed.Recording{Kind: "second_boundary", Symbol: b.Symbol, Timeframe: "1s", TimeMs: b.BucketMs, Data: SecondBoundary{
+					Gap: b.Gap, Open: b.O, TurnoverKnown: &b.TurnoverKnown, Turnover: b.Turnover, Volume: b.V,
+				}})
 			}
 			if minute := sb.series[session.TF1m].get(b.BucketMs / 60000 * 60000); minute != nil && !minute.InProgress {
 				b, _ = trim10sBarToAuthRange(b, *minute)
@@ -108,6 +112,9 @@ func (e *barEngine) expireSeconds(c *Core, now time.Time) {
 			}
 			c.emit(BarSnapshot{Symbol: sb.symbol, TF: session.TF1s})
 		}
+		if coverage != nil && sb.agg10.turnoverRevision != 0 && coverage[sb.symbol] != sb.agg10.turnoverRevision {
+			sb.suspendTenSecondTurnover(c)
+		}
 		if coverage != nil && coverage[sb.symbol] != s.revision {
 			sb.suspendSecondCoverage(c)
 		}
@@ -116,8 +123,14 @@ func (e *barEngine) expireSeconds(c *Core, now time.Time) {
 
 func (sb *symbolBars) suspendSecondCoverage(c *Core) {
 	sb.second.gap = true
-	if tail := sb.series[session.TF1s].last(); tail != nil && tail.SecondLive {
+	if sb.second.agg != nil {
+		sb.second.agg.interruptTurnover()
+	}
+	if tail := sb.series[session.TF1s].last(); tail != nil && (tail.SecondLive || (tail.InProgress && tail.TurnoverKnown)) {
 		tail.SecondLive = false
+		if tail.InProgress {
+			tail.Turnover, tail.TurnoverKnown = 0, false
+		}
 		if sb.second.activeUntil.After(c.currentTime()) {
 			c.emit(BarUpdate{Bar: *tail})
 		}
@@ -127,12 +140,16 @@ func (sb *symbolBars) suspendSecondCoverage(c *Core) {
 // RecoverSecondBars constructs a chart-only projection from accepted,
 // eligibility-stamped reports. The caller supplies them in processing order.
 type SecondBoundary struct {
-	Gap  bool
-	Open float64
+	Gap           bool
+	Open          float64
+	TurnoverKnown *bool   `json:",omitempty"`
+	Turnover      float64 `json:",omitempty"`
+	Volume        int64   `json:",omitempty"`
 }
 
 func RecoverSecondBars(symbol string, ticks []feed.Tick, boundaries map[int64]SecondBoundary) []Bar {
 	a := newTickAgg(symbol, session.TF1s)
+	a.turnoverRevision = 1 // availability is checked against each recorded boundary below
 	bars := &series{}
 	for _, tick := range ticks {
 		at := session.BucketStartMs(tick.TsMs, session.TF1s)
@@ -146,7 +163,22 @@ func RecoverSecondBars(symbol string, ticks []feed.Tick, boundaries map[int64]Se
 		}
 	}
 	for i := range bars.bars {
-		bars.bars[i].InProgress = false
+		b := &bars.bars[i]
+		b.InProgress = false
+		boundary, known := boundaries[b.BucketMs]
+		covered := known && !boundary.Gap
+		if boundary.TurnoverKnown != nil {
+			// Check the replay against the finalized live total. This also
+			// detects a partial archive without hiding unrelated seconds.
+			covered = *boundary.TurnoverKnown && b.V == boundary.Volume &&
+				math.Abs(b.Turnover-boundary.Turnover) <= math.Abs(boundary.Turnover)*1e-12
+			if covered {
+				b.Turnover = boundary.Turnover
+			}
+		}
+		if !covered || !b.TurnoverKnown {
+			b.Turnover, b.TurnoverKnown = 0, false
+		}
 	}
 	return bars.bars
 }

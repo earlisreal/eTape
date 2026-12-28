@@ -49,6 +49,7 @@ func (r *ProfileReader) ReadStockSeconds(ctx context.Context, symbol string, fro
 	})
 	seen := make(map[int64]feed.Tick)
 	conflicts := make(map[int64]bool)
+	unsequenced := make(map[int64]bool)
 	ticks := make([]feed.Tick, 0, len(data.secondReports))
 	seenRun := make(map[string]bool)
 	watermarks := make(map[string]int64)
@@ -58,10 +59,13 @@ func (r *ProfileReader) ReadStockSeconds(ctx context.Context, symbol string, fro
 		if direction, ok := data.secondDirections[secondSource{source.Run, source.Connection, source.Ingress, source.Index}]; ok {
 			t.Dir = direction
 		}
+		bucket := t.TsMs / 1000 * 1000
 		if t.Seq <= 0 {
+			if t.VolumeEligible && t.Volume != 0 {
+				unsequenced[bucket] = true
+			}
 			continue
 		}
-		bucket := t.TsMs / 1000 * 1000
 		if bucket < watermarks[report.run] {
 			continue
 		}
@@ -109,6 +113,9 @@ func (r *ProfileReader) ReadStockSeconds(ctx context.Context, symbol string, fro
 	for i := range bars {
 		b := &bars[i]
 		b.SecondLive = false
+		if boundaries[b.BucketMs].TurnoverKnown == nil && (len(data.Reasons) != 1 || unsequenced[b.BucketMs]) {
+			b.Turnover, b.TurnoverKnown = 0, false
+		}
 		previous := recordedSecond{}
 		if i > 0 {
 			previous = canonical[bars[i-1].BucketMs]

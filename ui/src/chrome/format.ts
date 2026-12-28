@@ -33,7 +33,7 @@ export function formatRelativeVolume(n: number | null): string {
   return n.toFixed(2);
 }
 
-/** Current-session dollar turnover: compact USD with one decimal suffix. */
+/** Dollar turnover: compact USD with one decimal suffix. */
 export function formatDollarTurnover(n: number | null): string {
 	if (n === null || !Number.isFinite(n) || n < 0) return "—";
 	if (n === 0) return "0";

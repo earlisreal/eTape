@@ -52,7 +52,7 @@ describe("TVLegend", () => {
   it("writes OHLC + indicator values imperatively via the handle", () => {
     const hRef: { current: TVLegendHandle | null } = { current: null };
     render(<Harness onToggle={() => {}} hRef={hRef} floatShares={12_300_000} />);
-    hRef.current!.update({ o: 1, h: 1.25, l: 0.9123, c: 1.125, changePct: 1.2, up: true, volume: 1_240_000, barState: null,
+    hRef.current!.update({ o: 1, h: 1.25, l: 0.9123, c: 1.125, changePct: 1.2, up: true, turnover: null, volume: 1_240_000, barState: null,
       indicators: [{ instanceId: "e1", label: "EMA 9 close", paneIndex: 0, values: [0.9567], colors: [chrome.accent] }] });
     expect(screen.getByTestId("legend-o").textContent).toBe("1.000");
     expect(screen.getByTestId("legend-l").textContent).toBe("0.9123");
@@ -82,7 +82,7 @@ describe("TVLegend", () => {
   it("renders the canonical Volume value with the OHLC direction color", () => {
     const hRef: { current: TVLegendHandle | null } = { current: null };
     render(<Harness onToggle={() => {}} hRef={hRef} />);
-    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, volume: 1_240_000,
+    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, turnover: null, volume: 1_240_000,
       barState: null, indicators: [] });
     expect(screen.getByTestId("legend-row-v1").textContent).toContain("Vol");
     expect(screen.getByTestId("legend-vol").textContent).toBe("1.24M");
@@ -92,16 +92,17 @@ describe("TVLegend", () => {
   it("mutes a hidden Volume row and suppresses its value", () => {
     const hRef: { current: TVLegendHandle | null } = { current: null };
     render(<Harness onToggle={() => {}} hRef={hRef} instances={[{ ...volume, hidden: true }]} />);
-    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, volume: 1_240_000,
+    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, turnover: 12_500_000, volume: 1_240_000,
       volumeHidden: true, barState: null, indicators: [] });
     expect(screen.getByTestId("legend-vol").textContent).toBe("");
+    expect(screen.getByTestId("legend-turnover").textContent).toBe("$12.5M");
     expect((screen.getByTestId("legend-row-v1").firstElementChild as HTMLElement).style.color).toBe(cssColor(chrome.muted));
   });
 
   it("suppresses only a hidden indicator output", () => {
     const hRef: { current: TVLegendHandle | null } = { current: null };
     render(<Harness onToggle={() => {}} hRef={hRef} instances={[{ ...macd, styles: { hist: { hidden: true } } }]} />);
-    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, volume: null, barState: null,
+    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, turnover: null, volume: null, barState: null,
       indicators: [{ instanceId: "m1", label: "MACD 12 26 9", paneIndex: 1, values: [0.5, 0.3, 0.2],
         colors: [chrome.accent, chrome.accent, chrome.accent], slotHidden: [false, false, true], signal: "open" }] });
     expect(screen.getByTestId("legend-ind-m1-0").textContent).toBe("0.50");
@@ -113,7 +114,7 @@ describe("TVLegend", () => {
     const hRef: { current: TVLegendHandle | null } = { current: null };
     render(<Harness onToggle={() => {}} hRef={hRef} instances={[{ ...macd,
       styles: { macd: { hidden: true }, signal: { hidden: true }, hist: { hidden: true } } }]} />);
-    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, volume: null, barState: null,
+    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, turnover: null, volume: null, barState: null,
       indicators: [{ instanceId: "m1", label: "MACD 12 26 9", paneIndex: 1, values: [0.5, 0.3, 0.2],
         colors: [chrome.accent, chrome.accent, chrome.accent], hidden: true, slotHidden: [true, true, true], signal: "open" }] });
     expect(screen.getByTestId("legend-sig-m1").textContent).toBe("");
@@ -163,7 +164,7 @@ describe("TVLegend", () => {
   it("writes a POSITIVE/NEGATIVE signal badge for a MACD row, tinted up/down", () => {
     const hRef: { current: TVLegendHandle | null } = { current: null };
     render(<Harness onToggle={() => {}} hRef={hRef} instances={[macd]} />);
-    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, volume: null, barState: null,
+    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, turnover: null, volume: null, barState: null,
       indicators: [{ instanceId: "m1", label: "MACD 12 26 9", paneIndex: 1, values: [0.5, 0.3, 0.2],
         colors: [chrome.accent, chrome.accent, chrome.accent], signal: "open" }] });
     const badge = screen.getByTestId("legend-sig-m1");

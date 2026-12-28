@@ -453,6 +453,7 @@ func (c *Core) applyEventAt(ev feed.Event, at time.Time) {
 	}
 	c.now = at
 	c.executionSource(ev, at)
+	c.bars.observeTurnoverSource(c, feed.EventSource(ev))
 	switch e := ev.(type) {
 	case feed.TicksEvent:
 		if e.Seed && len(e.Ticks) > 0 {
@@ -495,6 +496,7 @@ func (c *Core) applyEventAt(ev feed.Event, at time.Time) {
 		c.emit(ConnUpdate{Up: true})
 	case feed.ConnDownEvent:
 		c.bars.markSecondGaps(c)
+		c.bars.markGaps(c)
 		c.resetTradeRates("")
 		c.executionGap(at)
 		c.advanceTransport(true, at)
@@ -504,19 +506,21 @@ func (c *Core) applyEventAt(ev feed.Event, at time.Time) {
 		c.bars.markSecondGaps(c)
 		c.resetTradeRates("")
 		c.executionGap(at)
-		c.bars.markGaps() // Task 11: next tick-derived bars carry Gap
+		c.bars.markGaps(c) // Task 11: next tick-derived bars carry Gap
 		c.eligiblePrints <- EligiblePrint{Gap: true, RecvTsMs: at.UnixMilli()}
 		c.emit(ResyncedUpdate{})
 	case feed.DataGapEvent:
 		c.bars.markSecondGaps(c)
 		c.resetTradeRates("")
 		c.executionGap(at)
-		c.bars.markGaps()
+		c.bars.markGaps(c)
 		c.eligiblePrints <- EligiblePrint{Gap: true, RecvTsMs: at.UnixMilli()}
 	case feed.SymbolGapEvent:
 		c.resetTradeRates(e.Symbol)
-		c.bars.sym(e.Symbol).gapPending = true
-		c.bars.sym(e.Symbol).suspendSecondCoverage(c)
+		sb := c.bars.sym(e.Symbol)
+		sb.gapPending = true
+		sb.suspendTenSecondTurnover(c)
+		sb.suspendSecondCoverage(c)
 		c.eligiblePrints <- EligiblePrint{Symbol: e.Symbol, Gap: true, RecvTsMs: at.UnixMilli()}
 	}
 }

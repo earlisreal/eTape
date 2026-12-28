@@ -438,7 +438,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	}
 	archiveFinalizedBar := func(b md.Bar) {
 		stored := feed.Bar{Symbol: b.Symbol, BucketMs: b.BucketMs,
-			O: b.O, H: b.H, L: b.L, C: b.C, Volume: b.V}
+			O: b.O, H: b.H, L: b.L, C: b.C, Volume: b.V, Turnover: b.Turnover, TurnoverKnown: b.TurnoverKnown, Gap: b.Gap}
 		switch b.TF {
 		case session.TF10s:
 			st.ArchiveBar10s(stored)

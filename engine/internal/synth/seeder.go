@@ -211,14 +211,15 @@ func (g *Generator) seedDailyHistory(rt *symRuntime, fromMs, toMs int64, st Seed
 		vol, turn := seedDayVolume(g.rng, rt.spec, (hi+lo)/2)
 
 		bar := feed.Bar{
-			Symbol:   rt.spec.Code,
-			BucketMs: dayStartMs,
-			O:        round2(open),
-			H:        round2(hi),
-			L:        round2(lo),
-			C:        round2(closePx),
-			Volume:   vol,
-			Turnover: turn,
+			Symbol:        rt.spec.Code,
+			BucketMs:      dayStartMs,
+			O:             round2(open),
+			H:             round2(hi),
+			L:             round2(lo),
+			C:             round2(closePx),
+			Volume:        vol,
+			Turnover:      turn,
+			TurnoverKnown: true,
 		}
 		rt.dailies = append(rt.dailies, bar)
 		st.ArchiveDaily(bar)

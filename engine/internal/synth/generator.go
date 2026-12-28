@@ -251,14 +251,15 @@ func (g *Generator) rolloverSymbol(rt *symRuntime, fromMs, nowMs int64) {
 	switch {
 	case rt.sess.hasOpen:
 		closed := feed.Bar{
-			Symbol:   rt.spec.Code,
-			BucketMs: session.DayMs(fromMs),
-			O:        rt.sess.Open,
-			H:        rt.sess.High,
-			L:        rt.sess.Low,
-			C:        rt.sess.Last,
-			Volume:   rt.sess.Vol,
-			Turnover: rt.sess.Turnover,
+			Symbol:        rt.spec.Code,
+			BucketMs:      session.DayMs(fromMs),
+			O:             rt.sess.Open,
+			H:             rt.sess.High,
+			L:             rt.sess.Low,
+			C:             rt.sess.Last,
+			Volume:        rt.sess.Vol,
+			Turnover:      rt.sess.Turnover,
+			TurnoverKnown: true,
 		}
 		rt.dailies = append(rt.dailies, closed)
 		rt.pendingDailies = append(rt.pendingDailies, closed)

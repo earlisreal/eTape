@@ -6,7 +6,7 @@ import { formatStockChartPrice } from "../../../render/format";
 import type { LegendView } from "./legendView";
 import { IconEye, IconEyeOff, IconGear, IconClose, IconChevronDown } from "./tvIcons";
 import { HoverButton } from "../../controls/HoverButton";
-import { formatCompactShares } from "../../format";
+import { formatCompactShares, formatDollarTurnover } from "../../format";
 
 export interface TVLegendHandle { update(view: LegendView): void }
 export interface TVLegendProps {
@@ -60,6 +60,11 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
         write("o", fmtPrice(v.o, stock), tint); write("h", fmtPrice(v.h, stock), tint);
         write("l", fmtPrice(v.l, stock), tint); write("c", fmtPrice(v.c, stock), tint);
         write("chg", v.changePct === null ? "" : `${v.changePct >= 0 ? "+" : ""}${v.changePct.toFixed(2)}%`, tint);
+        if (stock) {
+          const amount = formatDollarTurnover(v.turnover);
+          const subCent = v.turnover !== null && v.turnover > 0 && v.turnover < 0.01;
+          write("turnover", amount === "—" ? amount : subCent ? "<$0.01" : "$" + amount);
+        }
         write("vol", v.volumeHidden ? "" : fmtVol(v.volume), tint);
         for (const row of v.indicators) {
           if (row.profile) {
@@ -136,6 +141,9 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
         </div>
         <div style={{ display: "flex", gap: 6 }}><span style={{ color: chrome.text }}>Float</span><span data-testid="legend-float" style={{ color: chrome.text }}>{formatCompactShares(floatShares)}</span></div>
         {volumeInstance && indicatorRow(volumeInstance, "Vol")}
+        {symbol.startsWith("US.") && (
+          <div style={{ display: "flex", gap: 6 }}><span>Turnover</span>{val("turnover")}</div>
+        )}
         {overlayInstances.map((inst) => indicatorRow(inst))}
       </div>
       {panes.map((pane) => {

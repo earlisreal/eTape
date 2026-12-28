@@ -1,6 +1,7 @@
 package md
 
 import (
+	"math"
 	"sort"
 
 	"github.com/earlisreal/eTape/engine/internal/feed"
@@ -32,10 +33,12 @@ type tickBucket struct {
 	firstLast float64
 	last      float64
 
-	v     int64
-	buyV  int64
-	sellV int64
-	ticks int32
+	turnover           float64
+	turnoverIncomplete bool
+	v                  int64
+	buyV               int64
+	sellV              int64
+	ticks              int32
 }
 
 // tickAgg builds bars of one timeframe from a stamped tick stream. Buckets
@@ -50,16 +53,37 @@ type tickAgg struct {
 	symbol                    string
 	tf                        session.Timeframe
 
-	open           map[int64]*tickBucket
-	finalizedAfter int64
-	late           uint64
-	trustedClose   float64
-	hasTrusted     bool
-	trustedCloseTs int64
+	open             map[int64]*tickBucket
+	finalizedAfter   int64
+	late             uint64
+	turnoverRevision uint64
+	turnoverFrom     int64
+	trustedClose     float64
+	hasTrusted       bool
+	trustedCloseTs   int64
 }
 
 func newTickAgg(symbol string, tf session.Timeframe) *tickAgg {
 	return &tickAgg{symbol: symbol, tf: tf, open: make(map[int64]*tickBucket), finalizedAfter: -1}
+}
+
+// Losing continuity invalidates any bucket that was still open.
+func (a *tickAgg) interruptTurnover() {
+	a.turnoverRevision = 0
+	for _, b := range a.open {
+		b.turnoverIncomplete = true
+	}
+}
+
+func (a *tickAgg) observeTurnoverCoverage(t feed.Tick, revision uint64) {
+	if a.turnoverRevision == revision {
+		return
+	}
+	a.interruptTurnover()
+	a.turnoverRevision = revision
+	// Only bucket starts at or after the first verified print can be
+	// trusted until we have more evidence about the preceding interval.
+	a.turnoverFrom = t.TsMs
 }
 
 func (a *tickAgg) lateDrops() uint64 { return a.late }
@@ -216,6 +240,12 @@ func (a *tickAgg) addTick(t feed.Tick, gapFlag bool) []Bar {
 	}
 	if t.VolumeEligible {
 		b.v += t.Volume
+		if a.turnoverRevision != 0 {
+			if t.Price <= 0 || t.Volume < 0 {
+				b.turnoverIncomplete = true
+			}
+			b.turnover += t.Price * float64(t.Volume)
+		}
 		b.ticks++
 		switch t.Dir {
 		case feed.Buy:
@@ -263,7 +293,14 @@ func (a *tickAgg) snapshot(b *tickBucket, inProgress bool) (Bar, bool) {
 			l = anchor
 		}
 	}
+	turnover := b.turnover
+	known := a.turnoverRevision != 0 && b.bucketMs >= a.turnoverFrom && !b.turnoverIncomplete &&
+		!math.IsNaN(turnover) && !math.IsInf(turnover, 0)
+	if !known {
+		turnover = 0
+	}
 	return Bar{
+		Turnover: turnover, TurnoverKnown: known,
 		Symbol: b.symbol, TF: b.tf, BucketMs: b.bucketMs,
 		O: o, H: h, L: l, C: c,
 		V: b.v, BuyV: b.buyV, SellV: b.sellV, Ticks: b.ticks,

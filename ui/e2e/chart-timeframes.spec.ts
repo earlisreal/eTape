@@ -77,6 +77,12 @@ test("timeframe controls fit independently as the chart divider moves", async ({
 
   for (const width of [firstWidthWithFullRow - 1, firstWidthWithFullRow, 533]) {
     await resizeChart(width);
+    const turnover = page.getByTestId("chart-host").first().getByTestId("legend-turnover");
+    await expect(turnover).toBeVisible();
+    const amount = (await turnover.boundingBox())!;
+    const chart = (await page.getByTestId("chart-host").first().boundingBox())!;
+    expect(amount.x).toBeGreaterThanOrEqual(chart.x);
+    expect(amount.x + amount.width).toBeLessThanOrEqual(chart.x + chart.width);
     if (width < firstWidthWithFullRow) {
       await expect(dropdown).toBeVisible();
       await expect(buttons(first)).toHaveCount(0);

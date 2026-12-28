@@ -1005,7 +1005,7 @@ describe("ChartPanel", () => {
   it("uses generated 10s display bars for the legend logical index", async () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-07-09T13:30:20Z"));
     try {
-      const first: Bar = { symbol: "US.AAPL", timeframe: "10s", bucketStart: "2026-07-09T13:30:00Z", o: 100, h: 101, l: 99, c: 100.5, v: 100, inProgress: false };
+      const first: Bar = { symbol: "US.AAPL", timeframe: "10s", bucketStart: "2026-07-09T13:30:00Z", o: 100, h: 101, l: 99, c: 100.5, v: 100, turnover: 10_100, inProgress: false };
       const next: Bar = { ...first, bucketStart: "2026-07-09T13:30:20Z", o: 100.5, h: 12, l: 100, c: 12 };
       const { getByTestId, stores, getSurface } = renderChartCapturingSurface({ timeframe: "10s" }, {
         symbol: "US.AAPL", timeframe: "10s", fromMs: Date.parse(first.bucketStart), toMs: Date.parse(next.bucketStart), bars: [first, next], indicators: [], historyRevision: 1,
@@ -1016,9 +1016,16 @@ describe("ChartPanel", () => {
       await act(async () => { await Promise.resolve(); await Promise.resolve(); });
       act(() => getSurface().paint());
       const crosshair = chartApi.subscribeCrosshairMove.mock.calls[0][0] as (param: { logical?: number }) => void;
+      expect(getByTestId("legend-turnover").textContent).toBe("$10.1K");
+      act(() => {
+        stores.bars.apply({ kind: "delta", topic: "md.bars", payload: { ...next, turnover: 17_800 } });
+        getSurface().paint();
+      });
+      expect(getByTestId("legend-turnover").textContent).toBe("$17.8K");
       act(() => crosshair({ logical: 1 })); // generated :10 slot, not raw :20 bar
       expect(getByTestId("legend-c").textContent).toContain("100.5");
       expect(getByTestId("legend-vol").textContent).toContain("0");
+      expect(getByTestId("legend-turnover").textContent).toBe("$0");
     } finally {
       now.mockRestore();
     }

@@ -72,14 +72,15 @@ func (ba *barAgg) start(bucket int64, tk feed.Tick) {
 // finalize builds the feed.Bar for ba's current bucket, keyed by symbol.
 func (ba *barAgg) finalize(symbol string) *feed.Bar {
 	return &feed.Bar{
-		Symbol:   symbol,
-		BucketMs: ba.bucketMs,
-		O:        ba.o,
-		H:        ba.h,
-		L:        ba.l,
-		C:        ba.c,
-		Volume:   ba.vol,
-		Turnover: ba.turn,
+		Symbol:        symbol,
+		BucketMs:      ba.bucketMs,
+		O:             ba.o,
+		H:             ba.h,
+		L:             ba.l,
+		C:             ba.c,
+		Volume:        ba.vol,
+		Turnover:      ba.turn,
+		TurnoverKnown: true,
 	}
 }
 

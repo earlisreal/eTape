@@ -19,6 +19,7 @@ export interface LegendIndicatorRow {
 }
 export interface LegendView {
   o: number | null; h: number | null; l: number | null; c: number | null; changePct: number | null; up: boolean;
+  turnover: number | null;
   volume: number | null; volumeColor?: string | null; volumeHidden?: boolean;
   barState: "volumeOnly" | "noTrade" | null; indicators: LegendIndicatorRow[];
 }
@@ -85,6 +86,7 @@ export function computeLegendView(
   return {
     o: b?.o ?? null, h: b?.h ?? null, l: b?.l ?? null, c: b?.c ?? null, changePct,
     up: b ? b.c >= b.o : true,
+    turnover: b?.turnover ?? null,
     volume: volumeInst && !volumeIsVisible(volumeInst) ? null : b?.v ?? null,
     volumeColor: volumeInst && b ? volumeColorFor(volumeInst, palette, b.c >= b.o) : null,
     volumeHidden: volumeInst ? !volumeIsVisible(volumeInst) : false,

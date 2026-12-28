@@ -107,11 +107,12 @@ type symbolBars struct {
 // barEngine owns every derived bar series. It is called only from the Core's
 // single writer goroutine — no locks, no clock, event timestamps only.
 type barEngine struct {
-	record       func(feed.Recording)
-	anchorSource feed.SourceRef
-	anchorBar    *feed.Bar
-	anchorSecs   int64
-	symbols      map[string]*symbolBars
+	record         func(feed.Recording)
+	anchorSource   feed.SourceRef
+	anchorBar      *feed.Bar
+	anchorSecs     int64
+	turnoverSource feed.SourceRef
+	symbols        map[string]*symbolBars
 }
 
 func newBarEngine(anchorSecs int64) *barEngine {
@@ -142,13 +143,39 @@ func (e *barEngine) sym(symbol string) *symbolBars {
 	return sb
 }
 
-func (e *barEngine) markGaps() {
+func (e *barEngine) observeTurnoverSource(c *Core, source feed.SourceRef) {
+	if source.Connection == 0 || (source.Connection == e.turnoverSource.Connection && source.Loss == e.turnoverSource.Loss) {
+		return
+	}
+	if e.turnoverSource.Connection != 0 {
+		e.markSecondGaps(c)
+		e.markGaps(c)
+	}
+	e.turnoverSource = source
+}
+
+func (e *barEngine) markGaps(c *Core) {
 	for _, sb := range e.symbols {
 		if !instrument.IsPerpetual(sb.symbol) {
 			sb.gapPending = true
-			sb.second.gap = true
+			sb.suspendTenSecondTurnover(c)
 		}
 	}
+}
+
+func (sb *symbolBars) suspendTenSecondTurnover(c *Core) {
+	sb.agg10.interruptTurnover()
+	if tail := sb.series[session.TF10s].last(); tail != nil && tail.InProgress && tail.TurnoverKnown {
+		tail.Turnover, tail.TurnoverKnown = 0, false
+		c.emit(BarUpdate{Bar: *tail})
+	}
+}
+
+func turnoverRevision(c *Core, t feed.Tick) uint64 {
+	if c.secondCoverage.Verified && t.Delivery == feed.DeliveryRealtime {
+		return c.secondCoverage.Revision
+	}
+	return 0
 }
 
 func (e *barEngine) seedAnchor(symbol string, price, fallback float64, tsMs int64, origin ...string) {
@@ -211,6 +238,9 @@ func (e *barEngine) applyTicks(c *Core, ticks []feed.Tick) {
 			sb.curDay = day
 			sb.shadowFinals = make(map[int64]Bar)
 			sb.compared = make(map[int64]bool)
+		}
+		if !instrument.IsPerpetual(sb.symbol) {
+			sb.agg10.observeTurnoverCoverage(t, turnoverRevision(c, t))
 		}
 		for _, b := range sb.agg10.addTick(t, sb.gapPending) {
 			if b.Gap && b.InProgress {
@@ -284,6 +314,7 @@ func (e *barEngine) apply1m(c *Core, bars []feed.Bar) {
 		nb := Bar{
 			Symbol: raw.Symbol, TF: session.TF1m, BucketMs: raw.BucketMs,
 			O: raw.O, H: raw.H, L: raw.L, C: raw.C, V: raw.Volume,
+			Turnover: raw.Turnover, TurnoverKnown: raw.TurnoverKnown,
 			InProgress:     true,
 			minuteFromLive: true,
 		}
@@ -403,6 +434,7 @@ func (e *barEngine) seedHistory1m(c *Core, symbol string, bars []feed.Bar) {
 		nb := Bar{
 			Symbol: symbol, TF: session.TF1m, BucketMs: raw.BucketMs,
 			O: raw.O, H: raw.H, L: raw.L, C: raw.C, V: raw.Volume,
+			Turnover: raw.Turnover, TurnoverKnown: raw.TurnoverKnown,
 		}
 		e.fillDelta(sb, &nb)
 		if oneM.upsert(nb) {
@@ -439,6 +471,7 @@ func (e *barEngine) seedHistory10s(c *Core, symbol string, bars []feed.Bar) {
 		nb := Bar{
 			Symbol: symbol, TF: session.TF10s, BucketMs: raw.BucketMs,
 			O: raw.O, H: raw.H, L: raw.L, C: raw.C, V: raw.Volume,
+			Turnover: raw.Turnover, TurnoverKnown: raw.TurnoverKnown, Gap: raw.Gap,
 		}
 		if auth := sb.series[session.TF1m].get(session.BucketStartMs(raw.BucketMs, session.TF1m)); auth != nil && !auth.InProgress {
 			original := nb
@@ -504,6 +537,7 @@ func (e *barEngine) seedOlder1m(c *Core, symbol string, bars []feed.Bar) {
 		nb := Bar{
 			Symbol: symbol, TF: session.TF1m, BucketMs: raw.BucketMs,
 			O: raw.O, H: raw.H, L: raw.L, C: raw.C, V: raw.Volume,
+			Turnover: raw.Turnover, TurnoverKnown: raw.TurnoverKnown,
 		}
 		e.rememberAuth(sb, raw)
 		e.anchorSource = raw.Source
@@ -624,6 +658,7 @@ func (e *barEngine) deriveDaily(c *Core, sb *symbolBars, m int64) {
 	}
 	nb := foldBars(sb.symbol, session.TFDay, day, members)
 	nb.InProgress = true
+	nb.Turnover, nb.TurnoverKnown = 0, false
 	e.upsertDaily(c, sb, nb)
 }
 
@@ -657,6 +692,7 @@ func (e *barEngine) finalizeLiveDailyBefore(c *Core, sb *symbolBars, day int64) 
 	sb.liveDaily = 0
 	if prev := sb.series[session.TFDay].get(liveDay); prev != nil && prev.InProgress {
 		prev.InProgress = false
+		prev.Turnover, prev.TurnoverKnown = 0, false
 		// Commit the chart/indicator value without archiving a candle whose
 		// close was never observed. The history provider supplies that close.
 		if !c.seeding {
@@ -669,7 +705,8 @@ func (e *barEngine) finalizeLiveDailyBefore(c *Core, sb *symbolBars, day int64) 
 func providerDailyBar(symbol string, raw feed.Bar, inProgress bool) Bar {
 	return Bar{
 		Symbol: symbol, TF: session.TFDay, BucketMs: raw.BucketMs,
-		O: raw.O, H: raw.H, L: raw.L, C: raw.C, V: raw.Volume, InProgress: inProgress,
+		O: raw.O, H: raw.H, L: raw.L, C: raw.C, V: raw.Volume,
+		Turnover: raw.Turnover, TurnoverKnown: raw.TurnoverKnown, InProgress: inProgress,
 	}
 }
 
@@ -737,7 +774,13 @@ func foldBars(symbol string, tf session.Timeframe, bucket int64, members []Bar) 
 		Symbol: symbol, TF: tf, BucketMs: bucket,
 		O: members[0].O, H: members[0].H, L: members[0].L, C: members[len(members)-1].C,
 	}
-	for _, mb := range members {
+	nb.TurnoverKnown = true
+	for i, mb := range members {
+		nb.Turnover += mb.Turnover
+		nb.TurnoverKnown = nb.TurnoverKnown && mb.TurnoverKnown
+		if nb.TurnoverKnown && i > 0 && !instrument.IsPerpetual(symbol) {
+			nb.TurnoverKnown = consecutiveTurnoverBars(members[i-1], mb)
+		}
 		nb.H = math.Max(nb.H, mb.H)
 		nb.L = math.Min(nb.L, mb.L)
 		nb.V += mb.V
@@ -745,7 +788,27 @@ func foldBars(symbol string, tf session.Timeframe, bucket int64, members []Bar) 
 		nb.SellV += mb.SellV
 		nb.Ticks += mb.Ticks
 	}
+	if !nb.TurnoverKnown || math.IsInf(nb.Turnover, 0) || math.IsNaN(nb.Turnover) {
+		nb.Turnover, nb.TurnoverKnown = 0, false
+	}
 	return nb
+}
+
+// An interior hole leaves no evidence for the missing turnover. Scheduled
+// weekends and holidays between daily bars do not count as holes.
+func consecutiveTurnoverBars(before, after Bar) bool {
+	if after.TF == session.TF1m {
+		return after.BucketMs-before.BucketMs == 60_000
+	}
+	if after.TF == session.TFDay {
+		day := time.UnixMilli(before.BucketMs).In(session.Loc()).AddDate(0, 0, 1)
+		for ; day.UnixMilli() < after.BucketMs; day = day.AddDate(0, 0, 1) {
+			if session.IsTradingDay(day) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // validate compares finalized authoritative vs shadow 1m for one bucket,

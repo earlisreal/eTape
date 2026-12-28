@@ -10,6 +10,8 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Dollar Turnover in stock chart legends](2026-12-28-chart-bar-turnover.md)
+
 - [Refresh the Windows startup splash](2026-12-28-windows-startup-splash.md)
 - [Open eTape faster and recover tick recording safely](2026-12-27-faster-startup.md)
 - [Entry Value for stock positions and closed trades](2026-12-27-account-entry-value.md)

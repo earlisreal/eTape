@@ -312,7 +312,10 @@ export class ChartController {
       }
       correctedPrefix = false;
     }
-    this.applyBars(displayBars, bars, nowMs, historyChanged || correctedPrefix, unchangedPrefix);
+    // Historical metadata can change while the displayed candles stay identical.
+    const historyGeometryChanged = historyChanged && (displayBars.length !== this.displayedBars.length
+      || displayBars.some((bar, i) => bar !== this.displayedBars[i] && keyOf(bar) !== keyOf(this.displayedBars[i])));
+    this.applyBars(displayBars, bars, nowMs, historyGeometryChanged || correctedPrefix, unchangedPrefix);
     this.syncPostMarketLine(nowMs, bars.length > 0);
     this.reconcilePendingBoundaryFollow(nowMs);
     // A store can mutate its tail before the next paint. Drawing and
@@ -1484,7 +1487,7 @@ export function fillSecondsSlots(bars: Bar[], nowMs: number, openDDown: boolean,
   const valid = bars.filter((bar) => Number.isFinite(Date.parse(bar.bucketStart)));
   let previous: Bar | undefined;
 
-  const addNoTradeBars = (base: Bar, fromMs: number, limitMs: number) => {
+  const addNoTradeBars = (base: Bar, fromMs: number, limitMs: number, covered: boolean) => {
     if (openDDown && step !== 1000) return;
     const session = phase(fromMs);
     if (session === "closed") return;
@@ -1496,8 +1499,9 @@ export function fillSecondsSlots(bars: Bar[], nowMs: number, openDDown: boolean,
       const withoutGap = { ...base };
       delete withoutGap.gap;
       delete withoutGap.volumeOnly;
+      delete withoutGap.turnover;
       out.push({ ...withoutGap, bucketStart: new Date(ms).toISOString(), o: base.c, h: base.c, l: base.c, c: base.c, v: 0,
-        inProgress: false, synthetic: true });
+        inProgress: false, synthetic: true, ...(covered ? { turnover: 0 } : {}) });
     }
   };
 
@@ -1514,6 +1518,7 @@ export function fillSecondsSlots(bars: Bar[], nowMs: number, openDDown: boolean,
       if (phase(ms) !== session) break;
       const withoutGap = { ...base };
       delete withoutGap.gap;
+      delete withoutGap.turnover;
       out.push({ ...withoutGap, bucketStart: new Date(ms).toISOString(), inProgress: false, dataGap: true });
     }
   };
@@ -1527,13 +1532,14 @@ export function fillSecondsSlots(bars: Bar[], nowMs: number, openDDown: boolean,
     if (previous) {
       const fromMs = Date.parse(previous.bucketStart);
       if (real.gap) addDataGap(previous, fromMs, realMs);
-      else addNoTradeBars(previous, fromMs, realMs);
+      else addNoTradeBars(previous, fromMs, realMs, step === 1000 || (previous.turnover != null && real.turnover != null));
     }
     out.push(real);
     previous = real;
   }
   if (previous && (step !== 1000 || (previous.secondLive && !openDDown))) {
-    addNoTradeBars(previous, Date.parse(previous.bucketStart), current);
+    addNoTradeBars(previous, Date.parse(previous.bucketStart), current,
+      step === 1000 || (previous.inProgress && previous.turnover != null));
   }
   return out;
 }

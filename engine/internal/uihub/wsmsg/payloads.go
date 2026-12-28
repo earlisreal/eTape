@@ -93,18 +93,19 @@ type SignificanceStatus struct {
 }
 
 type Bar struct {
-	SecondLive  bool    `json:"secondLive,omitempty"`
-	Symbol      string  `json:"symbol"`
-	Timeframe   string  `json:"timeframe"`
-	BucketStart string  `json:"bucketStart"`
-	O           float64 `json:"o"`
-	H           float64 `json:"h"`
-	L           float64 `json:"l"`
-	C           float64 `json:"c"`
-	V           float64 `json:"v"`
-	InProgress  bool    `json:"inProgress"`
-	Gap         bool    `json:"gap,omitempty"`
-	VolumeOnly  bool    `json:"volumeOnly,omitempty"`
+	SecondLive  bool     `json:"secondLive,omitempty"`
+	Symbol      string   `json:"symbol"`
+	Timeframe   string   `json:"timeframe"`
+	BucketStart string   `json:"bucketStart"`
+	O           float64  `json:"o"`
+	H           float64  `json:"h"`
+	L           float64  `json:"l"`
+	C           float64  `json:"c"`
+	V           float64  `json:"v"`
+	Turnover    *float64 `json:"turnover,omitempty"`
+	InProgress  bool     `json:"inProgress"`
+	Gap         bool     `json:"gap,omitempty"`
+	VolumeOnly  bool     `json:"volumeOnly,omitempty"`
 }
 
 type IndicatorPoint struct {

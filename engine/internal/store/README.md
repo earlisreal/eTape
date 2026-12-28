@@ -30,3 +30,7 @@ The Scanner saves one current-cycle checkpoint per Top Gainers or Top Losers
 panel in the scanner_boards table. The checkpoint records the filters and
 last confirmed quote of each admitted symbol. It is separate from Scanner
 History and is pruned as the trading cycle advances.
+
+The 10s, 1m and daily bar archives store nullable Dollar Turnover. Rows from
+earlier versions load with unknown turnover. Chart cache writes can fill the
+amount on a matching row with the same OHLCV and preserve fresher candle data.

@@ -1,10 +1,48 @@
 package store
 
 import (
+	"database/sql"
+	"path/filepath"
 	"testing"
 
 	"github.com/earlisreal/eTape/engine/internal/feed"
 )
+
+func TestLegacyArchiveRecoversTurnoverFromMatchingCache(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.db")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec("CREATE TABLE bars_1m (symbol TEXT, ts INTEGER, o REAL, h REAL, l REAL, c REAL, v INTEGER, PRIMARY KEY(symbol, ts)); " +
+		"INSERT INTO bars_1m VALUES ('US.AAPL', 1000, 2, 3, 2, 3, 300), ('US.AAPL', 2000, 3, 3, 3, 3, 10)")
+	closeErr := db.Close()
+	if err != nil || closeErr != nil {
+		t.Fatalf("prepare legacy archive: %v, close: %v", err, closeErr)
+	}
+	s, err := Open(Options{Path: path})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	const symbol = "US.AAPL"
+	before, err := s.ReadBars1m(symbol, 0, 3000)
+	if err != nil || len(before) != 2 || before[0].TurnoverKnown || before[1].TurnoverKnown {
+		t.Fatalf("legacy read: %+v, %v", before, err)
+	}
+	err = s.ArchiveMissingRange(symbol, "1m", 0, 3000, []feed.Bar{
+		{Symbol: symbol, BucketMs: 1000, O: 2, H: 3, L: 2, C: 3, Volume: 300, Turnover: 800, TurnoverKnown: true},
+		{Symbol: symbol, BucketMs: 2000, O: 3, H: 3, L: 3, C: 3, Volume: 9, Turnover: 27, TurnoverKnown: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := s.ReadBars1m(symbol, 0, 3000)
+	if err != nil || len(after) != 2 || !after[0].TurnoverKnown || after[0].Turnover != 800 ||
+		after[1].TurnoverKnown || after[1].Volume != 10 {
+		t.Fatalf("refreshed read: %+v, %v", after, err)
+	}
+}
 
 func TestArchive1mUpsertAndRead(t *testing.T) {
 	s := open(t)

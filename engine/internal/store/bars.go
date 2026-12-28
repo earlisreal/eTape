@@ -1,7 +1,9 @@
 package store
 
 import (
+	"database/sql"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -9,15 +11,15 @@ import (
 )
 
 const (
-	bar10sUpsertSQL        = `INSERT OR REPLACE INTO bars_10s (symbol, ts, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)`
-	bar1mUpsertSQL         = `INSERT OR REPLACE INTO bars_1m (symbol, ts, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)`
-	dailyUpsertSQL         = `INSERT OR REPLACE INTO bars_daily (symbol, ts, o, h, l, c, v) VALUES (?, ?, ?, ?, ?, ?, ?)`
-	bars10sSelectSQL       = `SELECT ts, o, h, l, c, v FROM bars_10s WHERE symbol=? AND ts>=? AND ts<=? ORDER BY ts`
-	bars1mSelectSQL        = `SELECT ts, o, h, l, c, v FROM bars_1m WHERE symbol=? AND ts>=? AND ts<=? ORDER BY ts`
-	recentBars1mSelectSQL  = `SELECT ts, o, h, l, c, v FROM bars_1m WHERE symbol=? ORDER BY ts DESC LIMIT ?`
-	recentBars10sSelectSQL = `SELECT ts, o, h, l, c, v FROM bars_10s WHERE symbol=? ORDER BY ts DESC LIMIT ?`
-	recentDailySelectSQL   = `SELECT ts, o, h, l, c, v FROM bars_daily WHERE symbol=? ORDER BY ts DESC LIMIT ?`
-	dailySelectSQL         = `SELECT ts, o, h, l, c, v FROM bars_daily WHERE symbol=? ORDER BY ts`
+	bar10sUpsertSQL        = `INSERT OR REPLACE INTO bars_10s (symbol, ts, o, h, l, c, v, turnover, gap) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	bar1mUpsertSQL         = `INSERT OR REPLACE INTO bars_1m (symbol, ts, o, h, l, c, v, turnover) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	dailyUpsertSQL         = `INSERT OR REPLACE INTO bars_daily (symbol, ts, o, h, l, c, v, turnover) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+	bars10sSelectSQL       = `SELECT ts, o, h, l, c, v, turnover, gap FROM bars_10s WHERE symbol=? AND ts>=? AND ts<=? ORDER BY ts`
+	bars1mSelectSQL        = `SELECT ts, o, h, l, c, v, turnover, 0 FROM bars_1m WHERE symbol=? AND ts>=? AND ts<=? ORDER BY ts`
+	recentBars1mSelectSQL  = `SELECT ts, o, h, l, c, v, turnover, 0 FROM bars_1m WHERE symbol=? ORDER BY ts DESC LIMIT ?`
+	recentBars10sSelectSQL = `SELECT ts, o, h, l, c, v, turnover, gap FROM bars_10s WHERE symbol=? ORDER BY ts DESC LIMIT ?`
+	recentDailySelectSQL   = `SELECT ts, o, h, l, c, v, turnover, 0 FROM bars_daily WHERE symbol=? ORDER BY ts DESC LIMIT ?`
+	dailySelectSQL         = `SELECT ts, o, h, l, c, v, turnover, 0 FROM bars_daily WHERE symbol=? ORDER BY ts`
 )
 
 // HasArchivedSymbol is a fast positive-only existence check. Archived market
@@ -50,10 +52,48 @@ type pruneResult struct {
 }
 
 func (o barOp) render() []pendingWrite {
-	return []pendingWrite{{
-		query: o.query,
-		args:  []any{o.b.Symbol, o.b.BucketMs, o.b.O, o.b.H, o.b.L, o.b.C, o.b.Volume},
-	}}
+	args := barWriteArgs(o.b)
+	if o.query == bar10sUpsertSQL {
+		args = append(args, o.b.Gap)
+	}
+	return []pendingWrite{{query: o.query, args: args}}
+}
+
+func barWriteArgs(b feed.Bar) []any {
+	var amount sql.NullFloat64
+	if b.TurnoverKnown && b.Turnover >= 0 && !math.IsInf(b.Turnover, 0) {
+		amount = sql.NullFloat64{Float64: b.Turnover, Valid: true}
+	}
+	return []any{b.Symbol, b.BucketMs, b.O, b.H, b.L, b.C, b.Volume, amount}
+}
+
+func migrateBarTurnover(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, table := range []string{"bars_10s", "bars_1m", "bars_daily"} {
+		var exists bool
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info(?) WHERE name = 'turnover')", table).Scan(&exists); err != nil {
+			return err
+		}
+		if !exists {
+			if _, err := tx.Exec("ALTER TABLE " + table + " ADD COLUMN turnover REAL"); err != nil {
+				return err
+			}
+		}
+	}
+	var hasGap bool
+	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('bars_10s') WHERE name = 'gap')").Scan(&hasGap); err != nil {
+		return err
+	}
+	if !hasGap {
+		if _, err := tx.Exec("ALTER TABLE bars_10s ADD COLUMN gap INTEGER NOT NULL DEFAULT 0"); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ArchiveBar10s upserts a finalized 10s bar. Idempotent by (symbol, ts).
@@ -134,9 +174,11 @@ func (s *Store) readBars(query string, args ...any) ([]feed.Bar, error) {
 	var out []feed.Bar
 	for rows.Next() {
 		b := feed.Bar{Symbol: symbol}
-		if err := rows.Scan(&b.BucketMs, &b.O, &b.H, &b.L, &b.C, &b.Volume); err != nil {
+		var amount sql.NullFloat64
+		if err := rows.Scan(&b.BucketMs, &b.O, &b.H, &b.L, &b.C, &b.Volume, &amount, &b.Gap); err != nil {
 			return nil, err
 		}
+		b.Turnover, b.TurnoverKnown = amount.Float64, amount.Valid
 		out = append(out, b)
 	}
 	return out, rows.Err()
@@ -172,10 +214,12 @@ func (s *Store) commitArchiveRange(op archiveRangeOp) error {
 		query = dailyUpsertSQL
 	}
 	if op.keepStored {
-		query = strings.Replace(query, "INSERT OR REPLACE", "INSERT", 1) + " ON CONFLICT(symbol,ts) DO NOTHING"
+		query = strings.Replace(query, "INSERT OR REPLACE", "INSERT", 1) + ` ON CONFLICT(symbol,ts) DO UPDATE SET turnover=excluded.turnover
+		WHERE turnover IS NULL AND excluded.turnover IS NOT NULL
+		AND o=excluded.o AND h=excluded.h AND l=excluded.l AND c=excluded.c AND v=excluded.v`
 	}
 	for _, b := range op.bars {
-		if _, err := tx.Exec(query, b.Symbol, b.BucketMs, b.O, b.H, b.L, b.C, b.Volume); err != nil {
+		if _, err := tx.Exec(query, barWriteArgs(b)...); err != nil {
 			_ = tx.Rollback()
 			return err
 		}

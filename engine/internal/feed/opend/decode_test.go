@@ -1,6 +1,7 @@
 package opend
 
 import (
+	"math"
 	"testing"
 
 	"google.golang.org/protobuf/proto"
@@ -64,7 +65,7 @@ func TestDecodeKLineNormalizesEndLabel(t *testing.T) {
 	if want := int64(1783022400_000 - 60_000); b.BucketMs != want {
 		t.Fatalf("1m BucketMs = %d, want %d (end label minus one span)", b.BucketMs, want)
 	}
-	if b.O != 308.75 || b.C != 308.63 || b.Volume != 12551689 {
+	if b.O != 308.75 || b.C != 308.63 || b.Volume != 12551689 || !b.TurnoverKnown || b.Turnover != 3.87e9 {
 		t.Fatalf("bar values wrong: %+v", b)
 	}
 
@@ -75,10 +76,24 @@ func TestDecodeKLineNormalizesEndLabel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if day.TurnoverKnown || day.Turnover != 0 {
+		t.Fatalf("omitted turnover: %+v", day)
+	}
 	if day.BucketMs != 1782964800_000 {
 		t.Fatalf("daily BucketMs shifted: %d", day.BucketMs) // day-labeled: no shift
 	}
 
+	k.Volume = proto.Int64(0)
+	k.Turnover = proto.Float64(0)
+	zero, err := decodeKLine("US.AAPL", k, feed.Res1m)
+	if err != nil || !zero.TurnoverKnown || zero.Turnover != 0 {
+		t.Fatalf("explicit zero: %+v, %v", zero, err)
+	}
+	k.Turnover = proto.Float64(math.NaN())
+	invalid, err := decodeKLine("US.AAPL", k, feed.Res1m)
+	if err != nil || invalid.TurnoverKnown || invalid.Turnover != 0 {
+		t.Fatalf("invalid turnover: %+v, %v", invalid, err)
+	}
 	if _, err := decodeKLine("US.AAPL", &qotcommon.KLine{}, feed.Res1m); err == nil {
 		t.Fatal("zero Timestamp must be a decode error, not a guess")
 	}
