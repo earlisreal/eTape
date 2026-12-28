@@ -2,13 +2,23 @@ import { useContext, useEffect, useState, useSyncExternalStore } from "react";
 import type { ScannerHistoryCursor, ScannerHistoryPage, ScannerHistoryRow, ScannerHistorySources } from "../../wire/contract";
 import { formatClock, formatPrice, quoteDecimals } from "../../render/format";
 import { bareSymbol } from "../exec/orderStatus";
-import { formatCompactShares, msUntilEtMidnight } from "../format";
+import { formatChangePct, formatCompactShares, msUntilEtMidnight } from "../format";
 import { ScannerHistorySourcesContext } from "../scannerHistorySources";
 import type { PanelProps } from "./registry";
 import "./scanner.css";
 
 const FIRST_PAGE: ScannerHistoryCursor[] = [];
-const COLUMNS = ["Time (ET)", "Symbol", "Price", "Float", "Session Vol", "TPM"];
+const COLUMNS = ["Time (ET)", "Symbol", "Price", "Change %", "Float", "Session Vol", "TPM"];
+const COLUMN_TITLES: Record<string, string> = {
+  "Change %": "Scanner change at the hit",
+  TPM: "Trades per minute near the hit",
+};
+
+function HistoryChangeCell({ value }: { value: number | null | undefined }) {
+  const change = value != null && Number.isFinite(value) ? value : null;
+  const direction = change === null ? "missing" : change > 0 ? "up" : change < 0 ? "down" : undefined;
+  return <td className="mono scanner-change" data-direction={direction}>{formatChangePct(change)}</td>;
+}
 
 function HistoryTradeRateCell({ row }: { row: ScannerHistoryRow }) {
   const seconds = row.tradeRateSeconds ?? 60;
@@ -144,7 +154,7 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
           <thead>
             <tr>
               {COLUMNS.map((label) => (
-                <th key={label} scope="col" title={label === "TPM" ? "Trades per minute near the hit" : undefined}
+                <th key={label} scope="col" title={COLUMN_TITLES[label]}
                   className={label === "Symbol" ? "col-head scanner-symbol" : "col-head"}>{label}</th>
               ))}
             </tr>
@@ -158,6 +168,7 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
                 <td className="mono">{formatClock(row.hitMs)}</td>
                 <td className="mono scanner-symbol">{bareSymbol(row.symbol)}</td>
                 <td className="mono">{row.price === null ? "—" : formatPrice(row.price, quoteDecimals(row.price, 2))}</td>
+                <HistoryChangeCell value={row.changePct} />
                 <td className="mono">{formatCompactShares(row.floatShares)}</td>
                 <td className="mono">{formatCompactShares(row.sessionVolume)}</td>
                 <HistoryTradeRateCell row={row} />

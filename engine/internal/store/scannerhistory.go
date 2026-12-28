@@ -9,14 +9,20 @@ import (
 	"github.com/earlisreal/eTape/engine/internal/uihub/wsmsg"
 )
 
-func migrateScannerTradeRate(db *sql.DB) error {
-	for _, column := range []string{"trades_per_min", "trade_rate_seconds", "trade_rate_sample_ms"} {
+func migrateScannerHistory(db *sql.DB) error {
+	columns := []struct{ name, sqlType string }{
+		{"trades_per_min", "INTEGER"},
+		{"trade_rate_seconds", "INTEGER"},
+		{"trade_rate_sample_ms", "INTEGER"},
+		{"change_pct", "REAL"},
+	}
+	for _, column := range columns {
 		var exists bool
-		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('scanner_history') WHERE name = ?)", column).Scan(&exists); err != nil {
+		if err := db.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('scanner_history') WHERE name = ?)", column.name).Scan(&exists); err != nil {
 			return err
 		}
 		if !exists {
-			if _, err := db.Exec("ALTER TABLE scanner_history ADD COLUMN " + column + " INTEGER"); err != nil {
+			if _, err := db.Exec("ALTER TABLE scanner_history ADD COLUMN " + column.name + " " + column.sqlType); err != nil {
 				return err
 			}
 		}
@@ -88,9 +94,9 @@ func (s *Store) commitScannerHistory(op scannerHistoryOp) ([]wsmsg.ScannerHistor
 				hit.TradesPerMin, hit.TradeRateSeconds, hit.TradeRateSampleMs, hit.WorkspaceID, hit.PanelID, hit.CycleStartMs, hit.Symbol, hit.HitMs)
 		} else {
 			result, err = tx.ExecContext(op.ctx, `INSERT INTO scanner_history
-			(workspace_id,panel_id,cycle_start_ms,hit_ms,hit_date,session,symbol,price,float_shares,session_volume,trades_per_min,trade_rate_seconds,trade_rate_sample_ms)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(workspace_id,panel_id,cycle_start_ms,symbol) DO NOTHING`,
-				hit.WorkspaceID, hit.PanelID, hit.CycleStartMs, hit.HitMs, hit.Date, hit.Session, hit.Symbol, hit.Price, hit.FloatShares, hit.SessionVolume, hit.TradesPerMin, hit.TradeRateSeconds, hit.TradeRateSampleMs)
+			(workspace_id,panel_id,cycle_start_ms,hit_ms,hit_date,session,symbol,price,change_pct,float_shares,session_volume,trades_per_min,trade_rate_seconds,trade_rate_sample_ms)
+			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(workspace_id,panel_id,cycle_start_ms,symbol) DO NOTHING`,
+				hit.WorkspaceID, hit.PanelID, hit.CycleStartMs, hit.HitMs, hit.Date, hit.Session, hit.Symbol, hit.Price, hit.ChangePct, hit.FloatShares, hit.SessionVolume, hit.TradesPerMin, hit.TradeRateSeconds, hit.TradeRateSampleMs)
 		}
 		if err != nil {
 			return nil, err
@@ -137,7 +143,7 @@ func (s *Store) ScannerHistorySources(ctx context.Context, workspaceID, first, t
 }
 
 func (s *Store) ScannerHistoryPage(ctx context.Context, args wsmsg.ScannerHistoryArgs) ([]wsmsg.ScannerHistoryRow, error) {
-	query := `SELECT id,hit_ms,session,symbol,price,float_shares,session_volume,trades_per_min,COALESCE(trade_rate_seconds,0),COALESCE(trade_rate_sample_ms,0) FROM scanner_history
+	query := `SELECT id,hit_ms,session,symbol,price,change_pct,float_shares,session_volume,trades_per_min,COALESCE(trade_rate_seconds,0),COALESCE(trade_rate_sample_ms,0) FROM scanner_history
 		WHERE workspace_id = ? AND panel_id = ? AND hit_date = ?`
 	params := []any{args.WorkspaceID, args.PanelID, args.Date}
 	if args.Before != nil {
@@ -152,7 +158,7 @@ func (s *Store) ScannerHistoryPage(ctx context.Context, args wsmsg.ScannerHistor
 	out := []wsmsg.ScannerHistoryRow{}
 	for rows.Next() {
 		var row wsmsg.ScannerHistoryRow
-		if err := rows.Scan(&row.ID, &row.HitMs, &row.Session, &row.Symbol, &row.Price, &row.FloatShares, &row.SessionVolume, &row.TradesPerMin, &row.TradeRateSeconds, &row.TradeRateSampleMs); err != nil {
+		if err := rows.Scan(&row.ID, &row.HitMs, &row.Session, &row.Symbol, &row.Price, &row.ChangePct, &row.FloatShares, &row.SessionVolume, &row.TradesPerMin, &row.TradeRateSeconds, &row.TradeRateSampleMs); err != nil {
 			return nil, err
 		}
 		out = append(out, row)

@@ -14,9 +14,10 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
   const olderDate = "2026-12-03";
   const hit: ScannerHistoryRow = {
     id: 1, hitMs: Date.parse(`${date}T14:42:18Z`), session: "rth", symbol: "US.XYZ",
-    price: 0.386, floatShares: null, sessionVolume: 0, tradesPerMin: 0,
+    price: 0.386, changePct: 12.5, floatShares: null, sessionVolume: 0, tradesPerMin: 0,
   };
-  const olderHit = { ...hit, id: 3, hitMs: Date.parse(`${olderDate}T13:42:18Z`), session: "premarket" };
+  const olderHit = { ...hit, id: 3, hitMs: Date.parse(`${olderDate}T13:42:18Z`), session: "premarket", changePct: undefined };
+  const flatHit = { ...hit, id: 4, symbol: "US.FLAT", hitMs: hit.hitMs - 1_000, changePct: 0 };
   let rows = [hit];
   let send: (message: object) => void = () => { throw new Error("Scanner connection missing"); };
   const publish = () => send({ kind: "delta", topic: "scanner.history.changed",
@@ -47,7 +48,7 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
     });
     socket.onMessage((raw) => {
       const message = JSON.parse(raw.toString()) as ClientMessage;
-      const args = "args" in message ? message.args as { key?: string; date?: string; value?: Workspace } : undefined;
+      const args = "args" in message ? message.args as { key?: string; date?: string; before?: unknown; value?: Workspace } : undefined;
       if (message.kind === "command" && message.name === "GetConfig" && args?.key === `workspace.${workspace}`) {
         socket.send(JSON.stringify({ kind: "ack", corrId: message.corrId, status: "accepted", value: saved }));
       } else if (message.kind === "command" && message.name === "SetConfig" && args?.key === `workspace.${workspace}` && args.value) {
@@ -58,8 +59,9 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
           sources: [{ panelId: sourcePanel, lastDate: date }], firstDate: "2026-11-01", today: date,
         } }));
       } else if (message.kind === "query" && message.name === "QueryScannerHistory") {
-        const historyRows = args?.date === date ? rows : args?.date === olderDate ? [olderHit] : [];
-        socket.send(JSON.stringify({ kind: "result", corrId: message.corrId, payload: { rows: historyRows } }));
+        const historyRows = args?.date === date ? (args.before ? [flatHit] : rows) : args?.date === olderDate ? [olderHit] : [];
+        const next = args?.date === date && !args.before ? { hitMs: hit.hitMs, id: hit.id } : undefined;
+        socket.send(JSON.stringify({ kind: "result", corrId: message.corrId, payload: { rows: historyRows, next } }));
       } else {
         server.send(raw);
       }
@@ -76,19 +78,27 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
   const liveRow = (panel: string) => page.locator(`[data-following-panel="${panel}"][data-following-symbol="${hit.symbol}"]`);
   const history = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: /^Time \(ET\)$/i }) });
   const headers = history.getByRole("columnheader");
-  await expect(headers).toHaveText(["Time (ET)", "Symbol", "Price", "Float", "Session Vol", "TPM"], { ignoreCase: true });
+  await expect(headers).toHaveText(["Time (ET)", "Symbol", "Price", "Change %", "Float", "Session Vol", "TPM"], { ignoreCase: true });
+  await expect(headers.nth(3)).toHaveAttribute("title", "Scanner change at the hit");
   await expect(headers.first()).toHaveCSS("text-transform", "uppercase");
   const first = history.getByRole("row").filter({ hasText: "XYZ" });
-  await expect(first.getByRole("cell")).toHaveCount(6);
+  await expect(first.getByRole("cell")).toHaveCount(7);
+  const firstChange = first.getByRole("cell").nth(3);
+  await expect(firstChange).toHaveText("+12.5%");
+  await expect(firstChange).toHaveAttribute("data-direction", "up");
   await expect(first).toContainText("09:42:18");
   await expect(first).toContainText("0.386");
   await expect(first).toContainText("—");
   await expect(first.getByRole("cell").last()).toHaveText("0");
-  const newHit = { ...hit, id: 2, symbol: "US.AMA", hitMs: hit.hitMs + 1_000, tradesPerMin: undefined };
+  const newHit = { ...hit, id: 2, symbol: "US.AMA", hitMs: hit.hitMs + 1_000, changePct: -4.2, tradesPerMin: undefined };
   rows = [newHit, hit];
   publish();
   const newRate = page.getByRole("row").filter({ hasText: "AMA" }).getByRole("cell").last();
   await expect(newRate).toHaveText("—");
+  const latest = history.getByRole("row").nth(1);
+  await expect(latest.getByRole("cell").nth(1)).toHaveText("AMA");
+  await expect(latest.getByRole("cell").nth(3)).toHaveText("−4.2%");
+  await expect(latest.getByRole("cell").nth(3)).toHaveAttribute("data-direction", "down");
   rows = [{ ...newHit, tradesPerMin: 24, tradeRateSeconds: 10, tradeRateSampleMs: newHit.hitMs + 10_000 }, hit];
   publish();
   await expect(newRate).toHaveText("~24");
@@ -98,6 +108,22 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
     sendRank(panel);
     sendHit(panel);
   }
+  await sourceTab.click();
+  await expect(liveRow(sourcePanel).getByText("+12.0%", { exact: true })).toBeVisible();
+  await historyTab.click();
+  await expect(firstChange).toHaveText("+12.5%");
+  const results = history.locator("..");
+  await results.evaluate((element) => { element.style.width = "180px"; });
+  await firstChange.scrollIntoViewIfNeeded();
+  await expect(firstChange).toBeInViewport();
+  await expect.poll(() => results.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await results.evaluate((element) => { element.style.removeProperty("width"); });
+  await page.getByRole("button", { name: "Older", exact: true }).click();
+  const flatChange = history.getByRole("row").filter({ hasText: "FLAT" }).getByRole("cell").nth(3);
+  await expect(flatChange).toHaveText("0.0%");
+  await expect(flatChange).not.toHaveAttribute("data-direction", /./);
+  await page.getByRole("button", { name: "Newer", exact: true }).click();
+  await expect(firstChange).toHaveText("+12.5%");
   await first.click();
   await expect(first).toHaveAttribute("aria-selected", "true");
   await sourceTab.click();
@@ -116,6 +142,7 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
   await historyTab.click();
   await page.getByLabel("History date (ET)").fill(olderDate);
   await expect(first).toContainText("08:42:18");
+  await expect(firstChange).toHaveText("—");
   await first.press("Enter");
   await sourceTab.click();
   await expect(liveRow(sourcePanel)).toBeVisible();

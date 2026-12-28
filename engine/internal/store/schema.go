@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS scanner_history (
  session TEXT NOT NULL,
  symbol TEXT NOT NULL,
  price REAL,
+ change_pct REAL,
  float_shares REAL,
  session_volume INTEGER,
  trades_per_min INTEGER,

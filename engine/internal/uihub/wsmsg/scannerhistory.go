@@ -6,6 +6,7 @@ type ScannerHistoryRow struct {
 	Session           string   `json:"session"`
 	Symbol            string   `json:"symbol"`
 	Price             *float64 `json:"price" tstype:"number | null,required"`
+	ChangePct         *float64 `json:"changePct" tstype:"number | null,required"`
 	FloatShares       *float64 `json:"floatShares" tstype:"number | null,required"`
 	SessionVolume     *int64   `json:"sessionVolume" tstype:"number | null,required"`
 	TradesPerMin      *int     `json:"tradesPerMin,omitempty"`

@@ -11,13 +11,28 @@ import (
 )
 
 func TestScannerHistoryKeepsFirstHitAndReopens(t *testing.T) {
+	for _, hasTPM := range []bool{false, true} {
+		name := "before TPM"
+		if hasTPM {
+			name = "with TPM"
+		}
+		t.Run(name, func(t *testing.T) { testScannerHistoryKeepsFirstHitAndReopens(t, hasTPM) })
+	}
+}
+
+func testScannerHistoryKeepsFirstHitAndReopens(t *testing.T, hasTPM bool) {
+	t.Helper()
 	ctx := context.Background()
 	options := Options{Path: filepath.Join(t.TempDir(), "history.db")}
 	legacy, err := sql.Open("sqlite", options.Path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := legacy.Exec(strings.Replace(schemaSQL, " trades_per_min INTEGER,\n trade_rate_seconds INTEGER,\n trade_rate_sample_ms INTEGER,\n", "", 1)); err != nil {
+	legacySchema := strings.Replace(schemaSQL, " change_pct REAL,\n", "", 1)
+	if !hasTPM {
+		legacySchema = strings.Replace(legacySchema, " trades_per_min INTEGER,\n trade_rate_seconds INTEGER,\n trade_rate_sample_ms INTEGER,\n", "", 1)
+	}
+	if _, err := legacy.Exec(legacySchema); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := legacy.Exec("INSERT INTO scanner_history(workspace_id,panel_id,cycle_start_ms,hit_ms,hit_date,session,symbol) VALUES ('main','scanner-a',10,19,'2026-12-04','rth','US.OLD')"); err != nil {
@@ -32,9 +47,10 @@ func TestScannerHistoryKeepsFirstHitAndReopens(t *testing.T) {
 	}
 	zero := int64(0)
 	zeroRate := 0
+	change, flat, replacement := -4.25, 0.0, 12.5
 	hit := ScannerHistoryHit{
 		ScannerHistoryChanged: wsmsg.ScannerHistoryChanged{WorkspaceID: "main", PanelID: "scanner-a", Date: "2026-12-04"},
-		ScannerHistoryRow:     wsmsg.ScannerHistoryRow{HitMs: 20, Symbol: "US.XYZ", Session: "rth", SessionVolume: &zero, TradesPerMin: &zeroRate},
+		ScannerHistoryRow:     wsmsg.ScannerHistoryRow{HitMs: 20, Symbol: "US.XYZ", Session: "rth", ChangePct: &change, SessionVolume: &zero, TradesPerMin: &zeroRate},
 		CycleStartMs:          10,
 	}
 	if changed, err := db.WriteScannerHistory(ctx, []ScannerHistoryHit{hit}, ""); err != nil || len(changed) != 1 {
@@ -42,17 +58,20 @@ func TestScannerHistoryKeepsFirstHitAndReopens(t *testing.T) {
 	}
 	hit.SessionVolume = nil
 	hit.TradesPerMin = nil
+	hit.ChangePct = &replacement
 	if changed, err := db.WriteScannerHistory(ctx, []ScannerHistoryHit{hit}, ""); err != nil || len(changed) != 0 {
 		t.Fatalf("repeat write: %v, %v", changed, err)
 	}
 	late := hit
 	late.Symbol = "US.LATE"
 	late.HitMs = 18
+	late.ChangePct = &flat
 	lateRate := 24
 	if _, err := db.WriteScannerHistory(ctx, []ScannerHistoryHit{late}, ""); err != nil {
 		t.Fatal(err)
 	}
 	late.TradesPerMin = &lateRate
+	late.ChangePct = &replacement
 	late.TradeRateSeconds = 10
 	late.TradeRateSampleMs = 10_018
 	if changed, err := db.WriteScannerHistory(ctx, []ScannerHistoryHit{late}, ""); err != nil || len(changed) != 1 {
@@ -77,6 +96,10 @@ func TestScannerHistoryKeepsFirstHitAndReopens(t *testing.T) {
 	}
 	if rate := rows[2]; rate.TradesPerMin == nil || *rate.TradesPerMin != 24 || rate.TradeRateSeconds != 10 || rate.TradeRateSampleMs != 10_018 {
 		t.Fatalf("reopened late rate: %+v", rate)
+	}
+	if rows[0].ChangePct == nil || *rows[0].ChangePct != change || rows[1].ChangePct != nil ||
+		rows[2].ChangePct == nil || *rows[2].ChangePct != flat {
+		t.Fatalf("expected original, missing, and zero change after reopen, got %+v", rows)
 	}
 	if _, err := db.WriteScannerHistory(ctx, nil, "2026-12-05"); err != nil {
 		t.Fatal(err)

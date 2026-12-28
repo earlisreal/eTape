@@ -3,6 +3,7 @@ package scan
 import (
 	"context"
 	"errors"
+	"math"
 	"reflect"
 	"testing"
 	"time"
@@ -67,8 +68,32 @@ func TestManagedRelativeVolumeFilterWarmsBeforeAdmission(t *testing.T) {
 	clk.Advance(3 * time.Second)
 	p.pollOnce(context.Background(), clk.Now())
 	if len(history) != 1 || history[0].Symbol != rows[0].Symbol ||
-		history[0].Price == nil || *history[0].Price != *rows[0].Last {
-		t.Fatalf("expected one hit after empty baseline, with the admitted price, got %+v", history)
+		history[0].Price == nil || *history[0].Price != *rows[0].Last ||
+		history[0].ChangePct == nil || *history[0].ChangePct != 12.5 {
+		t.Fatalf("expected one hit after empty baseline, with the admitted price and change, got %+v", history)
+	}
+}
+
+func TestScannerHistoryCopiesFiniteChanges(t *testing.T) {
+	at := et(2026, 7, 8, 10, 0)
+	negative, zero, nan, inf := -4.25, 0.0, math.NaN(), math.Inf(1)
+	for _, tc := range []struct {
+		name         string
+		change, want *float64
+	}{
+		{"negative", &negative, &negative},
+		{"zero", &zero, &zero},
+		{"missing", nil, nil},
+		{"NaN", &nan, nil},
+		{"infinite", &inf, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := []wsmsg.ScannerRow{{Symbol: "US.A", ChangePct: tc.change}}
+			hits := appendHistoryRows(nil, rows, map[string]bool{"US.A": true}, "main/scanner-a", "rth", at, session.TradingCycleStart(at))
+			if len(hits) != 1 || !reflect.DeepEqual(hits[0].ChangePct, tc.want) {
+				t.Fatalf("expected one hit with change %v, got %+v", tc.name, hits)
+			}
+		})
 	}
 }
 

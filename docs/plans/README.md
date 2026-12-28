@@ -10,6 +10,8 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Capture Change % in Scanner History](2026-12-29-scanner-history-change-pct.md)
+
 - [Monitoring chart ranks and Main shortcut](2026-12-28-monitoring-following-rank-shortcut.md)
 - [Dollar Turnover in stock chart legends](2026-12-28-chart-bar-turnover.md)
 

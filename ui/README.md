@@ -141,8 +141,10 @@ with the same button. Refresh is disabled during the closed-market preview.
 
 Add **Scanner History** to review when a symbol first appeared on one
 Scanner Board. Choose a Scanner from the workspace and a New York date.
-The newest hits are first, with the hit time, price, float, and session volume
-as they appeared at the hit. Missing values appear as dashes. Double-click a
+The newest hits are first, with the hit time, price, Change %, float, and
+session volume as they appeared at the hit. Change % uses the source Scanner's
+session-aware value and stays fixed as prices move. Missing values, including
+Change % on older hits, appear as dashes. Double-click a
 row or press Enter on it to load its symbol into the panel's Link Group and
 clear the symbol's current amber highlight in the selected Scanner. Opening
 a row from an earlier date also clears the current highlight. Single-click

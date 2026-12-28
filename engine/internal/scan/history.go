@@ -3,6 +3,7 @@ package scan
 import (
 	"context"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -29,6 +30,10 @@ func appendHistoryRows(out []store.ScannerHistoryHit, rows []wsmsg.ScannerRow, a
 		if row.Last != nil && finitePositive(*row.Last) {
 			value := *row.Last
 			hit.Price = &value
+		}
+		if row.ChangePct != nil && !math.IsNaN(*row.ChangePct) && !math.IsInf(*row.ChangePct, 0) {
+			value := *row.ChangePct
+			hit.ChangePct = &value
 		}
 		if row.FloatShares != nil && finiteNonNegative(*row.FloatShares) {
 			value := *row.FloatShares

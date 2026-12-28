@@ -1459,6 +1459,7 @@ export interface ScannerHistoryRow {
   session: string;
   symbol: string;
   price: number | null;
+  changePct: number | null;
   floatShares: number | null;
   sessionVolume: number | null;
   tradesPerMin?: number /* int */;

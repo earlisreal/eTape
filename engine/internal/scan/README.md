@@ -64,7 +64,9 @@ first available reading sampled within 60 seconds after the hit. The tooltip
 shows the time of a later sample in ET.
 
 Scanner History captures new Scanner Board admissions in the engine, with
-the admission timestamp, session, Last, Float, and Session Volume. Creating,
+the admission timestamp, session, Last, Change %, Float, and Session Volume.
+Change % is the Scanner row's session-aware value at admission and stays
+fixed as the board updates. Older entries show a dash for Change %. Creating,
 resuming, or changing a Scanner seeds the first successful discovery silently.
 Earlier-session recovery rows and closed-market rows are excluded. Each Scanner
 can record a symbol once per scheduled NYSE-close cycle. The new after-hours

@@ -84,9 +84,9 @@ func Open(opt Options) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: migrate: %w", err)
 	}
-	if err := migrateScannerTradeRate(db); err != nil {
+	if err := migrateScannerHistory(db); err != nil {
 		_ = db.Close()
-		return nil, fmt.Errorf("store: migrate Scanner History trade rate: %w", err)
+		return nil, fmt.Errorf("store: migrate Scanner History: %w", err)
 	}
 	if err := migrateBarTurnover(db); err != nil {
 		_ = db.Close()
