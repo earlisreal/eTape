@@ -32,6 +32,7 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
   const [savedSource, setSavedSource] = useState(() =>
     typeof config.settings.scannerHistoryPanelId === "string" ? config.settings.scannerHistoryPanelId : "");
   const source = savedSource || (live.length === 1 ? live[0].id : "");
+  const scannerId = `${workspaceId}/${source}`;
   const activeSource = live.some((item) => item.id === source);
   const archivedSource = sources?.sources?.some((item) => item.panelId === source) ?? false;
   const date = pickedDate || sources?.today || "";
@@ -43,7 +44,7 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
   const liveSignature = JSON.stringify(live);
   const status = useSyncExternalStore(
     (listener) => stores.scanner.subscribe(listener),
-    () => stores.scanner.currentView(`${workspaceId}/${source}`).status,
+    () => stores.scanner.currentView(scannerId).status,
   );
 
   useEffect(() => commands.onState?.((state) => setConnected(state === "open")), [commands]);
@@ -110,6 +111,13 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
     onConfigChange({ scannerHistoryPanelId: value });
     changePage([]);
   };
+  const openSymbol = (symbol: string) => {
+    if (activeSource) {
+      const { session } = stores.scanner.currentView(scannerId);
+      if (session) stores.scanner.markSeen(session, symbol, scannerId);
+    }
+    linkGroups.focus((group === undefined ? config.group : group) ?? "green", symbol);
+  };
 
   const archive = (sources?.sources ?? []).filter((item) => !live.some((entry) => entry.id === item.panelId));
   const sourceAvailable = activeSource || archivedSource;
@@ -145,8 +153,8 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
             {!sourceAvailable || !result?.rows?.length ? <tr className="scanner-empty"><td colSpan={COLUMNS.length}>{message}</td></tr>
               : result.rows.map((row) => <tr key={row.id} className={selected === row.id ? "scanner-selected" : ""}
                 aria-selected={selected === row.id} tabIndex={0} onClick={() => setSelected(row.id)}
-                onDoubleClick={() => linkGroups.focus((group === undefined ? config.group : group) ?? "green", row.symbol)}
-                onKeyDown={(event) => { if (event.key === "Enter") linkGroups.focus((group === undefined ? config.group : group) ?? "green", row.symbol); }}>
+                onDoubleClick={() => openSymbol(row.symbol)}
+                onKeyDown={(event) => { if (event.key === "Enter") openSymbol(row.symbol); }}>
                 <td className="mono">{formatClock(row.hitMs)}</td>
                 <td className="mono scanner-symbol">{bareSymbol(row.symbol)}</td>
                 <td className="mono">{row.price === null ? "—" : formatPrice(row.price, quoteDecimals(row.price, 2))}</td>
