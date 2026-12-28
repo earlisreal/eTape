@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useTheme } from "./ThemeProvider";
 import type { AppInfo } from "../wire/contract";
+import chartNotice from "./lightweight-charts-NOTICE.txt?raw";
 
 type AboutCommands = { sendQuery?: (name: string, args: unknown) => Promise<unknown> };
 
@@ -32,6 +33,13 @@ export function AboutSection({ commands }: { commands: AboutCommands }): JSX.Ele
         <span style={{ color: palette.textMuted }}>Version</span>
         <span>{version ?? "Loading…"}</span>
       </div>
+      <section aria-label="Third-party software" style={{ marginTop: 20, fontSize: 12 }}>
+        <h4 className="col-head serif">Third-party software</h4>
+        <div style={{ whiteSpace: "pre-line" }}>{chartNotice.trim().replace("https://www.tradingview.com/", "").trim()}</div>
+        <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer">TradingView</a>
+        {" · "}
+        <a href="/licenses/lightweight-charts-LICENSE.txt" target="_blank" rel="noreferrer">Apache License 2.0</a>
+      </section>
     </div>
   );
 }

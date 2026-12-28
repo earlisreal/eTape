@@ -30,6 +30,7 @@ import { isIntradayTimeframe, latestEligibleCountdownBar } from "../../render/ch
 import { formatPrice, formatStockChartPrice, marketPriceDecimals } from "../../render/format";
 import type { Palette } from "../../render/palette";
 import { useTheme } from "../ThemeProvider";
+import { ChartRank } from "../MonitoringRanks";
 import { useChartPreferences } from "../ChartPreferencesProvider";
 import { useOptionalOrderConfig } from "../exec/useOrderConfig";
 import { ChartOrderMarkers } from "./tv/ChartOrderMarkers";
@@ -342,7 +343,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     }
     if (!host) return;
     viewportModeRef.current = "live";
-    const chart = createChart(host, { width, height });
+    const chart = createChart(host, { width, height, layout: { attributionLogo: false } });
     positionOrderPillLayer(host);
     // Right-edge pan cap: LWC has no native "capped but non-zero" right-edge option
     // (fixRightEdge hardcodes the margin to 0 — see chartTheme's rightOffset comment),
@@ -1489,6 +1490,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
           fontSize: 11, pointerEvents: "none",
         }}>{secondStatus}</span>}
         {chartSymbol ? <>
+          {group === null && <ChartRank panel={config.id} symbol={chartSymbol} />}
           {drawingToolsVisible && <TVDrawingRail chrome={chrome} activeTool={activeTool} hideAll={hideAll} symbol={chartSymbol}
             alertArmed={alertArmed} onAlertTool={()=>{setAlertArmed(v=>!v);setActiveTool("select");interactionRef.current?.setTool("select");}}
             stylesReady={drawingStylesReady}

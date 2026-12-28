@@ -14,7 +14,7 @@ const sw = (g: Exclude<LinkGroup, null>, p: Palette): string =>
 // Popover opened from a panel's ledger-header swatch button (PanelFrame). Picking
 // a group re-links the panel to that group's shared symbol; "Pinned" detaches it
 // to its own settings.symbol. Click outside or Escape dismisses without a pick.
-export function GroupPicker({ group, onPick, onClose, anchor }: { group: LinkGroup; onPick: (g: LinkGroup) => void; onClose: () => void; anchor?: HTMLElement | null }): JSX.Element | null {
+export function GroupPicker({ group, onPick, onClose, anchor, mainDestination = false }: { group: LinkGroup; onPick: (g: LinkGroup) => void; onClose: () => void; anchor?: HTMLElement | null; mainDestination?: boolean }): JSX.Element | null {
   const { palette } = useTheme();
   const ref = useRef<HTMLDivElement>(null);
   useDismissibleLayer(ref, onClose, { anchor: anchor ?? null });
@@ -33,19 +33,19 @@ export function GroupPicker({ group, onPick, onClose, anchor }: { group: LinkGro
     width: "100%", border: 0, background: sel ? palette.surface : "transparent", fontWeight: sel ? 600 : 400 });
   const hover = (sel: boolean) => ({ background: sel ? palette.surface : "rgba(154,106,27,.06)" });
   const picker = (
-    <div ref={ref} className="popover" role="dialog" aria-label="Link group" style={anchor ? { position: "fixed", top: position?.top ?? 0, left: position?.left ?? 0, width: WIDTH, zIndex: 10001 } : { top: 26, left: 6, width: WIDTH }}>
-      <div className="col-head" style={{ marginBottom: 6 }}>Follows</div>
+    <div ref={ref} className="popover" role="dialog" aria-label={mainDestination ? "Main Link Group" : "Link group"} style={anchor ? { position: "fixed", top: position?.top ?? 0, left: position?.left ?? 0, width: WIDTH, zIndex: 10001 } : { top: 26, left: 6, width: WIDTH }}>
+      <div className="col-head" style={{ marginBottom: 6 }}>{mainDestination ? "Main Link Group" : "Follows"}</div>
       {GROUPS.map((g) => (
         <Button key={g} aria-pressed={group === g} style={row(group === g)} hoverStyle={hover(group === g)} onClick={() => { onPick(g); onClose(); }}>
           <span style={{ width: 10, height: 10, borderRadius: 2, background: sw(g, palette) }} /> {g[0].toUpperCase() + g.slice(1)} group
         </Button>
       ))}
-      <Button aria-pressed={group === null} style={row(group === null)} hoverStyle={hover(group === null)} onClick={() => { onPick(null); onClose(); }}>
+      {!mainDestination && <><Button aria-pressed={group === null} style={row(group === null)} hoverStyle={hover(group === null)} onClick={() => { onPick(null); onClose(); }}>
         <span style={{ width: 10, height: 10, borderRadius: 2, border: `1.5px solid ${palette.textMuted}` }} /> Pinned — own symbol
       </Button>
       <div style={{ fontSize: 10, color: palette.textMuted, marginTop: 6, borderTop: `1px solid ${palette.border}`, paddingTop: 6, lineHeight: 1.4 }}>
         Panels in the same group load the same symbol together.
-      </div>
+      </div></>}
     </div>
   );
   return anchor ? (position ? createPortal(picker, document.body) : null) : picker;

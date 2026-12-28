@@ -10,6 +10,7 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Monitoring chart ranks and Main shortcut](2026-12-28-monitoring-following-rank-shortcut.md)
 - [Dollar Turnover in stock chart legends](2026-12-28-chart-bar-turnover.md)
 
 - [Refresh the Windows startup splash](2026-12-28-windows-startup-splash.md)

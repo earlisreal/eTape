@@ -31,8 +31,15 @@ export class ScannerStore extends ReactStore<ScannerState> {
   private readonly unseen = new Map<string, Set<string>>();
   private readonly emittedHits = new Map<string, Set<string>>();
   private readonly refreshedSessions = new Set<string>();
+  private readonly receivedSessions = new Set<string>();
   private readonly hitListeners = new Map<string, Set<(symbol: string) => void>>();
   constructor() { super({ sessions: {} }); }
+
+  disconnect(): void { this.receivedSessions.clear(); }
+
+  receivedRank(scannerId: string, session: ScannerSession | null): boolean {
+    return session !== null && this.receivedSessions.has(`${scannerId}/${session}`);
+  }
 
   onNewHit(cb: (symbol: string) => void, scannerId = LEGACY_SCANNER): () => void {
     let listeners = this.hitListeners.get(scannerId);
@@ -68,12 +75,14 @@ export class ScannerStore extends ReactStore<ScannerState> {
       for (const key of this.unseen.keys()) if (key.startsWith(prefix)) this.unseen.delete(key);
       for (const key of this.emittedHits.keys()) if (key.startsWith(prefix)) this.emittedHits.delete(key);
       for (const key of this.refreshedSessions) if (key.startsWith(prefix)) this.refreshedSessions.delete(key);
+      for (const key of this.receivedSessions) if (key.startsWith(prefix)) this.receivedSessions.delete(key);
       this.set({ sessions });
       return;
     }
     const session = (payload.session || m.key?.split("/").at(-1) || "premarket") as ScannerSession;
     const { refreshedAt, discoveryAt, status, rows, filters, baseline, sessionAt, quietSymbols } = payload;
     const boardSession = `${scannerId}/${session}`;
+    this.receivedSessions.add(boardSession);
     const known = this.setFor(this.known, boardSession);
     const unseen = this.setFor(this.unseen, boardSession);
     const previous = this.getSnapshot().sessions[boardSession];

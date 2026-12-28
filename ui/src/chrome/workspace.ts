@@ -13,6 +13,8 @@ export interface ScannerSyncConfig {
   sourceWorkspaceId?: string;
   sourcePanelId?: string;
   watchlistPage?: number | undefined;
+  watchlistPanelId?: string | undefined;
+  mainGroup?: Exclude<LinkGroup, null> | undefined;
 }
 export const WORKSPACE_LAYOUT_VERSION = 8;
 export const MONITORING_WORKSPACE_ID = "monitoring";

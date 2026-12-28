@@ -23,6 +23,7 @@ export interface WatchlistFollowingPage {
 
 export interface ScannerSyncPlan {
   patches: Array<{ slotId: string; symbol: string }>;
+  ranks?: ReadonlyArray<readonly [string, number]>;
   status: ScannerSyncStatus;
   watchlistPage?: WatchlistFollowingPage;
 }
@@ -147,6 +148,7 @@ export function planScannerSync(input: ScannerSyncPlanInput): ScannerSyncPlan {
 
   return {
     patches,
+    ranks: relevant.map((symbol, index) => [symbol, first + index + 1]),
     ...(followingWatchlist ? { watchlistPage: { number: pageNumber, count: pageCount } } : {}),
     status: {
       kind: relevant.length < targetCount ? "incomplete" : "following",

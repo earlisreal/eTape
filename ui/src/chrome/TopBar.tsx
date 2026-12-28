@@ -57,6 +57,7 @@ export interface TopBarProps {
   windowId?: string;
   exec?: ExecStore;
   chartRisk?: React.ReactNode;
+  monitoringMainGroup?: React.ReactNode;
   following?: {
     enabled: boolean;
     source: string | undefined;
@@ -220,6 +221,7 @@ export function TopBar(p: TopBarProps): JSX.Element {
           {following.source ? ` · ${following.source}` : " · Choose source"}
           {!following.enabled && following.source ? " · Off" : ""}
         </Button>}
+        {p.monitoringMainGroup}
         {watchlistPage && <div role="group" aria-label="Watchlist pages"
           style={{ display: "inline-flex", alignItems: "center", gap: 4, whiteSpace: "nowrap" }}>
           <Button iconOnly aria-label="Previous Watchlist page" title="Previous Watchlist page"

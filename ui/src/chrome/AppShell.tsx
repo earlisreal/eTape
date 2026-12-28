@@ -30,6 +30,10 @@ import { VenueSetupPrompt } from "./VenueSetupPrompt";
 import { OpenSettingsProvider } from "./OpenSettingsContext";
 import { useDismissibleLayer } from "./controls/useDismissibleLayer";
 import { useTheme } from "./ThemeProvider";
+import { Button } from "./controls/Button";
+import { GroupPicker } from "./GroupPicker";
+import { mainGroupColor, MonitoringRanks, type RankSource } from "./MonitoringRanks";
+import { isMainGroup, listenForMainLoads, loadInMain, useMonitoringSource } from "./monitoringNavigation";
 import { useToasts } from "./Toast";
 import { useOrderCommands } from "./exec/useOrderCommands";
 import { useOrderConfig } from "./exec/useOrderConfig";
@@ -180,7 +184,11 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
   // venue-setup prompt's pattern above (see readAlpacaHintHidden for the
   // permanent flag).
   const [alpacaHintSessionDismissed, setAlpacaHintSessionDismissed] = useState(false);
-  const { mode } = useTheme();
+  const { mode, palette } = useTheme();
+  const builtInMonitoring = workspaceName === MONITORING_WORKSPACE_ID;
+  const mainGroup = isMainGroup(syncConfig?.mainGroup) ? syncConfig.mainGroup : null;
+  const [mainPickerOpen, setMainPickerOpen] = useState(false);
+  const mainPickerAnchor = useRef<HTMLButtonElement>(null);
   const toast = useToasts();
   const oc = useOrderCommands(commands, stores.exec, toast);
   const orderConfig = useOrderConfig();
@@ -269,11 +277,14 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
       sourceWorkspaceId: workspaceName,
       sourcePanelId: panelId,
       watchlistPage: current?.watchlistPage,
+      mainGroup: current?.mainGroup,
+      watchlistPanelId: current?.watchlistPanelId,
     }));
   }, [updateFollowing, workspaceName]);
-  const selectWatchlistSource = useCallback(() => {
-    updateFollowing((current) => ({ enabled: true, sourceKind: "watchlist", watchlistPage: current?.watchlistPage }));
-  }, [updateFollowing]);
+  const selectWatchlistSource = useCallback((panelId: string) => {
+    updateFollowing((current) => ({ enabled: true, sourceKind: "watchlist", watchlistPage: current?.watchlistPage,
+      mainGroup: current?.mainGroup, watchlistPanelId: builtInMonitoring ? panelId : undefined }));
+  }, [builtInMonitoring, updateFollowing]);
   const toggleFollowing = useCallback(() => {
     updateFollowing((current) => current && { ...current, enabled: !current.enabled });
   }, [updateFollowing]);
@@ -835,26 +846,108 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
     scannerPlanTimerRef.current = null;
     pendingScannerPlanRef.current = null;
   }, [workspaceName]);
+  const watchlistPanel = ws?.panels.find((panel) => panel.panelId === "watchlist" && panel.id === syncConfig?.watchlistPanelId)
+    ?? ws?.panels.find((panel) => panel.panelId === "watchlist");
+  const watchlistPanelId = watchlistPanel?.id;
   useEffect(() => {
     const next = new Map<string, ScannerSyncPanelState>();
     if (stockFollowing && ws) {
       for (const panel of ws.panels) {
         if (panel.panelId !== "watchlist" && panel.panelId !== "scanner") continue;
         const watchlist = panel.panelId === "watchlist";
-        const selected = watchlist ? watchlistSelected
+        const selected = watchlist ? watchlistSelected && (!builtInMonitoring || panel.id === watchlistPanelId)
           : !watchlistSelected && sourceWorkspaceId === workspaceName && syncConfig?.sourcePanelId === panel.id;
         next.set(panel.id, {
           selected,
           enabled: selected && syncConfig?.enabled === true,
           status: scannerPlan.status,
           selectionOnly: true,
-          onSelect: watchlist ? selectWatchlistSource : () => selectScannerSource(panel.id),
+          onSelect: () => watchlist ? selectWatchlistSource(panel.id) : selectScannerSource(panel.id),
           onToggle: toggleFollowing,
         });
       }
     }
     scannerSyncRuntime.replace(next);
-  }, [scannerPlan, scannerSyncRuntime, selectScannerSource, selectWatchlistSource, sourceWorkspaceId, stockFollowing, syncConfig, toggleFollowing, watchlistSelected, workspaceName, ws]);
+  }, [builtInMonitoring, scannerPlan, scannerSyncRuntime, selectScannerSource, selectWatchlistSource, sourceWorkspaceId, stockFollowing, syncConfig, toggleFollowing, watchlistPanelId, watchlistSelected, workspaceName, ws]);
+
+  const mainReady = workspaceName === "main" && ws !== null;
+  useEffect(() => {
+    if (mainReady) return listenForMainLoads(linkGroups);
+  }, [mainReady, linkGroups]);
+
+  const followingCharts = useMemo(() => new Map(monitoringSlots(builtInMonitoring ? ws : null)
+    .flatMap(({ id, symbol }) => symbol ? [[id, symbol] as const] : [])), [builtInMonitoring, ws]);
+  const displayed = new Set(followingCharts.values());
+  const currentRankReceived = watchlistSelected || stores.scanner.receivedRank(selectedSourceScannerId, scannerView.session);
+  const rankSignature = builtInMonitoring && engineState === "open" && currentRankReceived && scannerPlan.ranks
+    ? JSON.stringify({
+      workspace: watchlistSelected ? workspaceName : sourceWorkspaceId,
+      panel: (watchlistSelected ? watchlistPanelId : selectedSource?.id) ?? "",
+      ranks: scannerPlan.ranks.filter(([symbol]) => displayed.has(symbol)),
+    })
+    : "";
+  const rankSource = useMemo(() => rankSignature ? JSON.parse(rankSignature) as RankSource : null, [rankSignature]);
+  const currentRankSource = useRef(rankSource);
+  useEffect(() => { currentRankSource.current = rankSource; }, [rankSource]);
+  const pendingReveal = useRef<AbortController | null>(null);
+  useEffect(() => () => pendingReveal.current?.abort(), [workspaceName]);
+  const revealLocal = useCallback(async (panel: string, symbol: string, isCurrent: () => boolean) => {
+    if (!isCurrent()) return false;
+    const tab = apiRef.current?.getPanel(panel);
+    if (!tab) return false;
+    pendingReveal.current?.abort();
+    const request = new AbortController();
+    pendingReveal.current = request;
+    tab.focus();
+    for (let attempt = 0; attempt < 15 && !request.signal.aborted && isCurrent(); attempt++) {
+      const rows = document.querySelectorAll<HTMLTableRowElement>(`tr[data-following-panel="${CSS.escape(panel)}"]`);
+      const row = Array.from(rows).find((element) => element.dataset.followingSymbol === symbol);
+      if (row) {
+        rows.forEach((element) => element.removeAttribute("data-following-revealed"));
+        row.setAttribute("data-following-revealed", "");
+        row.scrollIntoView?.({ block: "nearest" });
+        return true;
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, 40));
+    }
+    return false;
+  }, []);
+  const { external, revealExternal } = useMonitoringSource(workspaceName, builtInMonitoring, rankSource, revealLocal);
+  const rankState = useMemo(() => rankSource || external ? {
+    charts: followingCharts,
+    source: builtInMonitoring
+      ? rankSource?.workspace === workspaceName ? rankSource : null
+      : external?.workspace === workspaceName ? external : null,
+    chartSource: rankSource,
+    mainGroup,
+    reveal: (symbol: string) => {
+      if (!rankSource?.ranks.some(([ranked]) => ranked === symbol)) return;
+      const isCurrent = () => {
+        const current = currentRankSource.current;
+        return current?.workspace === rankSource.workspace && current.panel === rankSource.panel
+          && current.ranks.some(([ranked]) => ranked === symbol);
+      };
+      if (!rankSource.panel) {
+        toast.push({ level: "warn", text: "Open a Watchlist in Monitoring to find the symbol." });
+        return;
+      }
+      const result = rankSource.workspace === workspaceName
+        ? revealLocal(rankSource.panel, symbol, isCurrent) : revealExternal(rankSource, symbol);
+      void result.then(async (ok) => {
+        if (ok || !isCurrent()) return;
+        if (ok === undefined) {
+          const catalog = await readWindows(commands).catch(() => null);
+          const name = catalog?.entries.find(({ id }) => id === rankSource.workspace)?.name ?? rankSource.workspace;
+          toast.push({ level: "warn", text: `Open ${name} to find the symbol in its Scanner.` });
+        } else toast.push({ level: "warn", text: "The symbol is no longer available in the Following source." });
+      });
+    },
+    load: (symbol: string) => {
+      if (!rankSource?.ranks.some(([ranked]) => ranked === symbol)) return;
+      if (mainGroup) loadInMain(mainGroup, symbol, commands, linkGroups);
+      else setMainPickerOpen(true);
+    },
+  } : null, [builtInMonitoring, commands, external, followingCharts, linkGroups, mainGroup, rankSource, revealExternal, revealLocal, toast, workspaceName]);
 
 
   // A stable per-panel onConfigChange MERGES a settings patch into
@@ -1185,6 +1278,18 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
       <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
         <div style={{ position: "relative" }}>
           <TopBar workspaceName={workspaceLabel ?? workspaceName} health={stores.health} armed={armed}
+            monitoringMainGroup={builtInMonitoring && <>
+              <Button ref={mainPickerAnchor} aria-haspopup="dialog" aria-expanded={mainPickerOpen}
+                onClick={() => setMainPickerOpen((open) => !open)}>
+                Main · {mainGroup && <span className="following-destination-dot" aria-hidden="true"
+                  style={{ background: mainGroupColor(mainGroup, palette) }} />}
+                {mainGroup ? mainGroup[0]!.toUpperCase() + mainGroup.slice(1) : "Choose group"}
+              </Button>
+              {mainPickerOpen && <GroupPicker group={mainGroup} mainDestination anchor={mainPickerAnchor.current}
+                onClose={() => setMainPickerOpen(false)} onPick={(group) => {
+                  if (group) updateFollowing((current) => ({ enabled: false, ...current, mainGroup: group }));
+                }} />}
+            </>}
             following={stockFollowing && (syncConfig || ws?.panels.some((panel) => panel.panelId === "scanner" || panel.panelId === "watchlist"))
               ? {
                 enabled: syncConfig?.enabled === true,
@@ -1230,9 +1335,11 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
           ) : (
             <ScannerHistorySourcesContext.Provider value={historySources}>
             <PanelHeaderHostProvider>
+            <MonitoringRanks.Provider value={rankState}>
               <DockviewReact components={components} onReady={onReady}
                 defaultTabComponent={PanelHeaderTab} singleTabMode="fullwidth"
                 theme={mode === "light" ? themeLight : themeDark} />
+            </MonitoringRanks.Provider>
             </PanelHeaderHostProvider>
             </ScannerHistorySourcesContext.Provider>
           )}

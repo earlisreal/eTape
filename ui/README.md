@@ -161,6 +161,18 @@ or chart count changes, the window moves to the last available page. Turning
 Following off holds the current symbols. To build a second chart wall,
 choose **New window → Monitoring layout**, or start with **Blank** and add panels.
 
+In the built-in stock **Monitoring** workspace, a chart's lower-left number
+shows the symbol's Following rank. The source Scanner or Watchlist shows the
+same number beside its ticker. Scanner ranks use the Following sort, and
+Watchlist ranks use saved positions across all pages. Click a chart number to
+find its source row. Pick a color from **Main** beside **Following**, then
+double-click a chart number to load that symbol through the chosen Link Group
+and bring Main forward. A numbered Watchlist row opens Main through the
+Watchlist panel's own Link Group.
+
+Find the TradingView Lightweight Charts attribution and license in
+**Settings → About**.
+
 Popup symbols prefer the most recently used grouped Alerts Panel across open
 Workspaces in the same browser profile, including background windows and
 inactive tabs. Without a grouped Alerts Panel, they use the source color saved

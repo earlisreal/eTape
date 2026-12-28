@@ -139,3 +139,15 @@ it("Watchlist Following clamps the page after the pinned chart count changes", (
   expect(plan.status.availableCount).toBe(5);
   expect(planScannerSync({ ...input, slots: [] }).watchlistPage).toBeUndefined();
 });
+
+it("reports absolute ranks on a Watchlist page while retaining existing chart positions", () => {
+  const plan = planScannerSync({
+    slots: [{ id: "left", symbol: "US.D" }, { id: "right", symbol: "US.C" }],
+    rankedSymbols: ["US.A", "US.B", "US.C", "US.D"],
+    enabled: true,
+    sourceAvailable: true,
+    watchlistPage: 2,
+  });
+  expect(plan.patches).toEqual([]);
+  expect(plan.ranks).toEqual([["US.C", 3], ["US.D", 4]]);
+});

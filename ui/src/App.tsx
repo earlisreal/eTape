@@ -155,8 +155,11 @@ export function App({ workspaceName }: { workspaceName: string }): JSX.Element {
 
   useEffect(() => {
     const removeState = client.onState((s) => {
-      if (s !== "open") stores.scannerTradeRate.clear();
-      if (s !== "open") stores.watchlist.disconnect();
+      if (s !== "open") {
+        stores.scannerTradeRate.clear();
+        stores.scanner.disconnect();
+        stores.watchlist.disconnect();
+      }
       stateRef.current = s;
       setState(s);
       stores.health.setUiEngine(makeEngineLink(s, client.rttMs()));

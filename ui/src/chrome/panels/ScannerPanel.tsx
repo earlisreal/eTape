@@ -19,6 +19,7 @@ import { EMPTY_SCANNER_RATES } from "../../data/ScannerTradeRateStore";
 import { TradeRateCell } from "./TradeRateCell";
 import { rankScannerRows, readScannerSort, scannerModeSort } from "../scannerSync";
 import { focusMainWorkspace } from "../windows";
+import { SourceRank, useSourceRanks } from "../MonitoringRanks";
 import { soundEngine } from "../../sound/SoundEngine";
 import { DEFAULT_SCANNER_FILTERS, scannerFiltersFromSettings } from "../scannerFilters";
 
@@ -87,6 +88,7 @@ const FILTER_POPOVER_INSET = 8;
 export function ScannerPanel(
   { config, scannerId = "legacy", stores, linkGroups, commands, onConfigChange, group: groupProp, scannerSync }: PanelProps,
 ): JSX.Element {
+  const followingRanks = useSourceRanks(config.id);
   const { palette } = useTheme();
   const headerSlot = useContext(PanelHeaderSlotContext);
   // config.group is frozen at panel creation (dockview never re-invokes the panel
@@ -398,7 +400,7 @@ export function ScannerPanel(
             {rows.map((r) => {
               const selected = r.symbol === selection?.symbol && selection.revision === refreshRevision;
               return (
-              <tr key={r.symbol}
+              <tr key={r.symbol} data-following-panel={config.id} data-following-symbol={r.symbol}
                 data-selected={selected || undefined}
                 data-unseen={r.isUnseen || undefined}
                 onClick={() => { setSelection({ symbol: r.symbol, revision: refreshRevision }); if (cv.session) stores.scanner.markSeen(cv.session, r.symbol, scannerId); }}
@@ -413,7 +415,7 @@ export function ScannerPanel(
                   transition: "background 120ms ease" }}>
                 {shownColumns.map((column) => {
                   switch (column.col) {
-                    case "sym": return <td key={column.col} className="mono scanner-symbol" title={r.shortSellRestricted ? "Short Sell Restricted — derived Rule 201 estimate" : undefined}>{appendSsrMarker(bareSymbol(r.symbol), r.shortSellRestricted)}</td>;
+                    case "sym": return <td key={column.col} className="mono scanner-symbol" title={r.shortSellRestricted ? "Short Sell Restricted — derived Rule 201 estimate" : undefined}><SourceRank rank={followingRanks.get(r.symbol)} />{appendSsrMarker(bareSymbol(r.symbol), r.shortSellRestricted)}</td>;
                     case "changePct": return <td key={column.col} className="mono scanner-change" data-direction={r.changePct === null ? "missing" : r.changePct > 0 ? "up" : r.changePct < 0 ? "down" : undefined}>{formatChangePct(r.changePct)}</td>;
                     case "last": return <td key={column.col} className="mono">{r.last === null ? "—" : formatPrice(r.last, quoteDecimals(r.last, 2))}</td>;
                     case "float": return <td key={column.col} className="mono">{formatCompactShares(r.floatShares)}</td>;

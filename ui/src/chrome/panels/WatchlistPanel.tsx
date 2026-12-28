@@ -16,6 +16,8 @@ import { useToasts } from "../Toast";
 import { useDismissibleLayer } from "../controls/useDismissibleLayer";
 import { EMPTY_SCANNER_RATES } from "../../data/ScannerTradeRateStore";
 import { TradeRateCell } from "./TradeRateCell";
+import { SourceRank, useSourceRanks } from "../MonitoringRanks";
+import { loadInMain } from "../monitoringNavigation";
 
 // A row view over the watchlist snapshot: symbols is authoritative membership +
 // order, but rows may lag by up to one poll — a symbol absent from rows still
@@ -71,6 +73,7 @@ function dropPosition(event: DragEvent<HTMLTableRowElement>): WatchlistMoveArgs[
 }
 
 export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigChange, scannerSync, group: groupProp }: PanelProps): JSX.Element {
+  const followingRanks = useSourceRanks(config.id);
   const { palette } = useTheme();
   // config.group is frozen at panel creation (dockview never re-invokes the panel
   // factory with a fresh config after a later swatch re-pick) — PanelFrame threads
@@ -247,7 +250,7 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
             const selected = r.symbol === selectedSymbol;
             const insertion = dropTarget?.symbol === r.symbol ? dropTarget.position : null;
             return (
-              <tr key={r.symbol}
+              <tr key={r.symbol} data-following-panel={config.id} data-following-symbol={r.symbol}
                 draggable={!sort}
                 tabIndex={sort ? undefined : 0}
                 title={sort ? undefined : "Drag to reorder or use Alt+Up and Alt+Down"}
@@ -285,7 +288,11 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
                   move(source, r.symbol, dropPosition(event));
                 }}
                 onClick={() => setSelectedSymbol(r.symbol)}
-                onDoubleClick={() => { if (group) linkGroups.focus(group, r.symbol); }}
+                onDoubleClick={() => {
+                  if (!group) return;
+                  if (followingRanks.has(r.symbol)) loadInMain(group, r.symbol, commands, linkGroups);
+                  else linkGroups.focus(group, r.symbol);
+                }}
                 onContextMenu={(e) => { e.preventDefault(); setMenu({ clientX: e.clientX, clientY: e.clientY, symbol: r.symbol }); }}
                 onMouseEnter={() => setHoveredSymbol(r.symbol)}
                 onMouseLeave={() => setHoveredSymbol((h) => (h === r.symbol ? null : h))}
@@ -295,7 +302,7 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
                     : selected ? `inset 0 0 0 1px ${palette.accent}` : "none",
                   transition: "background 120ms ease" }}>
                 {visible.map(({ col }) => {
-                  if (col === "sym") return <td key={col} style={symCell}>{bareSymbol(r.symbol)}</td>;
+                  if (col === "sym") return <td key={col} style={symCell}><SourceRank rank={followingRanks.get(r.symbol)} />{bareSymbol(r.symbol)}</td>;
                   if (col === "tradeRate") return <TradeRateCell key={col} store={rateStore} symbol={r.symbol} style={numCell} />;
                   const style = { ...numCell, opacity: stale ? 0.55 : 1 };
                   if (col === "last") return <td key={col} style={style}>{r.last === null ? "—" : formatPrice(r.last, quoteDecimals(r.last, 2))}</td>;

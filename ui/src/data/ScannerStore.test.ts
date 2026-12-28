@@ -12,6 +12,18 @@ const r = (symbol: string, changePct: number) =>
   ({ symbol, shortSellRestricted: false, changePct, last: 1, floatShares: 1_000_000, volume: 1000, sessionVolume: 1000, turnover: null, relativeVolume: null, shortInterest: null, shortInterestAsOf: null });
 
 describe("ScannerStore", () => {
+  it("requires a fresh rank from the same board and session after reconnect", () => {
+    const store = new ScannerStore();
+    store.apply(rank("snapshot", "rth", { rows: [r("A", 12)] }, "desk/source"));
+    store.disconnect();
+    expect(store.view("rth", "desk/source").rows).toHaveLength(1);
+    expect(store.receivedRank("desk/source", "rth")).toBe(false);
+    store.apply(rank("snapshot", "rth", {}, "desk/other"));
+    expect(store.receivedRank("desk/source", "rth")).toBe(false);
+    store.apply(rank("delta", "rth", { rows: [r("B", 12)] }, "desk/source"));
+    expect(store.receivedRank("desk/source", "rth")).toBe(true);
+  });
+
   it("alerts once when the first symbol arrives after a silent empty refresh", () => {
     const s = new ScannerStore();
     const onHit = vi.fn();
