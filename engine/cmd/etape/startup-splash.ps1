@@ -36,27 +36,32 @@ if ($env:ETAPE_SPLASH_MARK) {
 }
 if (!$mark.Image -and $icon) { $mark.Image = $icon.ToBitmap() }
 $branding.Controls.Add($mark)
+$labelBrush = [Drawing.SolidBrush]::new($form.ForeColor)
+$paintLabel = {
+    param($sender, $eventArgs)
+    # Use grayscale antialiasing to keep the edges free of color fringes.
+    $eventArgs.Graphics.TextRenderingHint = 'AntiAliasGridFit'
+    $bounds = [Drawing.RectangleF]::new(0, 0, $sender.ClientSize.Width, $sender.ClientSize.Height)
+    $eventArgs.Graphics.DrawString($sender.AccessibleName, $sender.Font, $labelBrush, $bounds, $sender.Tag)
+}
 $title = New-Object Windows.Forms.Label
 $title.AccessibleName = 'eTape'
 $titleFont = New-Object Drawing.Font('Segoe UI', 48, [Drawing.FontStyle]::Bold)
-$titleBrush = [Drawing.SolidBrush]::new($form.ForeColor)
 $titleFormat = [Drawing.StringFormat]::new()
 $titleFormat.LineAlignment = 'Center'
+$title.Tag = $titleFormat
 $title.Font = $titleFont
 $title.SetBounds(17, 0, 282, 198)
-$title.Add_Paint({
-    param($sender, $eventArgs)
-    # Use grayscale antialiasing to keep the wordmark edges free of color fringes.
-    $eventArgs.Graphics.TextRenderingHint = 'AntiAliasGridFit'
-    $bounds = [Drawing.RectangleF]::new(0, 0, $sender.ClientSize.Width, $sender.ClientSize.Height)
-    $eventArgs.Graphics.DrawString($sender.AccessibleName, $sender.Font, $titleBrush, $bounds, $titleFormat)
-})
+$title.Add_Paint($paintLabel)
 $branding.Controls.Add($title)
 $stage = New-Object Windows.Forms.Label
-$stage.Text = 'Starting eTape'
-$stageFont = New-Object Drawing.Font('Segoe UI', 10)
+$stage.AccessibleName = 'Starting eTape'
+$stageFont = New-Object Drawing.Font('Segoe UI Semibold', 10)
+$stageFormat = [Drawing.StringFormat]::new()
+$stage.Tag = $stageFormat
 $stage.Font = $stageFont
 $stage.SetBounds(13, 215, 406, 39)
+$stage.Add_Paint($paintLabel)
 $form.Controls.Add($stage)
 $track = New-Object Windows.Forms.Panel
 $track.SetBounds(15, 254, 510, 6)
@@ -103,7 +108,7 @@ $timer.Add_Tick({
     if ($snapshot -cne $state.snapshot) {
         $state.snapshot = $snapshot
         $history = [Collections.Generic.List[string]]::new()
-        $label = $stage.Text
+        $label = $stage.AccessibleName
         # The writer may be appending the final line while we read.
         $lines = $snapshot -split '\r?\n'
         for ($i = 0; $i -lt $lines.Count - 1; $i++) {
@@ -126,9 +131,10 @@ $timer.Add_Tick({
             }
         }
         $state.history = $history
-        if ($label -cne $stage.Text) {
+        if ($label -cne $stage.AccessibleName) {
             $state.stepAt = $elapsed
-            $stage.Text = $label
+            $stage.AccessibleName = $label
+            $stage.Invalidate()
         }
     }
     if (!$state.failed -and (!$parentProcess -or $parentProcess.HasExited)) { $form.Close(); return }
@@ -167,8 +173,9 @@ try {
     $timer.Dispose()
     if ($mark.Image) { $mark.Image.Dispose() }
     $form.Dispose()
+    $stageFormat.Dispose()
     $titleFormat.Dispose()
-    $titleBrush.Dispose()
+    $labelBrush.Dispose()
     $titleFont.Dispose()
     $stageFont.Dispose()
     if ($icon) { $icon.Dispose() }
