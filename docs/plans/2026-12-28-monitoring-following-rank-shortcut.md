@@ -34,10 +34,10 @@ Chart Panel that uses Lightweight Charts.
 
 ### Find the source row
 
-- Single-click the chart's rank to open the source tab if it is hidden, scroll
-  the matching full symbol into view, and highlight its row. Reveal is a
-  navigation cue. A trader can still acknowledge a Scanner hit by interacting
-  with the row itself.
+- Single-click the chart's rank to open the source tab if it is hidden,
+  select the matching full symbol using the source table's row-click behavior,
+  and scroll it into view. This moves the existing selection and acknowledges
+  new Scanner hits the same way a row click does.
 - Use the exact Scanner Panel selected for Following, including a saved
   Scanner Source in another open workspace. If its window is closed, name
   that workspace in a short message. Request foreground focus for an open

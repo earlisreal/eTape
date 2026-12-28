@@ -903,8 +903,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
       const rows = document.querySelectorAll<HTMLTableRowElement>(`tr[data-following-panel="${CSS.escape(panel)}"]`);
       const row = Array.from(rows).find((element) => element.dataset.followingSymbol === symbol);
       if (row) {
-        rows.forEach((element) => element.removeAttribute("data-following-revealed"));
-        row.setAttribute("data-following-revealed", "");
+        row.click();
         row.scrollIntoView?.({ block: "nearest" });
         return true;
       }

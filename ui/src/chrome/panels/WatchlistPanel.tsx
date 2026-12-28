@@ -251,6 +251,7 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
             const insertion = dropTarget?.symbol === r.symbol ? dropTarget.position : null;
             return (
               <tr key={r.symbol} data-following-panel={config.id} data-following-symbol={r.symbol}
+                data-selected={selected || undefined}
                 draggable={!sort}
                 tabIndex={sort ? undefined : 0}
                 title={sort ? undefined : "Drag to reorder or use Alt+Up and Alt+Down"}

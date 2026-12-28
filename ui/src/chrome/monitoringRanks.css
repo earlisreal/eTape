@@ -24,8 +24,3 @@
   text-align: center;
   font-size: 0.88em;
 }
-tr[data-following-revealed] {
-  outline: 1px solid currentColor;
-  outline-offset: -1px;
-  background-color: color-mix(in srgb, currentColor 9%, transparent);
-}
