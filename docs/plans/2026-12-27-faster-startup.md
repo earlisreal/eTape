@@ -10,8 +10,8 @@ separately. The workspace stays closed until execution recovery finishes.
 
 | During startup | Expected behavior |
 | --- | --- |
-| Windows source launcher or packaged app | Show one small eTape splash immediately with the actual step and elapsed time. Skip completed steps. |
-| More than 10 seconds | Keep showing the delayed step. Offer **Details** with step durations and a short explanation. Keep waiting with no bypass. |
+| Windows source launcher or packaged app | Show one small eTape splash with the current step and progress through major startup stages. See the [Windows splash design](2026-12-28-windows-startup-splash.md). |
+| More than 10 seconds | Keep showing the delayed step. Offer **Details** with elapsed time and step durations. |
 | Local recovery succeeds, one broker times out | Finish all bounded checks. Open the workspace with a visible warning identifying the unverified Execution Venue. |
 | Local order history cannot be recovered | Keep the workspace closed. Explain the failure, flag any unconfirmed protection and allow a clean exit. |
 | Tick recording cannot start | Continue startup with a persistent recording warning. Preserve the files and explain what prevented recording. |

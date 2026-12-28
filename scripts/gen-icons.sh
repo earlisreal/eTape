@@ -21,6 +21,7 @@ done
 for s in 192 512; do
   rsvg-convert -w "$s" -h "$s" "$fav" -o "$repo/ui/public/icon-$s.png"
 done
+cp "$repo/ui/public/icon-512.png" "$repo/engine/cmd/etape/assets/splash-mark.png"
 
 # Browser app-mode icon: preserve the individually rendered PNGs as ICO entries.
 browser_ico="$repo/ui/public/favicon.ico"
@@ -45,4 +46,4 @@ done
 magick "${images[@]}" "$ico"
 rm -rf "$tmp"
 
-echo "icons regenerated: favicon-{16,20,24,32,40,48,64}.png, favicon.ico, icon-{192,512}.png, etape.ico"
+echo "icons regenerated: favicon-{16,20,24,32,40,48,64}.png, favicon.ico, icon-{192,512}.png, etape.ico, splash-mark.png"

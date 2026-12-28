@@ -1,5 +1,5 @@
 # Runs in a separate STA PowerShell process. The launcher or engine owns the
-# progress file. All content is rendered as text.
+# progress file. Treat labels from the file as plain text.
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 [Windows.Forms.Application]::EnableVisualStyles()
@@ -9,7 +9,8 @@ $parentProcess = $null
 try { $parentProcess = [Diagnostics.Process]::GetProcessById($parentID) } catch {}
 $form = New-Object Windows.Forms.Form
 $form.Text = 'eTape'
-$form.ClientSize = New-Object Drawing.Size(440, 155)
+$form.ClientSize = New-Object Drawing.Size(540, 270)
+$form.AutoScaleDimensions = New-Object Drawing.SizeF(96, 96)
 $form.AutoScaleMode = 'Dpi'
 $form.FormBorderStyle = 'FixedDialog'
 $form.StartPosition = 'CenterScreen'
@@ -17,33 +18,61 @@ $form.ShowInTaskbar = $false
 $form.MaximizeBox = $false
 $form.MinimizeBox = $false
 $form.ControlBox = $false
+$form.BackColor = [Drawing.Color]::White
+$form.ForeColor = [Drawing.Color]::FromArgb(23, 35, 52)
+$icon = $null
 if ($env:ETAPE_SPLASH_ICON) {
-    try { $form.Icon = New-Object Drawing.Icon($env:ETAPE_SPLASH_ICON) } catch {}
+    try {
+        $icon = New-Object Drawing.Icon($env:ETAPE_SPLASH_ICON)
+        $form.Icon = $icon
+    } catch {}
 }
+$branding = New-Object Windows.Forms.Panel
+$branding.SetBounds(0, 0, 540, 210)
+$branding.BackColor = [Drawing.Color]::FromArgb(250, 246, 238)
+$form.Controls.Add($branding)
 $mark = New-Object Windows.Forms.PictureBox
-$mark.SetBounds(18, 19, 32, 32)
-$mark.Image = $form.Icon.ToBitmap()
-$form.Controls.Add($mark)
+$mark.SetBounds(304, 6, 198, 198)
+$mark.SizeMode = 'Zoom'
+if ($env:ETAPE_SPLASH_MARK) {
+    try { $mark.Image = [Drawing.Image]::FromFile($env:ETAPE_SPLASH_MARK) } catch {}
+}
+if (!$mark.Image -and $icon) { $mark.Image = $icon.ToBitmap() }
+$branding.Controls.Add($mark)
 $title = New-Object Windows.Forms.Label
-$title.Text = 'Starting eTape'
-$title.Font = New-Object Drawing.Font('Segoe UI', 15)
-$title.SetBounds(62, 20, 358, 29)
-$form.Controls.Add($title)
+$title.Text = 'eTape'
+$titleFont = New-Object Drawing.Font('Segoe UI', 48, [Drawing.FontStyle]::Bold)
+$title.Font = $titleFont
+$title.SetBounds(17, 0, 282, 198)
+$title.TextAlign = 'MiddleLeft'
+$branding.Controls.Add($title)
 $stage = New-Object Windows.Forms.Label
-$stage.Text = 'Starting'
-$stage.SetBounds(20, 65, 400, 40)
+$stage.Text = 'Starting eTape'
+$stageFont = New-Object Drawing.Font('Segoe UI', 10)
+$stage.Font = $stageFont
+$stage.SetBounds(13, 215, 406, 39)
 $form.Controls.Add($stage)
-$elapsed = New-Object Windows.Forms.Label
-$elapsed.SetBounds(20, 117, 210, 30)
-$form.Controls.Add($elapsed)
+$track = New-Object Windows.Forms.Panel
+$track.SetBounds(15, 254, 510, 6)
+$track.BackColor = [Drawing.Color]::FromArgb(224, 226, 220)
+$form.Controls.Add($track)
+$fill = New-Object Windows.Forms.Panel
+$fill.Dock = 'Left'
+$fill.Width = 0
+$fill.BackColor = [Drawing.Color]::FromArgb(23, 122, 88)
+$track.Controls.Add($fill)
+$pulse = New-Object Windows.Forms.Panel
+$pulse.Visible = $false
+$track.Controls.Add($pulse)
+$pulse.BringToFront()
 $details = New-Object Windows.Forms.Button
 $details.Text = 'Details'
-$details.SetBounds(240, 112, 85, 29)
+$details.SetBounds(432, 215, 93, 28)
 $details.Visible = $false
 $form.Controls.Add($details)
 $close = New-Object Windows.Forms.Button
 $close.Text = 'Close'
-$close.SetBounds(335, 112, 85, 29)
+$close.SetBounds(432, 215, 93, 28)
 $close.Visible = $false
 $close.Add_Click({ $form.Close() })
 $form.Controls.Add($close)
@@ -51,39 +80,90 @@ $details.Add_Click({
     [void][Windows.Forms.MessageBox]::Show($form, $details.Tag, 'eTape startup details')
 })
 $clock = [Diagnostics.Stopwatch]::StartNew()
+$phases = @('configuration', 'local-store', 'execution-venues', 'order-recovery', 'workspace-server', 'workspace-window')
+if ($env:ETAPE_SPLASH_SOURCE -eq '1') { $phases = @('build') + $phases }
+$state = @{ completed = 0; stepAt = 0.0; snapshot = ''; history = @(); failed = $false }
 $timer = New-Object Windows.Forms.Timer
 $timer.Interval = 125
 $timer.Add_Tick({
-    $lines = @()
+    $snapshot = $state.snapshot
     try {
         $file = [IO.File]::Open($progressFile, 'Open', 'Read', 'ReadWrite, Delete')
         $reader = New-Object IO.StreamReader($file)
-        try { $lines = @($reader.ReadToEnd() -split '\r?\n' | Where-Object { $_ }) }
+        try { $snapshot = $reader.ReadToEnd() }
         finally { $reader.Dispose() }
     } catch {}
-    if ($lines.Count -gt 0) {
-        $last = $lines[-1]
-        if ($last -eq 'done') { $form.Close(); return }
-        if ($last.StartsWith('error|')) {
-            $stage.Text = $last.Substring(6)
-            $close.Visible = $true
-            $title.Text = 'eTape could not start'
-        } elseif ($last.StartsWith('stage|')) {
-            $stage.Text = $last.Substring(6)
+    $elapsed = $clock.Elapsed.TotalSeconds
+    if ($snapshot -cne $state.snapshot) {
+        $state.snapshot = $snapshot
+        $history = [Collections.Generic.List[string]]::new()
+        $label = $stage.Text
+        # The writer may be appending the final line while we read.
+        $lines = $snapshot -split '\r?\n'
+        for ($i = 0; $i -lt $lines.Count - 1; $i++) {
+            $record = $lines[$i]
+            if ($record -ceq 'done') { $form.Close(); return }
+            if ($record -cmatch '^phase\|([^|]+)\|(.+)$') {
+                $state.completed = [Math]::Max($state.completed, [Array]::IndexOf($phases, $Matches[1]))
+                $label = $Matches[2]
+                $history.Add($label)
+            } elseif ($record.StartsWith('stage|')) {
+                $label = $record.Substring(6)
+                $history.Add($label)
+            } elseif ($record.StartsWith('error|')) {
+                $label = $record.Substring(6)
+                $history.Add($label)
+                $state.failed = $true
+                break
+            } elseif ($record.StartsWith('  ')) {
+                $history.Add($record)
+            }
+        }
+        $state.history = $history
+        if ($label -cne $stage.Text) {
+            $state.stepAt = $elapsed
+            $stage.Text = $label
         }
     }
-    if ((!$parentProcess -or $parentProcess.HasExited) -and !$close.Visible) { $form.Close(); return }
-    $elapsed.Text = '{0:0.0} seconds' -f $clock.Elapsed.TotalSeconds
-    $details.Visible = $clock.Elapsed.TotalSeconds -ge 10 -or $close.Visible
-    $details.Tag = (@($lines | ForEach-Object { $_ -replace '^(stage|error)\|', '' }) -join [Environment]::NewLine)
-    if ($close.Visible) { $timer.Stop() }
+    if (!$state.failed -and (!$parentProcess -or $parentProcess.HasExited)) { $form.Close(); return }
+    $fill.Width = [int]($track.ClientSize.Width * $state.completed / $phases.Count)
+    $stepAge = $elapsed - $state.stepAt
+    $pulse.Visible = !$state.failed -and $stepAge -ge 2
+    if ($pulse.Visible) {
+        $edgeWidth = [Math]::Min($track.ClientSize.Height, $track.ClientSize.Width)
+        $pulse.SetBounds([Math]::Max(0, $fill.Width - $edgeWidth), 0, $edgeWidth, $track.ClientSize.Height)
+        $light = [int](16 * (1 + [Math]::Sin($stepAge * 4)))
+        $pulse.BackColor = [Drawing.Color]::FromArgb(23 + $light, 122 + $light, 88 + $light)
+    }
+    $details.Visible = $elapsed -ge 10 -or $state.failed
+    if ($details.Visible) {
+        $details.Tag = (@(('Elapsed time: {0:0.0} seconds' -f $elapsed)) + @($state.history)) -join [Environment]::NewLine
+    }
+    if ($state.failed) {
+        $form.Text = 'eTape could not start'
+        $stage.Width = $track.Width
+        $stage.Height = 2 * $close.Height
+        $track.Top = $stage.Bottom
+        $margin = [int]($track.Left / 2)
+        $close.Top = $track.Bottom + $margin
+        $details.Top = $close.Top
+        $details.Left = $close.Left - $close.Width - $track.Left
+        $form.ClientSize = New-Object Drawing.Size($form.ClientSize.Width, ($close.Bottom + $margin))
+        $close.Visible = $true
+        $form.CancelButton = $close
+        $timer.Stop()
+    }
 })
 try {
     $timer.Start()
     [void]$form.ShowDialog()
 } finally {
     $timer.Dispose()
+    if ($mark.Image) { $mark.Image.Dispose() }
     $form.Dispose()
+    $titleFont.Dispose()
+    $stageFont.Dispose()
+    if ($icon) { $icon.Dispose() }
     if ($parentProcess) { $parentProcess.Dispose() }
     if ($env:ETAPE_SPLASH_OWNED -eq '1') {
         $dir = [IO.Path]::GetDirectoryName([IO.Path]::GetFullPath($progressFile))
@@ -92,6 +172,7 @@ try {
             try {
                 [IO.File]::Delete((Join-Path $dir 'progress'))
                 [IO.File]::Delete((Join-Path $dir 'etape.ico'))
+                [IO.File]::Delete((Join-Path $dir 'splash-mark.png'))
                 [IO.Directory]::Delete($dir)
             } catch {}
         }

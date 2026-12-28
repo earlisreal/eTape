@@ -122,7 +122,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 			progress.finish("")
 		}
 	}()
-	progress.stage("Loading configuration")
+	progress.phase("configuration", "Loading configuration")
 
 	// Destination policy: logToStderr and defaultLogPath are supplied by
 	// logdest_tray.go / logdest_default.go (chosen by the "tray" build tag).
@@ -318,7 +318,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	var execClk clock.Clock = clock.System{}
 
 	// --- store ---
-	progress.stage("Opening local store")
+	progress.phase("local-store", "Opening local store")
 	log.Debug("store opening", "db", dbPath)
 	st, err := store.Open(store.Options{
 		Path: dbPath, Clock: clock.System{},
@@ -473,7 +473,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	}()
 
 	// --- exec subsystem (Recover -> Run) ---
-	progress.stage("Preparing execution venues")
+	progress.phase("execution-venues", "Preparing execution venues")
 	var credsFile creds.File
 	if live {
 		if credsFile, err = creds.Load(creds.DefaultPath()); err != nil {
@@ -607,6 +607,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		HeldLimitIfTouchedAcknowledged: heldLITAck,
 	})
 	execCore.RecoveryProgress = progress.stage
+	progress.phase("order-recovery", "Recovering orders")
 	if err := execCore.Recover(ctx); err != nil {
 		log.Error("execution recovery failed", "err", err)
 		startupError = "Could not recover local order state. Order protection may be unconfirmed. See the eTape log."
@@ -615,7 +616,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		brokerWG.Wait()
 		return 1, false, nil
 	}
-	progress.stage("Binding workspace server")
+	progress.phase("workspace-server", "Binding workspace server")
 	listener, err := net.Listen("tcp", cfg.UIHub.Addr())
 	if err != nil {
 		log.Error("uihub listen", "err", err)
@@ -727,7 +728,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 		onListening(cfg.UIHub.Addr())
 	}
 	if !*noOpen && startupBrowser.Load() == nil {
-		progress.stage("Opening workspace")
+		progress.phase("workspace-window", "Opening workspace")
 		var openErr error
 		mainURL := browserURL(cfg.UIHub.Addr(), handlerLevel == slog.LevelDebug)
 		restored := restoredWindowSpecs(st, cfg.UIHub.Addr(), handlerLevel == slog.LevelDebug)

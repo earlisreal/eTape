@@ -24,7 +24,7 @@ function Write-StartupProgress([string]$Line) {
         catch { Log 'startup progress unavailable' }
     }
 }
-function Set-StartupStage([string]$Stage) {
+function Set-StartupStage([string]$Stage, [string]$Phase) {
     if ($script:Step) {
         $summary = '{0} ({1:0} ms)' -f $script:Step, $script:StepClock.Elapsed.TotalMilliseconds
         Log "$env:ETAPE_STARTUP_ID $summary"
@@ -32,7 +32,8 @@ function Set-StartupStage([string]$Stage) {
     }
     $script:Step = $Stage
     $script:StepClock.Restart()
-    Write-StartupProgress "stage|$Stage"
+    if ($Phase) { Write-StartupProgress "phase|$Phase|$Stage" }
+    else { Write-StartupProgress "stage|$Stage" }
 }
 
 function Get-BuildKey([string]$Kind, [string]$Directory, [string[]]$Extra = @()) {
@@ -170,11 +171,14 @@ function Invoke-EtapeLaunch([string[]]$EngineFlags) {
                 $env:ETAPE_STARTUP_PROGRESS = $script:ProgressFile
                 $env:ETAPE_SPLASH_PARENT = [string]$PID
                 $env:ETAPE_SPLASH_ICON = Join-Path $EngineDir 'cmd/etape/assets/etape.ico'
+                $env:ETAPE_SPLASH_MARK = Join-Path $EngineDir 'cmd/etape/assets/splash-mark.png'
+                $env:ETAPE_SPLASH_SOURCE = '1'
+                $env:ETAPE_SPLASH_OWNED = '0'
                 $scriptPath = Join-Path $EngineDir 'cmd/etape/startup-splash.ps1'
                 $splash = Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe') -ArgumentList "-NoProfile -ExecutionPolicy Bypass -NonInteractive -STA -File `"$scriptPath`"" -WindowStyle Hidden -PassThru
             } catch { Log 'startup splash unavailable' }
         }
-        Set-StartupStage 'Checking build'
+        Set-StartupStage 'Checking build' 'build'
         $algorithm = [Security.Cryptography.SHA256]::Create()
         try { $mutexKey = [BitConverter]::ToString($algorithm.ComputeHash([Text.Encoding]::UTF8.GetBytes($Root.ToUpperInvariant()))) }
         finally { $algorithm.Dispose() }

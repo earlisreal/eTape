@@ -60,6 +60,14 @@ func (p *startupProgress) record(now time.Time) {
 }
 
 func (p *startupProgress) stage(step string) {
+	p.startStep(step, "stage|"+step)
+}
+
+func (p *startupProgress) phase(id, step string) {
+	p.startStep(step, "phase|"+id+"|"+step)
+}
+
+func (p *startupProgress) startStep(step, record string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.finished {
@@ -68,7 +76,7 @@ func (p *startupProgress) stage(step string) {
 	now := time.Now()
 	p.record(now)
 	p.step, p.stepStarted = step, now
-	p.write("stage|" + step)
+	p.write(record)
 }
 
 func (p *startupProgress) finish(message string) {
