@@ -17,11 +17,11 @@ console/tray asks whether to force exit or restart eTape so recovery can
 reconcile the order. A crash or force exit is not proof that a live child was
 canceled.
 
-The Windows launcher and packaged app show the current startup step and a
-progress bar tied to major startup stages. Source launches include a build
-stage. Elapsed time and step timings appear in Details, which is available after
-10 seconds or on failure. Stage timings share a launch ID across the source
-launcher and engine.
+The Windows launcher and packaged app show a borderless splash with the current
+startup step and a progress bar tied to major startup stages. Source launches
+include a build stage. Elapsed time and step timings appear in Details, which is
+available after 10 seconds or on failure. Stage timings share a launch ID across
+the source launcher and engine.
 Local replay failure stops before the workspace opens. A failed broker snapshot
 leaves its venue unverified while startup finishes. Headless launches and
 restarts that adopt an existing workspace skip the splash.

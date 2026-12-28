@@ -12,12 +12,9 @@ $form.Text = 'eTape'
 $form.ClientSize = New-Object Drawing.Size(540, 270)
 $form.AutoScaleDimensions = New-Object Drawing.SizeF(96, 96)
 $form.AutoScaleMode = 'Dpi'
-$form.FormBorderStyle = 'FixedDialog'
+$form.FormBorderStyle = 'None'
 $form.StartPosition = 'CenterScreen'
 $form.ShowInTaskbar = $false
-$form.MaximizeBox = $false
-$form.MinimizeBox = $false
-$form.ControlBox = $false
 $form.BackColor = [Drawing.Color]::White
 $form.ForeColor = [Drawing.Color]::FromArgb(23, 35, 52)
 $icon = $null
@@ -40,11 +37,20 @@ if ($env:ETAPE_SPLASH_MARK) {
 if (!$mark.Image -and $icon) { $mark.Image = $icon.ToBitmap() }
 $branding.Controls.Add($mark)
 $title = New-Object Windows.Forms.Label
-$title.Text = 'eTape'
+$title.AccessibleName = 'eTape'
 $titleFont = New-Object Drawing.Font('Segoe UI', 48, [Drawing.FontStyle]::Bold)
+$titleBrush = [Drawing.SolidBrush]::new($form.ForeColor)
+$titleFormat = [Drawing.StringFormat]::new()
+$titleFormat.LineAlignment = 'Center'
 $title.Font = $titleFont
 $title.SetBounds(17, 0, 282, 198)
-$title.TextAlign = 'MiddleLeft'
+$title.Add_Paint({
+    param($sender, $eventArgs)
+    # Use grayscale antialiasing to keep the wordmark edges free of color fringes.
+    $eventArgs.Graphics.TextRenderingHint = 'AntiAliasGridFit'
+    $bounds = [Drawing.RectangleF]::new(0, 0, $sender.ClientSize.Width, $sender.ClientSize.Height)
+    $eventArgs.Graphics.DrawString($sender.AccessibleName, $sender.Font, $titleBrush, $bounds, $titleFormat)
+})
 $branding.Controls.Add($title)
 $stage = New-Object Windows.Forms.Label
 $stage.Text = 'Starting eTape'
@@ -161,6 +167,8 @@ try {
     $timer.Dispose()
     if ($mark.Image) { $mark.Image.Dispose() }
     $form.Dispose()
+    $titleFormat.Dispose()
+    $titleBrush.Dispose()
     $titleFont.Dispose()
     $stageFont.Dispose()
     if ($icon) { $icon.Dispose() }

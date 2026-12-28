@@ -539,8 +539,8 @@ The Windows title bar and taskbar previews show each workspace as
 as soon as the name is saved. Custom windows show `eTape` while their saved
 name loads.
 
-Source and packaged Windows launches show a light eTape splash with the current
-step and a progress bar that advances as major startup stages complete.
+Source and packaged Windows launches show a borderless eTape splash with the
+current step and a progress bar that advances as major startup stages complete.
 A subtle pulse marks steps that take longer. After 10 seconds or on startup
 failure, **Details** shows elapsed time and step timings. The
 workspace opens after execution recovery and server binding. A broker whose
