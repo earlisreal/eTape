@@ -95,7 +95,7 @@ describe("TVLegend", () => {
     hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, turnover: 12_500_000, volume: 1_240_000,
       volumeHidden: true, barState: null, indicators: [] });
     expect(screen.getByTestId("legend-vol").textContent).toBe("");
-    expect(screen.getByTestId("legend-turnover").textContent).toBe("$12.5M");
+    expect(screen.getByTestId("legend-turnover").textContent).toBe("12.5M");
     expect((screen.getByTestId("legend-row-v1").firstElementChild as HTMLElement).style.color).toBe(cssColor(chrome.muted));
   });
 

@@ -8,13 +8,13 @@ the bar. For example, 100 shares at $2 and 200 shares at $3 contribute $800.
 
 - Add an independent `Turnover` line below `Vol`, or below `Float` when the
   Volume Indicator is removed. Keep it visible when Volume is hidden. Use
-  compact USD values such as `$800` and `$12.5M`. Show a positive value below
-  one cent as `<$0.01` so it is distinguishable from zero.
+  compact USD values such as `800` and `12.5M`. Show a positive value below
+  one cent as `<0.01` so it is distinguishable from zero.
 - Use the same bar as OHLC for local and synced crosshairs. Return to the latest
   displayed bar when the crosshair clears. A forming bar with reliable data
   shows its running total. A Volume-Only Bar can have turnover even when its
   price is flat.
-- Show `$0` for a confirmed No-Trade Bar. Show `—` when the amount is missing or
+- Show `0` for a confirmed No-Trade Bar. Show `—` when the amount is missing or
   incomplete, including a Data Gap, a known interruption within a tick-derived
   bar, or a saved candle whose amount has yet to be recovered.
 

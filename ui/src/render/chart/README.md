@@ -41,8 +41,8 @@ removed. A delayed real bar replaces a No-Trade Bar at the same timestamp.
 The stock chart legend shows the hovered bar's Dollar Turnover, or the latest
 displayed bar when the crosshair clears. The Turnover line sits below Vol and
 remains visible when the Volume Indicator is hidden or removed. All stock
-timeframes show compact USD, with $0 for a confirmed No-Trade Bar and an em
-dash for missing data or a total affected by an interruption.
+timeframes show compact dollar amounts such as `12.5M`, with `0` for a
+confirmed No-Trade Bar and an em dash for missing or incomplete totals.
 
 ## Volume Indicator
 

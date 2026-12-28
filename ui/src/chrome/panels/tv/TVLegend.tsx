@@ -61,9 +61,8 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
         write("l", fmtPrice(v.l, stock), tint); write("c", fmtPrice(v.c, stock), tint);
         write("chg", v.changePct === null ? "" : `${v.changePct >= 0 ? "+" : ""}${v.changePct.toFixed(2)}%`, tint);
         if (stock) {
-          const amount = formatDollarTurnover(v.turnover);
           const subCent = v.turnover !== null && v.turnover > 0 && v.turnover < 0.01;
-          write("turnover", amount === "—" ? amount : subCent ? "<$0.01" : "$" + amount);
+          write("turnover", subCent ? "<0.01" : formatDollarTurnover(v.turnover));
         }
         write("vol", v.volumeHidden ? "" : fmtVol(v.volume), tint);
         for (const row of v.indicators) {

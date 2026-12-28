@@ -1016,16 +1016,16 @@ describe("ChartPanel", () => {
       await act(async () => { await Promise.resolve(); await Promise.resolve(); });
       act(() => getSurface().paint());
       const crosshair = chartApi.subscribeCrosshairMove.mock.calls[0][0] as (param: { logical?: number }) => void;
-      expect(getByTestId("legend-turnover").textContent).toBe("$10.1K");
+      expect(getByTestId("legend-turnover").textContent).toBe("10.1K");
       act(() => {
         stores.bars.apply({ kind: "delta", topic: "md.bars", payload: { ...next, turnover: 17_800 } });
         getSurface().paint();
       });
-      expect(getByTestId("legend-turnover").textContent).toBe("$17.8K");
+      expect(getByTestId("legend-turnover").textContent).toBe("17.8K");
       act(() => crosshair({ logical: 1 })); // generated :10 slot, not raw :20 bar
       expect(getByTestId("legend-c").textContent).toContain("100.5");
       expect(getByTestId("legend-vol").textContent).toContain("0");
-      expect(getByTestId("legend-turnover").textContent).toBe("$0");
+      expect(getByTestId("legend-turnover").textContent).toBe("0");
     } finally {
       now.mockRestore();
     }
