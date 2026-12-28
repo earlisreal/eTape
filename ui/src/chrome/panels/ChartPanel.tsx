@@ -1230,6 +1230,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
 
   useEffect(() => { instancesRef.current = instances; }, [instances]);
   useEffect(() => { paletteRef.current = palette; }, [palette]);
+  useEffect(() => { forceRepaintRef.current = true; }, [chartSettings.showTurnover]);
 
   // ---- config mutations: drive the controller imperatively, then persist ----
   // Patch-only: AppShell merges patches into the stored settings, so each write
@@ -1285,8 +1286,13 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     controllerRef.current?.addIndicator(inst);
     setInstancesNow([...instancesRef.current, inst]);
   };
-  const updateIndicator = (raw: IndicatorInstance) => {
+  const updateIndicator = (raw: IndicatorInstance, showTurnover?: boolean) => {
     const inst = raw.type === "VOLUME_PROFILE" ? normalizeProfile(raw, config.id) : raw;
+    if (showTurnover !== undefined && showTurnover !== chartSettingsRef.current.showTurnover) {
+      const nextSettings = { ...chartSettingsRef.current, showTurnover };
+      chartSettingsRef.current = nextSettings;
+      setChartSettings(nextSettings);
+    }
     controllerRef.current?.updateIndicator(inst);
     setInstancesNow(instancesRef.current.map((i) => (i.instanceId === inst.instanceId ? inst : i)));
   };
@@ -1505,7 +1511,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
             onClearAll={clearAllDrawings}
             initialPos={drawingRailPos} onPosChange={(p) => { setDrawingRailPos(p); persist({ drawingRailPos: p }); }} />}
           <TVLegend chrome={chrome} symbol={chartSymbol} timeframe={timeframe} instances={instances} floatShares={floatShares} borrowStatus={borrowStatus} paneOffsets={paneOffsets}
-            rightAxisWidth={rightAxisWidth}
+            rightAxisWidth={rightAxisWidth} showTurnover={chartSettings.showTurnover}
             onToggleHidden={toggleIndicatorHidden} onEditIndicator={setSettingsInstanceId} onRemoveIndicator={removeIndicator}
             onClosePane={closePane} onToggleCollapsePane={togglePaneCollapsed}
             legendRef={legendRef} />
@@ -1547,10 +1553,13 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         if (!inst) return null;
         return (
           <IndicatorSettingsDialog chrome={chrome} instance={inst} resolved={describeIndicator(inst, palette)}
+            {...(inst.type === "VOLUME" && chartSymbol.startsWith("US.") ? { showTurnover: chartSettings.showTurnover } : {})}
             onClose={() => setSettingsInstanceId(null)} onApply={updateIndicator} />
         );
       })()}
-      {chartSettingsOpen && <ChartSettingsDialog chrome={chrome} settings={chartSettings} globalVolumeOverlap={chartPreferences.volumeOverlap} onClose={() => setChartSettingsOpen(false)} onApply={applyChartSettings} />}
+      {chartSettingsOpen && <ChartSettingsDialog chrome={chrome} settings={chartSettings} globalVolumeOverlap={chartPreferences.volumeOverlap}
+        offerTurnoverToggle={chartSymbol.startsWith("US.") && !instances.some((inst) => inst.type === "VOLUME")}
+        onClose={() => setChartSettingsOpen(false)} onApply={applyChartSettings} />}
       {alertEdit&&<PriceAlertEditor {...alertEdit} commands={commands} onClose={()=>setAlertEdit(null)}/>}
     </div>
   );

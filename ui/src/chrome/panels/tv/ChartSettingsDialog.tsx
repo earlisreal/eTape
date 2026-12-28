@@ -3,8 +3,8 @@ import { useState } from "react";
 import { TVDialog } from "./TVDialog";
 import type { TvChrome } from "../../../render/chart/tvTheme";
 
-export interface ChartSettings { sessionShading: boolean; grid: boolean; watermark: boolean; barCloseTimer: boolean; visibleExtrema: boolean; showTradeMarkers: boolean; volumeOverlap?: boolean }
-export const DEFAULT_CHART_SETTINGS: ChartSettings = { sessionShading: true, grid: true, watermark: false, barCloseTimer: true, visibleExtrema: true, showTradeMarkers: true };
+export interface ChartSettings { sessionShading: boolean; grid: boolean; watermark: boolean; barCloseTimer: boolean; visibleExtrema: boolean; showTradeMarkers: boolean; showTurnover: boolean; volumeOverlap?: boolean }
+export const DEFAULT_CHART_SETTINGS: ChartSettings = { sessionShading: true, grid: true, watermark: false, barCloseTimer: true, visibleExtrema: true, showTradeMarkers: true, showTurnover: true };
 
 export function normalizeChartSettings(raw: unknown): ChartSettings {
   const source = typeof raw === "object" && raw !== null ? raw as Partial<ChartSettings> : {};
@@ -15,6 +15,7 @@ export function normalizeChartSettings(raw: unknown): ChartSettings {
     barCloseTimer: source.barCloseTimer !== false,
     visibleExtrema: source.visibleExtrema !== false,
     showTradeMarkers: source.showTradeMarkers !== false,
+    showTurnover: source.showTurnover !== false,
     ...(typeof source.volumeOverlap === "boolean" ? { volumeOverlap: source.volumeOverlap } : {}),
   };
 }
@@ -26,9 +27,9 @@ export function chartSettingsRollbackProjection(raw: unknown, settings: ChartSet
   return result;
 }
 
-export interface ChartSettingsDialogProps { chrome: TvChrome; settings: ChartSettings; globalVolumeOverlap?: boolean; onClose: () => void; onApply: (s: ChartSettings) => void }
+export interface ChartSettingsDialogProps { chrome: TvChrome; settings: ChartSettings; globalVolumeOverlap?: boolean; offerTurnoverToggle?: boolean; onClose: () => void; onApply: (s: ChartSettings) => void }
 
-const TOGGLES: { key: Exclude<keyof ChartSettings, "volumeOverlap">; label: string }[] = [
+const TOGGLES: { key: Exclude<keyof ChartSettings, "volumeOverlap" | "showTurnover">; label: string }[] = [
   { key: "sessionShading", label: "session shading" },
   { key: "grid", label: "grid" },
   { key: "watermark", label: "symbol watermark" },
@@ -37,7 +38,7 @@ const TOGGLES: { key: Exclude<keyof ChartSettings, "volumeOverlap">; label: stri
   { key: "showTradeMarkers", label: "Show trade markers" },
 ];
 
-export function ChartSettingsDialog({ chrome, settings, globalVolumeOverlap = false, onClose, onApply }: ChartSettingsDialogProps): JSX.Element {
+export function ChartSettingsDialog({ chrome, settings, globalVolumeOverlap = false, offerTurnoverToggle = false, onClose, onApply }: ChartSettingsDialogProps): JSX.Element {
   const [draft, setDraft] = useState<ChartSettings>({ ...settings });
   const row = { display: "flex", alignItems: "center", justifyContent: "space-between", padding: "8px 0" } as const;
   return (
@@ -50,6 +51,11 @@ export function ChartSettingsDialog({ chrome, settings, globalVolumeOverlap = fa
             onChange={(e) => setDraft((d) => ({ ...d, [t.key]: e.target.checked }))} />
         </label>
       ))}
+      {offerTurnoverToggle && <label style={row}>
+        <span>Show turnover</span>
+        <input type="checkbox" checked={draft.showTurnover}
+          onChange={(e) => setDraft((current) => ({ ...current, showTurnover: e.target.checked }))} />
+      </label>}
       <label style={row}>
         <span>Overlap volume</span>
         <select aria-label="Overlap volume" value={draft.volumeOverlap === undefined ? "default" : draft.volumeOverlap ? "on" : "off"}

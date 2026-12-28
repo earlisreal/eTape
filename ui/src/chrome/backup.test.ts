@@ -8,19 +8,19 @@ import type { Workspace } from "./workspace";
 import type { ActionTemplate, OrderConfig } from "./exec/actionTemplate";
 import { TAPE_MIN_WIDTH } from "../render/tape/tapeLayout";
 
-function makeWorkspace(name: string): Workspace {
+function makeWorkspace(name: string, panelIds = ["p1"]): Workspace {
   return {
     name,
     layoutVersion: 8,
-    panels: [{ id: "p1", panelId: "chart", group: "red", settings: { symbol: "AAPL" } }],
+    panels: panelIds.map((id) => ({ id, panelId: "chart", group: "red", settings: { symbol: "AAPL" } })),
     layout: {
       grid: {
-        root: { type: "leaf", data: { views: ["p1"], activeView: "p1", id: "1" }, size: 500 },
+        root: { type: "leaf", data: { views: panelIds, activeView: panelIds[0], id: "1" }, size: 500 },
         width: 1000,
         height: 500,
         orientation: "HORIZONTAL",
       },
-      panels: { p1: { id: "p1", contentComponent: "chart-p1", title: "Chart" } },
+      panels: Object.fromEntries(panelIds.map((id) => [id, { id, contentComponent: `chart-${id}`, title: "Chart" }])),
       activeGroup: "1",
     },
     groups: { red: "AAPL" },
@@ -92,6 +92,20 @@ describe("backup: buildExport selection matrix", () => {
 });
 
 describe("backup: structural layout export", () => {
+  it("carries each chart’s Turnover choice through layout export and import", () => {
+    const workspace = makeWorkspace("source", ["p1", "p2"]);
+    workspace.panels[0].settings.chartSettings = { grid: false, showTurnover: false };
+    workspace.panels[1].settings.chartSettings = { showTurnover: true };
+    const exported = buildExport({ layout: true, hotkeys: false }, { workspace, orderConfig: makeOrderConfig([]) });
+    const parsed = parseImport(JSON.stringify(exported));
+    if (!parsed.ok || !parsed.data.layout) throw new Error("layout missing");
+    const imported = prepareImportedWorkspace(parsed.data.layout, "destination");
+    expect(imported.panels.map((panel) => panel.settings.chartSettings)).toEqual([
+      { grid: false, showTurnover: false },
+      { showTurnover: true },
+    ]);
+  });
+
   it.each([undefined, true, false])("preserves Volume Overlap inheritance/override %s in portable layouts", (override) => {
     const workspace = makeWorkspace("source");
     const chartSettings = override === undefined ? {} : { volumeOverlap: override };

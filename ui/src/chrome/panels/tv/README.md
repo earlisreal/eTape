@@ -13,6 +13,12 @@ default removes any saved override, so subsequent global changes update that
 chart. This controls the Volume Indicator's layout independently of its existing
 visibility/remove controls. The preference applies to all supported price styles.
 
+In stock charts, **Volume → Settings → Style → Show turnover** controls the
+Turnover readout. **Chart Settings** offers the checkbox when Volume is absent.
+It defaults to on, saves with each chart in the workspace layout, and survives
+removing and re-adding Volume. **Ok** applies the draft and **Cancel** discards
+it. **Defaults** in Volume settings restores the checkbox to on.
+
 The bell tool and chart menu open the shared price-alert editor. Amber dashed
 levels and bell tags follow chart coordinates imperatively without changing
 autoscale; overlapping tags open a chooser. Dragging previews a price and opens

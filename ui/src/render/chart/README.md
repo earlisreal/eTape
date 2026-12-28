@@ -39,8 +39,9 @@ removed. A delayed real bar replaces a No-Trade Bar at the same timestamp.
 ## Stock bar turnover
 
 The stock chart legend shows the hovered bar's Dollar Turnover, or the latest
-displayed bar when the crosshair clears. The Turnover line sits below Vol and
-remains visible when the Volume Indicator is hidden or removed. All stock
+displayed bar when the crosshair clears. Turnover sits beside Vol and wraps
+as a label and value on narrow charts. When enabled it stays visible if Volume
+is hidden and appears directly below Float if Volume is removed. All stock
 timeframes show compact dollar amounts such as `12.5M`, with `0` for a
 confirmed No-Trade Bar and an em dash for missing or incomplete totals.
 

@@ -12,6 +12,7 @@ export interface TVLegendHandle { update(view: LegendView): void }
 export interface TVLegendProps {
   chrome: TvChrome; symbol: string; timeframe: string; instances: IndicatorInstance[]; floatShares: number | null; borrowStatus: string | null; paneOffsets: number[];
   rightAxisWidth: number;
+  showTurnover?: boolean;
   onToggleHidden: (id: string) => void; onEditIndicator: (id: string) => void; onRemoveIndicator: (id: string) => void;
   onClosePane: (paneIndex: number) => void; onToggleCollapsePane: (paneIndex: number) => void;
   legendRef: React.MutableRefObject<TVLegendHandle | null>;
@@ -37,7 +38,7 @@ const formatBorrowStatus = (value: string | null): string => {
   }
 };
 
-export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, borrowStatus, paneOffsets, rightAxisWidth, onToggleHidden, onEditIndicator, onRemoveIndicator, onClosePane, onToggleCollapsePane, legendRef }: TVLegendProps): JSX.Element {
+export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, borrowStatus, paneOffsets, rightAxisWidth, showTurnover = true, onToggleHidden, onEditIndicator, onRemoveIndicator, onClosePane, onToggleCollapsePane, legendRef }: TVLegendProps): JSX.Element {
   const cells = useRef(new Map<string, HTMLElement>());
   const [hovered, setHovered] = useState<string | null>(null);
   const bare = symbol.replace(/^US\./, "");
@@ -60,7 +61,7 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
         write("o", fmtPrice(v.o, stock), tint); write("h", fmtPrice(v.h, stock), tint);
         write("l", fmtPrice(v.l, stock), tint); write("c", fmtPrice(v.c, stock), tint);
         write("chg", v.changePct === null ? "" : `${v.changePct >= 0 ? "+" : ""}${v.changePct.toFixed(2)}%`, tint);
-        if (stock) {
+        if (stock && showTurnover) {
           const subCent = v.turnover !== null && v.turnover > 0 && v.turnover < 0.01;
           write("turnover", subCent ? "<0.01" : formatDollarTurnover(v.turnover));
         }
@@ -88,9 +89,10 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
       },
     };
     return () => { legendRef.current = null; };
-  }, [legendRef, chrome, symbol]);
+  }, [legendRef, chrome, symbol, showTurnover]);
 
   const volumeInstance = instances.find((i) => i.type === "VOLUME");
+  const turnoverVisible = showTurnover && symbol.startsWith("US.");
   const overlayInstances = instances.filter((i) => i.type !== "VOLUME" && INDICATOR_CATALOG[i.type].slots[0].paneIndex === 0);
   const paneInstances = (pane: number) => instances.filter((i) => INDICATOR_CATALOG[i.type].slots[0].paneIndex === pane);
   const panes = Array.from(new Set(instances.map((i) => INDICATOR_CATALOG[i.type].slots[0].paneIndex))).filter((p) => p > 0);
@@ -129,7 +131,7 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
 
   return (
     <>
-      <div style={legendBox(paneOffsets[0] ?? 0)}>
+      <div style={{ ...legendBox(paneOffsets[0] ?? 0), right: turnoverVisible ? 0 : undefined }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
           <span>{bare} · {timeframe} · {formatBorrowStatus(borrowStatus)}</span>
           <span style={{ color: chrome.text }}>O</span>{val("o")}
@@ -139,9 +141,14 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
           {val("chg")}
         </div>
         <div style={{ display: "flex", gap: 6 }}><span style={{ color: chrome.text }}>Float</span><span data-testid="legend-float" style={{ color: chrome.text }}>{formatCompactShares(floatShares)}</span></div>
-        {volumeInstance && indicatorRow(volumeInstance, "Vol")}
-        {symbol.startsWith("US.") && (
-          <div style={{ display: "flex", gap: 6 }}><span>Turnover</span>{val("turnover")}</div>
+        {(volumeInstance || turnoverVisible) && (
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 10px", whiteSpace: "nowrap",
+            maxWidth: turnoverVisible ? `calc(100% - ${rightAxisWidth + 6}px)` : undefined }}>
+            {volumeInstance && indicatorRow(volumeInstance, "Vol")}
+            {turnoverVisible && (
+              <div style={{ display: "flex", gap: 6 }}><span>Turnover</span>{val("turnover")}</div>
+            )}
+          </div>
         )}
         {overlayInstances.map((inst) => indicatorRow(inst))}
       </div>

@@ -11,7 +11,7 @@ test("timeframe controls fit independently as the chart divider moves", async ({
   let saved: Workspace = {
     name: workspace, layoutVersion: WORKSPACE_LAYOUT_VERSION, layout: null,
     panels: [
-      { id: "resize-chart", panelId: "chart", group: null, settings: { symbol: "US.AMDLONGTICKER", timeframe: "1m" } },
+      { id: "resize-chart", panelId: "chart", group: null, settings: { symbol: "US.AMDLONGTICKER", timeframe: "1m", drawingToolsVisible: false } },
       { id: "wide-chart", panelId: "chart", group: null, settings: { symbol: "US.MSFT", timeframe: "5m" } },
     ],
   };
@@ -52,6 +52,12 @@ test("timeframe controls fit independently as the chart divider moves", async ({
   await expect(buttons(first)).toHaveCount(10);
   await expect(buttons(second)).toHaveCount(10);
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const chartHost = page.getByTestId("chart-host").first();
+  const volumeLabel = chartHost.getByText("Vol", { exact: true });
+  const turnoverLabel = chartHost.getByText("Turnover", { exact: true });
+  const turnover = chartHost.getByTestId("legend-turnover");
+  await expect(turnover).not.toBeEmpty();
+  await expect.poll(async () => Math.abs((await volumeLabel.boundingBox())!.y - (await turnoverLabel.boundingBox())!.y)).toBeLessThan(2);
 
   const resizeChart = async (width: number) => {
     const left = (await first.boundingBox())!;
@@ -77,7 +83,6 @@ test("timeframe controls fit independently as the chart divider moves", async ({
 
   for (const width of [firstWidthWithFullRow - 1, firstWidthWithFullRow, 533]) {
     await resizeChart(width);
-    const turnover = page.getByTestId("chart-host").first().getByTestId("legend-turnover");
     await expect(turnover).toBeVisible();
     const amount = (await turnover.boundingBox())!;
     const chart = (await page.getByTestId("chart-host").first().boundingBox())!;
@@ -117,6 +122,18 @@ test("timeframe controls fit independently as the chart divider moves", async ({
   await resizeChart(240);
   await expect(toolLabel).toBeHidden();
   await expect.poll(controlsFit).toBe(true);
+  await resizeChart(200);
+  await volumeLabel.hover();
+  await expect.poll(async () => (await turnoverLabel.boundingBox())!.y - (await volumeLabel.boundingBox())!.y).toBeGreaterThan(8);
+  await expect.poll(async () => Math.abs((await turnoverLabel.boundingBox())!.y - (await turnover.boundingBox())!.y)).toBeLessThan(2);
+  const plot = chartHost.locator(".tv-lightweight-charts table tr").first().locator("td").nth(1);
+  const plotBounds = (await plot.boundingBox())!;
+  const wrappedAmount = (await turnover.boundingBox())!;
+  expect(wrappedAmount.x + wrappedAmount.width).toBeLessThanOrEqual(plotBounds.x + plotBounds.width);
+  await chartHost.getByRole("button", { name: "settings resize-chart:VOLUME" }).click();
+  await page.getByRole("tab", { name: "Style" }).click();
+  await expect(page.getByRole("checkbox", { name: "Show turnover" })).toBeChecked();
+  await page.getByRole("button", { name: "Cancel" }).click();
   await resizeChart(100);
   await expect(dropdown).toBeVisible();
   await expect.poll(controlsFit).toBe(true);

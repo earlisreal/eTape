@@ -7,15 +7,17 @@ import { TV_FONT, TV_GEOM, TV_SWATCHES, type TvChrome } from "../../../render/ch
 
 export interface IndicatorSettingsDialogProps {
   chrome: TvChrome; instance: IndicatorInstance; resolved: SeriesDescriptor[];
-  onClose: () => void; onApply: (next: IndicatorInstance) => void;
+  showTurnover?: boolean;
+  onClose: () => void; onApply: (next: IndicatorInstance, showTurnover?: boolean) => void;
 }
 
-export function IndicatorSettingsDialog({ chrome, instance, resolved, onClose, onApply }: IndicatorSettingsDialogProps): JSX.Element {
+export function IndicatorSettingsDialog({ chrome, instance, resolved, showTurnover, onClose, onApply }: IndicatorSettingsDialogProps): JSX.Element {
   const entry = INDICATOR_CATALOG[instance.type];
   const [tab, setTab] = useState("Inputs");
   const [params, setParams] = useState<Record<string, number>>({ ...withDefaultParams(instance.type, instance.params) });
   const [styles, setStyles] = useState<Record<string, SlotStyle>>({ ...(instance.styles ?? {}) });
   const [placement, setPlacement] = useState<"left" | "right">(instance.placement ?? "left");
+  const [turnoverDraft, setTurnoverDraft] = useState(showTurnover ?? true);
 
   const setStyle = (slot: string, patch: Partial<SlotStyle>) =>
     setStyles((s) => ({ ...s, [slot]: { ...s[slot], ...patch } }));
@@ -102,6 +104,10 @@ export function IndicatorSettingsDialog({ chrome, instance, resolved, onClose, o
           </div>
         );
       })}
+      {showTurnover !== undefined && <label style={rowStyle}>
+        <span>Show turnover</span>
+        <input type="checkbox" checked={turnoverDraft} onChange={(e) => setTurnoverDraft(e.target.checked)} />
+      </label>}
     </div>
   );
 
@@ -109,8 +115,14 @@ export function IndicatorSettingsDialog({ chrome, instance, resolved, onClose, o
     <TVDialog title={entry.label} chrome={chrome} onClose={onClose} width={320}
       tabs={["Inputs", "Style"]} activeTab={tab} onTab={setTab}
       footer={{
-        onDefaults: () => { setParams(withDefaultParams(instance.type, {})); setStyles({}); setPlacement("left"); },
-        onOk: () => { const next = { ...instance, params, styles, ...(instance.type === "VOLUME_PROFILE" ? { placement } : {}) }; onApply(instance.type === "VOLUME_PROFILE" ? normalizeProfile(next) : next); onClose(); },
+        onDefaults: () => { setParams(withDefaultParams(instance.type, {})); setStyles({}); setPlacement("left"); setTurnoverDraft(true); },
+        onOk: () => {
+          const next = { ...instance, params, styles, ...(instance.type === "VOLUME_PROFILE" ? { placement } : {}) };
+          const updated = instance.type === "VOLUME_PROFILE" ? normalizeProfile(next) : next;
+          if (showTurnover === undefined) onApply(updated);
+          else onApply(updated, turnoverDraft);
+          onClose();
+        },
       }}>
       {body}
     </TVDialog>

@@ -60,6 +60,7 @@ import { FakeDrawingBus, FakeDrawingBusHub } from "../../../test/fakes";
 import { perf } from "../../perf/PerfMonitor";
 import { DrawingInteraction } from "../../render/chart/drawings/interaction";
 import { VisibleExtremaPrimitive } from "../../render/chart/visibleExtremaPrimitive";
+import { CHART_INDICATOR_MODEL_VERSION } from "../../render/chart/indicatorSeries";
 
 // jsdom has no ResizeObserver; ChartPanel's resize wiring only needs observe/disconnect.
 class MockResizeObserver {
@@ -1002,6 +1003,79 @@ describe("ChartPanel", () => {
     expect(getByTestId("legend-float").textContent).toBe("—");
   });
 
+  it("saves stock Turnover visibility with Volume style and keeps it through Volume removal", () => {
+    const { onConfigChange } = renderChart();
+    const openVolumeStyle = () => {
+      fireEvent.mouseEnter(screen.getByText("Vol").parentElement!);
+      fireEvent.click(screen.getByRole("button", { name: /^settings c1:/ }));
+      fireEvent.click(screen.getByRole("tab", { name: "Style" }));
+    };
+    expect(screen.getByText("Turnover")).toBeTruthy();
+    openVolumeStyle();
+    const checkbox = screen.getByRole<HTMLInputElement>("checkbox", { name: "Show turnover" });
+    expect(checkbox.checked).toBe(true);
+    fireEvent.click(checkbox);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Turnover")).toBeTruthy();
+
+    openVolumeStyle();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show turnover" }));
+    fireEvent.click(screen.getByRole("button", { name: "hist color #F23645" }));
+    onConfigChange.mockClear();
+    fireEvent.click(screen.getByRole("button", { name: "Ok" }));
+    expect(onConfigChange).toHaveBeenCalledTimes(1);
+    expect(onConfigChange).toHaveBeenCalledWith(expect.objectContaining({
+      chartSettings: expect.objectContaining({ showTurnover: false }),
+      indicators: [expect.objectContaining({ type: "VOLUME", styles: { hist: { color: "#F23645" } } })],
+    }));
+    expect(screen.queryByText("Turnover")).toBeNull();
+
+    openVolumeStyle();
+    fireEvent.click(screen.getByRole("button", { name: "Defaults" }));
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Show turnover" }).checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.mouseEnter(screen.getByText("Vol").parentElement!);
+    fireEvent.click(screen.getByRole("button", { name: /^remove c1:/ }));
+    expect(screen.queryByText("Turnover")).toBeNull();
+    expect(onConfigChange).toHaveBeenLastCalledWith(expect.objectContaining({
+      indicators: [], chartSettings: expect.objectContaining({ showTurnover: false }),
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "indicators" }));
+    fireEvent.click(screen.getByRole("button", { name: "add Volume" }));
+    expect(screen.queryByText("Turnover")).toBeNull();
+    fireEvent.mouseEnter(screen.getByText("Vol").parentElement!);
+    fireEvent.click(screen.getByRole("button", { name: /^remove c1:/ }));
+    fireEvent.click(screen.getByRole("button", { name: "chart settings" }));
+    const fallback = screen.getByRole<HTMLInputElement>("checkbox", { name: "Show turnover" });
+    expect(fallback.checked).toBe(false);
+    fireEvent.click(fallback);
+    fireEvent.click(screen.getByRole("button", { name: "Ok" }));
+    expect(screen.getByText("Turnover")).toBeTruthy();
+    expect(screen.queryByText("Vol")).toBeNull();
+  });
+
+  it("offers no Turnover readout or Volume checkbox on a perpetual chart", () => {
+    renderChart("c1", undefined, undefined, { symbol: "PERP.BTCUSDT" });
+    expect(screen.queryByText("Turnover")).toBeNull();
+    fireEvent.mouseEnter(screen.getByText("Vol").parentElement!);
+    fireEvent.click(screen.getByRole("button", { name: /^settings c1:/ }));
+    fireEvent.click(screen.getByRole("tab", { name: "Style" }));
+    expect(screen.queryByRole("checkbox", { name: "Show turnover" })).toBeNull();
+  });
+
+  it("loads a saved stock chart with Turnover off and Volume removed", () => {
+    renderChart("c1", undefined, undefined, {
+      chartIndicatorModelVersion: CHART_INDICATOR_MODEL_VERSION,
+      indicators: [],
+      chartSettings: { showTurnover: false, grid: false },
+    });
+    expect(screen.queryByText("Vol")).toBeNull();
+    expect(screen.queryByText("Turnover")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "chart settings" }));
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Show turnover" }).checked).toBe(false);
+    expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "grid" }).checked).toBe(false);
+  });
+
   it("uses generated 10s display bars for the legend logical index", async () => {
     const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-07-09T13:30:20Z"));
     try {
@@ -1026,6 +1100,20 @@ describe("ChartPanel", () => {
       expect(getByTestId("legend-c").textContent).toContain("100.5");
       expect(getByTestId("legend-vol").textContent).toContain("0");
       expect(getByTestId("legend-turnover").textContent).toBe("0");
+      const setTurnover = () => {
+        fireEvent.mouseEnter(screen.getByText("Vol").parentElement!);
+        fireEvent.click(screen.getByRole("button", { name: /^settings c1:/ }));
+        fireEvent.click(screen.getByRole("tab", { name: "Style" }));
+        fireEvent.click(screen.getByRole("checkbox", { name: "Show turnover" }));
+        fireEvent.click(screen.getByRole("button", { name: "Ok" }));
+      };
+      setTurnover();
+      expect(screen.queryByTestId("legend-turnover")).toBeNull();
+      setTurnover();
+      act(() => getSurface().paint());
+      expect(getByTestId("legend-turnover").textContent).toBe("0");
+      act(() => crosshair({}));
+      expect(getByTestId("legend-turnover").textContent).toBe("17.8K");
     } finally {
       now.mockRestore();
     }
