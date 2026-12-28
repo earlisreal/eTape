@@ -128,9 +128,12 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
   await sourceTab.click();
   await page.locator(".ledger-header").filter({ has: page.locator(".scanner-title") })
     .getByRole("button", { name: "close panel" }).click();
-  await expect.poll(() => saved.panels.map((panel) => [panel.panelId, panel.settings.scannerHistoryPanelId]))
-    .toEqual([["scanner", undefined], ["scanner-history", sourcePanel]]);
+  await expect.poll(() => ({
+    scannerIds: saved.panels.filter((panel) => panel.panelId === "scanner").map((panel) => panel.id),
+    historySource: saved.panels.find((panel) => panel.panelId === "scanner-history")?.settings.scannerHistoryPanelId,
+  })).toEqual({ scannerIds: [otherPanel], historySource: sourcePanel });
   await page.reload();
+  await historyTab.click();
   await expect(page.getByLabel("History Scanner").locator("option:checked")).toHaveText(/Removed Scanner/);
   await expect(first).toBeVisible();
 });
