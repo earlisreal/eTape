@@ -918,7 +918,6 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
       ? rankSource?.workspace === workspaceName ? rankSource : null
       : external?.workspace === workspaceName ? external : null,
     chartSource: rankSource,
-    mainGroup,
     reveal: (symbol: string) => {
       if (!rankSource?.ranks.some(([ranked]) => ranked === symbol)) return;
       const isCurrent = () => {

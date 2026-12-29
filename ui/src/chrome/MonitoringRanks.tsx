@@ -1,7 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef } from "react";
 import type { LinkGroup } from "./linkGroups";
 import { Button } from "./controls/Button";
-import { useTheme } from "./ThemeProvider";
 import type { Palette } from "../render/palette";
 import "./monitoringRanks.css";
 
@@ -17,7 +16,6 @@ export interface MonitoringRanksState {
   charts: ReadonlyMap<string, string>;
   source: RankSource | null;
   chartSource: RankSource | null;
-  mainGroup: MainGroup | null;
   reveal: (symbol: string) => void;
   load: (symbol: string) => void;
 }
@@ -48,14 +46,13 @@ export function ChartRank({ panel, symbol }: { panel: string; symbol: string }):
 }
 
 function RankButton({ rank, symbol, state }: { rank: number; symbol: string; state: MonitoringRanksState }): JSX.Element {
-  const { palette } = useTheme();
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const firstClick = useRef(false);
   const latest = useRef(state);
   useEffect(() => { latest.current = state; }, [state]);
   useEffect(() => () => clearTimeout(timer.current), []);
   const title = `Rank ${rank}: click to find ${symbol}; double-click to load in Main`;
-  return <Button className="following-chart-rank" data-drawing-ui="true" title={title} aria-label={title}
+  return <Button className="following-chart-rank" hoverStyle={{}} data-drawing-ui="true" title={title} aria-label={title}
     onPointerDown={(event) => event.stopPropagation()}
     onClick={(event) => {
       event.stopPropagation();
@@ -77,7 +74,5 @@ function RankButton({ rank, symbol, state }: { rank: number; symbol: string; sta
       state.load(symbol);
     }}>
     {rank}
-    {state.mainGroup && <span className="following-destination-dot" aria-hidden="true"
-      style={{ background: mainGroupColor(state.mainGroup, palette) }} />}
   </Button>;
 }

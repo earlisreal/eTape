@@ -75,8 +75,21 @@ test("Monitoring reveals the ranked row and loads its symbol in a reopened Main"
   await badge.dblclick();
   await expect(monitoring.getByRole("dialog", { name: "Main Link Group" })).toBeVisible();
   await monitoring.getByRole("button", { name: "Blue group" }).click();
-  await expect(monitoring.getByRole("button", { name: "Main · Blue" })).toBeVisible();
+  const destination = monitoring.getByRole("button", { name: "Main · Blue" });
+  await expect(destination.locator(".following-destination-dot")).toBeVisible();
   expect(loaded).toEqual([]);
+
+  await destination.hover();
+  await expect(badge.locator(".following-destination-dot")).toHaveCount(0);
+  await expect(badge).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await badge.hover();
+  await expect(badge).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await destination.hover();
+  await expect(badge).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await badge.press("Enter");
+  await expect(badge).toBeFocused();
+  await expect(badge).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(row).toHaveAttribute("data-selected", "true");
 
   const opened = context.waitForEvent("page");
   await badge.dblclick();
