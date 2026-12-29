@@ -290,9 +290,10 @@ function ConfigReadyProbe() {
       }, extendCandle(high) {
         stores.bars.apply({ kind: "delta", topic: "md.bars", key: `${chartSymbol}:${chartTimeframe}`,
           payload: { ...chartBars.at(-1), h: high } });
-      }, startRisk() {
+      }, startRisk(market = false) {
         stores.exec.apply({ kind: "snapshot", topic: "exec.account", payload: { ...stores.exec.accounts()[0], tsMs: Date.now() } });
-        return initiateChartRiskEntry(riskTemplate);
+        return initiateChartRiskEntry(market ? { ...riskTemplate, marketOnTriggerRth: true,
+          buyCushion: { value: 0, unit: "$", bookLevel: 10 } } : riskTemplate);
       }, settleMexcEntry(filled) {
         const entry = stores.exec.liveOrder("sim-risk");
         stores.exec.apply({ kind: "delta", topic: "exec.orders", payload: {

@@ -628,7 +628,7 @@ try {
 
   await productionPage.getByRole("button", { name: "indicators", exact: true }).click();
   await productionPage.getByRole("button", { name: "add MACD", exact: true }).click();
-  await productionPage.evaluate(() => window.chartPanelProbe.startRisk());
+  await productionPage.evaluate(() => window.chartPanelProbe.startRisk(true));
   await productionPage.getByTestId("chart-risk-entry").waitFor({ state: "visible" });
   await productionPage.evaluate(() => {
     const shell = document.querySelector('[data-testid="panel-shell"]');
@@ -649,7 +649,11 @@ try {
   await productionPage.mouse.click(narrowHost.x + 100,narrow.paneTop + 115);
   await productionPage.waitForFunction(() => document.querySelector("[data-risk-price='buy']").title.includes("planned shares"));
   const narrowChips = (await measureRisk()).chips.sort((a,b) => a.top-b.top);
-  await checkRisk();
+  const marketPreview = await checkRisk();
+  assert(marketPreview.readout.text.includes("RTH market"), "The readout must show the compact market cue");
+  assert(marketPreview.chips[0].title.includes("Book level 10 outside regular hours"), "The entry pill must show its Book level");
+  assert(marketPreview.chips[1].title.includes("Stop-limit outside regular hours")
+    && marketPreview.chips[1].title.includes("Slippage can exceed the estimate"), "The stop pill must show its own execution policy");
   assert(narrowChips[1].top >= narrowChips[0].bottom,"Nearby draft prices must retain separate axis controls");
   const draftBuy = await productionPage.locator("[data-risk-price='buy']").boundingBox();
   const originalBuy = await productionPage.locator("[data-risk-price='buy']").textContent();
@@ -667,9 +671,9 @@ try {
   await productionPage.getByTestId("chart-risk-entry").waitFor({ state: "visible" });
   await productionPage.mouse.click(narrowHost.x + 100,narrow.paneTop + 100);
   await productionPage.mouse.click(narrowHost.x + 100,narrow.paneTop + 115);
-  await productionPage.waitForFunction(() => document.querySelector("[data-risk-readout]").innerText.includes("100 existing +"));
+  await productionPage.waitForFunction(() => document.querySelector("[data-risk-readout]").innerText.startsWith("Long +"));
   const addPreview = await checkRisk();
-  assert(addPreview.readout.text.includes("total") && addPreview.readout.text.includes("on first fill"), "An add must show combined shares and deferred shared-stop tightening");
+  assert(addPreview.readout.text.includes("total if filled") && addPreview.readout.text.includes("on first fill"), "An add must show combined shares and deferred shared-stop tightening");
   await productionPage.screenshot({ path: path.resolve(root, "../.report/chart-risk-position-add-narrow.png") });
   await productionPage.keyboard.press("Enter");
   await productionPage.getByTestId("chart-risk-entry").waitFor({ state: "hidden" });

@@ -9,6 +9,8 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Compact stock Chart Risk Entry preview](2026-12-29-compact-chart-risk-entry-preview.md)
+
 - [Customize Scanner History columns](2026-12-29-scanner-history-columns.md)
 
 - [U.S. stock overnight trading](2026-12-05-us-stock-overnight-trading.md)

@@ -66,8 +66,8 @@ activate feedback without another pointer
 move. The native horizontal crosshair and Native Crosshair Price Label hide
 during selection, while the vertical crosshair/time label keep normal styling
 and follow captured risk drags. Placement or edit completion restores the normal
-crosshair. Hover the chart for order details; blockers, immediate-trigger warnings
-and unknown outcomes stay visible.
+crosshair. Hover a selected risk price pill for execution details. Blockers,
+immediate-trigger warnings, and unknown outcomes stay visible.
 Escape consumes the current modifier press; release modifiers to rearm.
 
 Selected risk draft prices and working orders retain compact right-axis Order
@@ -79,10 +79,10 @@ priority immediately. Passive graphics mirror the original accessible controls,
 which retain their existing input targets above the native canvas.
 Risk Entry additionally shows a centered vertical red arrow from BUY to the
 candidate protective SELL, without a filled or outlined rectangle. Beside the
-arrow, whole shares and estimated dollar risk update on mouse movement before
-SELL is fixed and remain during draft edits. Completed estimates use the same
-quantity cap as submission; invalid/stale sizing shows a placeholder and visible
-blocker. The transparent readout stays within the main pane, tracks chart paint
+arrow, the stock readout shows side, shares, and estimated dollar risk. These
+update during price selection and draft edits. Completed estimates use the same
+quantity cap as submission. Blocked stock sizing shows its reason in the status
+area. The transparent readout stays within the main pane, tracks chart paint
 and resize, and passes input through. The moving preview hides outside the main
 price pane. Risk Entry retains its navigation lock and Enter submission.
 Auto-send applies to completing placement and releasing a moved endpoint of a

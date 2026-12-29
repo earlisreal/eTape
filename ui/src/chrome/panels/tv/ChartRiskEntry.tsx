@@ -500,6 +500,24 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             const protectionMarket = context.owner
                 ? context.owner.riskEntry?.marketOnTriggerRth === true
                 : entryMarket;
+            const compactStock = !draft.template.perpetual;
+            const executionDetails = (side: "buy" | "sell", trigger: number) => {
+                const market = side === "buy" ? entryMarket : protectionMarket;
+                const stockSize = s?.kind === "stock" ? s : null;
+                const cushion = side === "buy" ? stockSize?.buyCushion : stockSize?.sellCushion;
+                const limit = side === "buy" ? stockSize?.buyLimit : stockSize?.sellLimit;
+                const limitText = limit === undefined ? "" : pxText(limit);
+                const details = [market ? "Market in regular hours" : "STOP-LIMIT"];
+                if (cushion?.bookLevel) {
+                    details.push(`Book level ${cushion.bookLevel}${market ? " outside regular hours" : ""}`);
+                } else if (limitText && limitText !== pxText(trigger)) {
+                    details.push(`${market ? "Extended-hours limit / sizing price" : "Limit"} ${limitText}`);
+                } else if (market) {
+                    details.push("Stop-limit outside regular hours");
+                }
+                if (market) details.push("Slippage can exceed the estimate");
+                return details.join(" · ");
+            };
             const qty = s ? draft.complete ? Math.min(draft.maxQty, s.qty) : s.qty : 0;
             const paneHeight = facade?.paneHeights()[0] ?? host.clientHeight;
             const rect = host.getBoundingClientRect();
@@ -522,7 +540,7 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             const arrow = rootRef.current.querySelector<SVGSVGElement>("[data-risk-arrow]");
             const readout = rootRef.current.querySelector<HTMLElement>("[data-risk-readout]");
             if (arrow) arrow.style.display = visible ? "block" : "none";
-            if (readout) readout.style.display = visible ? "block" : "none";
+            if (readout && !visible) readout.style.display = "none";
             if (visible && arrow && readout) {
                 const x = Math.max(4, Math.min(plotWidth - 4, (draft.buyX! + draft.sellX!) / 2));
                 const direction = sellY >= buyY ? 1 : -1;
@@ -533,43 +551,49 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                 path?.setAttribute("d", `M ${x} ${buyY} V ${sellY} M ${x - 4} ${headY} L ${x} ${sellY} L ${x + 4} ${headY}`);
                 path?.setAttribute("stroke", isShort ? up : down);
                 const amount = s?.qty ? s.risk * qty / s.qty : 0;
-                const unit = draft.template.perpetual ? bingx() ? "lots" : "contracts" : qty === 1 ? "share" : "shares";
-                const currency = bingx() && executionVenue()?.broker === "bingx-vst" ? "VST" : "USDT";
-                const blocked = sizingError();
-                readout.textContent = blocked || !s ? `— ${unit} · Est. risk —` :
-                    `${formatExecutionQuantity(qty)} ${unit} · Est. risk ${s.kind === "perpetual" ? `${amount.toFixed(2)} ${currency} · ${s.leverage}×${s.autoLeverage ? " Auto" : ""}` : usd(amount)}`;
-                if (s?.kind === "stock" && !blocked && draft.template.useGlobalStockRisk) {
-                    readout.textContent += ` · Global budget ${usd(s.budget)}`;
-                }
-                if (s?.kind === "stock" && qty > 0 && (s.buyCushion.bookLevel || s.sellCushion.bookLevel) && !blocked) {
-                    const entry = s.buyCushion.bookLevel ? "Book level " + s.buyCushion.bookLevel : "Limit " + pxText(s.buyLimit);
-                    const protection = s.sellCushion.bookLevel ? "Book level " + s.sellCushion.bookLevel : "Limit " + pxText(s.sellLimit);
-                    readout.textContent += "\nEstimated at sizing prices · Entry " + pxText(s.buyLimit) + " · Protection " + pxText(s.sellLimit) +
-                        "\nEntry " + entry + " · Protection " + protection;
-                } else if (s?.kind === "stock" && qty > 0 && (s.entryStopDistancePct !== undefined || s.protectionStopDistancePct !== undefined) && !blocked) {
-                    const prices = entryMarket || protectionMarket
-                        ? `Sizing prices · Entry ${pxText(s.buyLimit)} · Protection ${pxText(s.sellLimit)}`
-                        : `Entry limit ${pxText(s.buyLimit)} · Protection limit ${pxText(s.sellLimit)}`;
-                    readout.textContent += `\n${prices}\nLoss at drawn prices ${(qty * s.gap).toLocaleString("en-US", {style:"currency",currency:"USD"})}`;
-                }
-                if (s?.kind === "perpetual" && qty > 0) {
-                    readout.textContent += `\nEst. initial margin ${(s.margin * qty / s.qty).toFixed(2)} ${currency}`;
-                    if (bingx()) {
-                        const base = Number(contract()?.multiplier ?? 0) * qty;
-                        readout.textContent += ` · ${base.toLocaleString("en-US", { maximumFractionDigits: 10 })} ${contract()?.base ?? "base units"}`;
+                const blocked = sizingError(s);
+                let summary = "";
+                if (compactStock) {
+                    if (!blocked && s?.kind === "stock" && qty > 0) {
+                        const side = isShort ? "Short" : "Long";
+                        const quantity = formatExecutionQuantity(qty);
+                        const unit = qty === 1 ? "share" : "shares";
+                        summary = context.stop
+                            ? `${side} +${quantity} ${unit} · Est. risk ${usd(amount)}`
+                            : `${side} · ${quantity} ${unit} · Est. risk ${usd(amount)}`;
+                        if (amount > s.budget + .005) summary += ` · Above ${usd(s.budget)} budget`;
+                        if (entryMarket || protectionMarket) summary += " · RTH market";
+                        if (context.stop) {
+                            summary += `\n${formatExecutionQuantity(Math.abs(context.qty) + qty)} total if filled`;
+                            const currentStop = pxText(context.stop.stopPrice);
+                            const proposedStop = pxText(draft.sell!);
+                            if (!error && currentStop !== proposedStop) {
+                                summary += ` · Stop ${currentStop} → ${proposedStop} on first fill`;
+                            }
+                        }
+                    }
+                } else {
+                    const unit = bingx() ? "lots" : "contracts";
+                    const currency = bingx() && executionVenue()?.broker === "bingx-vst" ? "VST" : "USDT";
+                    summary = blocked || s?.kind !== "perpetual" ? `— ${unit} · Est. risk —` :
+                        `${formatExecutionQuantity(qty)} ${unit} · Est. risk ${amount.toFixed(2)} ${currency} · ${s.leverage}×${s.autoLeverage ? " Auto" : ""}`;
+                    if (s?.kind === "perpetual" && qty > 0) {
+                        summary += `\nEst. initial margin ${(s.margin * qty / s.qty).toFixed(2)} ${currency}`;
+                        if (bingx()) {
+                            const base = Number(contract()?.multiplier ?? 0) * qty;
+                            summary += ` · ${base.toLocaleString("en-US", { maximumFractionDigits: 10 })} ${contract()?.base ?? "base units"}`;
+                        }
+                    }
+                    if (draft.template.auto && perpetualSide()) summary = `${isShort ? "Short" : "Long"} · ${summary}`;
+                    if (context.stop) {
+                        const existing = Math.abs(context.qty);
+                        summary += `\n${formatExecutionQuantity(existing)} existing + ${formatExecutionQuantity(qty)} added = ${formatExecutionQuantity((existing + qty))} total\nShared stop ${pxText(context.stop.stopPrice)} → ${pxText(draft.sell!)} on first fill · ${context.stop.held?.trail ? "trailing mode retained" : "Fixed"}`;
                     }
                 }
-                if (draft.template.auto && (perpetualSide() || (!draft.template.perpetual && (isShort || draft.sell! < draft.buy!))))
-                    readout.textContent = `${isShort ? "Short" : "Long"} · ${readout.textContent}`;
-                if (entryMarket || protectionMarket) {
-                    const legs = entryMarket && protectionMarket ? "Entry and protection" : entryMarket ? "Entry" : "Protection";
-                    readout.textContent += `\n${legs} · Market in regular hours · Slippage can exceed est. risk`;
-                }
-                if (context.stop) {
-                    const existing = Math.abs(context.qty);
-                    readout.textContent += `\n${formatExecutionQuantity(existing)} existing + ${formatExecutionQuantity(qty)} added = ${formatExecutionQuantity((existing + qty))} total\nShared stop ${pxText(context.stop.stopPrice)} → ${pxText(draft.sell!)} on first fill · ${context.stop.held?.trail ? "trailing mode retained" : "Fixed"}`;
-                }
+                readout.style.display = summary ? "block" : "none";
+                if (readout.textContent !== summary) readout.textContent = summary;
                 readout.style.whiteSpace = "pre-line";
+                readout.style.width = compactStock ? "max-content" : "";
                 readout.style.maxWidth = `${Math.max(0, plotWidth - 16)}px`;
                 readout.style.left = `${Math.max(4, Math.min(x + 10, plotWidth - readout.offsetWidth - 12))}px`;
                 readout.style.top = `${Math.max(4, Math.min((buyY + sellY) / 2 - readout.offsetHeight / 2, paneHeight - readout.offsetHeight - 4))}px`;
@@ -597,15 +621,13 @@ export function ChartRiskEntry(props: Props): JSX.Element {
                     const button = chip.querySelector<HTMLButtonElement>("[data-risk-price]");
                     if (button && price !== undefined) {
                         button.textContent = pxText(price);
-                        const limit = side === "buy" ? s?.buyLimit : s?.sellLimit;
-                        const limitText = limit === undefined ? "pending" : pxText(limit);
-                        const execution = (side === "buy" ? entryMarket : protectionMarket)
-                            ? `market in regular hours · extended-hours limit ${limitText}`
-                            : `STOP-LIMIT · limit ${limitText}`;
-                        button.title = `${draft.complete ? `${formatExecutionQuantity(qty)} planned shares` : "Choose both prices to size shares"}\n${leg(side)} ${execution}\nHeld by eTape · DAY ${deadline} · fees/execution risk excluded\n${draft.busy || draft.unknown ? "" : "Enter send · "}Esc cancel`;
                         if (draft.template.perpetual)
                             button.title = side === "buy" ? `${leg(side)} entry · Last trade triggers a limit using ${short() ? "bid minus" : "ask plus"} cushion · 24 hours` :
                                 `${leg(side)} protective stop · Fair price · ${bingx() ? "Whole position · Held by eTape" : `Confirmed fills${isLivePerpetual ? " · Held by eTape" : ""}`}`;
+                        else
+                            button.title = `${draft.complete ? `${formatExecutionQuantity(qty)} planned shares` : "Choose both prices to size shares"}\n${leg(side)} ${executionDetails(side, price)}\nHeld by eTape · DAY ${deadline} · fees/execution risk excluded\n${draft.busy || draft.unknown ? "" : "Enter send · "}Esc cancel`;
+                        if (compactStock) button.setAttribute("aria-description", button.title.replaceAll("\n", ". "));
+                        else button.removeAttribute("aria-description");
                         button.setAttribute("aria-label", `${draft.template.perpetual || isShort ? leg(side) : side === "buy" ? "Buy" : "Sell"} trigger ${pxText(price)}; drag or use arrow keys to adjust`);
                         button.disabled = draft.busy || draft.unknown;
                     }
@@ -633,11 +655,11 @@ export function ChartRiskEntry(props: Props): JSX.Element {
             if (previewVisible && endpoint && candidate != null) {
                 host.dataset.orderCursorPrice = String(candidate);
                 host.dataset.orderCursorY = String(candidateY);
-                const limit = endpoint === "buy" ? s?.buyLimit : s?.sellLimit;
-                host.title = `${draft.complete ? `${formatExecutionQuantity(qty)} planned shares` : "Choose both prices to size shares"}\n${leg(endpoint)} STOP-LIMIT · trigger ${pxText(candidate)} · limit ${limit === undefined ? "pending" : pxText(limit)}\nHeld by eTape · DAY ${deadline}\n${venue} · fees/execution risk excluded\nEsc cancel`;
                 if (draft.template.perpetual)
                     host.title = endpoint === "buy" ? `${leg(endpoint)} entry · Last trade ${candidate} · Limit uses ${short() ? "bid minus" : "ask plus"} cushion` :
                         `${leg(endpoint)} protective stop · Fair price ${candidate}`;
+                else
+                    host.title = `${leg(endpoint)} trigger ${pxText(candidate)} · ${executionDetails(endpoint, candidate)}\nHeld by eTape · DAY ${deadline}\nEsc cancel`;
             }
             paintStatus(draft, error, bingx() ? `${venue} ${isLivePerpetual ? "LIVE" : "VST"} · eTape-held whole-position stop` :
                 isLivePerpetual ? `${venue} LIVE · eTape-held fair-price stop` : "");

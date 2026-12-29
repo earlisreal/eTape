@@ -339,8 +339,8 @@ keeps the risk mode and value it captured when it started.
 The Top Bar editor shows how many stock presets use Global Risk. Select
 **Manage stock presets**, set **Stock risk source** to **Global Risk** on each
 existing Chart Risk Entry, Candle Long, or Candle Short preset you want to link,
-then **Save**. The preview shows the global dollar budget and the estimated
-loss for the sized quantity. Existing presets start with their saved sizing.
+then **Save**. The two-point stock preview shows the estimated risk for the sized quantity.
+The Top Bar shows the active Global Risk budget. Existing presets start with their saved sizing.
 New stock presets default to Global Risk once configured. A linked Auto preset uses its local
 perpetual budget on perpetual charts. Hotkey backups carry the preset's risk
 source. Imported Global Risk presets use the destination's global budget once
@@ -348,14 +348,17 @@ it is configured.
 
 Stock Chart Risk Entry offers **% of stop distance** independently for entry
 and protection. For example, 5% of the distance between a $100 entry and a
-$99 stop gives a $0.05 cushion. The drawn setup shows the rounded limits,
-estimated risk at those limits, and loss if filled at the drawn prices. Editing an armed
+$99 stop gives a $0.05 cushion. The drawn setup shows estimated risk. Hover the entry or stop price pill
+during manual review to see its calculated limit when it differs from the trigger. Editing an armed
 trigger recalculates the setup before dispatch. A dispatched entry leaves
 protection with the last reviewed dollar cushion.
 
 The selected Protection Mode applies to stocks. For a drawn setup, instructions
-and warnings appear over the bottom Volume area. The two axis chips expose planned
-shares, execution limits, custody, expiry and Enter/Escape shortcuts on hover.
+and warnings appear over the bottom Volume area. The stock preview shows side,
+shares, and estimated risk beside the drawing arrow. **RTH market** indicates
+that at least one leg can execute at market in regular hours. Hover either
+price pill during manual review for its Book level or calculated limit, market
+policy, custody, expiry, and Enter/Escape shortcuts.
 On MEXC or BingX, drag either pending line or use Up/Down on its price pill to resize the
 entry. BUY pairs with a lower SELL stop and SHORT pairs with a higher COVER stop.
 Either pending cancel button cancels the setup before the limit is sent.
@@ -370,8 +373,8 @@ the exit limit. The triangle and percentage update during a stop drag and
 clear when the estimate comes within budget.
 On a fully protected Chart Risk Entry long position, the same two points create
 an add with its own risk budget and one shared stop. The SELL must keep or raise
-the current stop and remain below BUY. Preview shows existing + added = total
-shares and the shared stop change, which takes effect only on first fill.
+the current stop and remain below BUY. The preview shows the added shares, total shares if filled, and any shared
+stop move. The stop move takes effect on first fill.
 Existing Protection Mode, Sell Limit Cushion and trailing progress are retained;
 one pending BUY (including a partial/cancel-pending remainder) blocks another add.
 For a protected short, the COVER keeps or lowers the shared stop on first

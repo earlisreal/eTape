@@ -57,10 +57,10 @@ it("keeps the captured Global Risk for an open chart entry and uses the new mode
     fireEvent.pointerDown(host, point);
     fireEvent.pointerMove(window, release);
     fireEvent.pointerUp(window, release);
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("1 share · Est. risk $2.00 · Global budget $3.00");
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("Long · 1 share · Est. risk $2.00");
 
     setGlobalRisk({ mode: "BuyingPowerPct", values: { Dollar: 3, BuyingPowerPct: 0.06 } });
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toContain("Global budget $3.00");
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("Long · 1 share · Est. risk $2.00");
     fireEvent.keyDown(window, { key: "Enter" });
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry",
         expect.objectContaining({ mode: "Dollar", value: 3, maxQty: 1 })));
@@ -70,7 +70,7 @@ it("keeps the captured Global Risk for an open chart entry and uses the new mode
     fireEvent.pointerDown(host, point);
     fireEvent.pointerMove(window, release);
     fireEvent.pointerUp(window, release);
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toContain("Global budget $60.00");
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("Long · 30 shares · Est. risk $60.00");
     fireEvent.keyDown(window, { key: "Enter" });
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry",
         expect.objectContaining({ mode: "BuyingPowerPct", value: 0.06, maxQty: 30 })));
@@ -213,6 +213,8 @@ it.each([false, true])("auto-sends the stock short with live venue %s", async li
     initiateChartRiskEntry(autoPreset);
     fireEvent.pointerDown(host, { pointerId: 1, button: 0, clientX: 100, clientY: 200 });
     fireEvent.pointerMove(window, { pointerId: 1, clientX: 100, clientY: 180 });
+    flushFrames();
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("Short · 5 shares · Est. risk $1.00");
     fireEvent.pointerUp(window, { pointerId: 1, clientX: 100, clientY: 180 });
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry", expect.objectContaining({
         symbol: "AAPL", venue: live ? "alpaca-live" : "sim", side: "SHORT", buyStop: 10, sellStop: 10.2, maxQty: 5,
@@ -252,16 +254,17 @@ function protectedPosition(stores: ReturnType<typeof makeStores>, price = 9.5, s
     return { entry, stop };
 }
 
-it.each(["drag", "click"] as const)("adds with the %s gesture, inherited protection and a combined-position preview", async gesture => {
+it.each([["drag", 9.5], ["click", 9.8]] as const)("adds with the %s gesture, inherited protection and a combined-position preview", async (gesture, sharedStop) => {
     const preset: RiskEntryTemplate = { ...template, sellCushion: { value: 1, unit: "$" }, protection: { mode: "PRICE", value: .3,
         sessions: { pre: true, rth: true, post: true }, pricing: "CUSHION", cushion: { value: 1, unit: "$" }, offset: { value: 0, unit: "$" }, buffer: { value: 0, unit: "$" } } };
     const { host, stores, sendCommand } = mount(false, preset);
-    protectedPosition(stores);
+    protectedPosition(stores, sharedStop);
     initiateChartRiskEntry(preset);
     placeRiskPair(host, gesture);
     await waitFor(() => expect(host.querySelector("[data-risk-status]")?.textContent).toBe(""));
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toContain("100 existing + 400 added = 500 total");
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toContain("Shared stop 9.500 → 9.800 on first fill · Fixed");
+    const summary = "Long +400 shares · Est. risk $100.00\n500 total if filled";
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe(sharedStop === 9.8
+        ? summary : summary + " · Stop 9.500 → 9.800 on first fill");
     fireEvent.keyDown(window, { key: "Enter" });
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry", expect.objectContaining({ sharedEntryId: "original", buyStop: 10, sellStop: 9.8, maxQty: 400, sellCushion: { value: .05, unit: "$" } })));
     const submitted = sendCommand.mock.calls.find(([name]) => name === "SubmitRiskEntry")?.[1];
@@ -275,6 +278,8 @@ it("rejects lowering the shared stop, including a stop raised while drafting", a
     placeRiskPair(host);
     await waitFor(() => expect(host.querySelector("[data-risk-status]")?.textContent).toBe(""));
     stores.exec.apply({ kind: "delta", topic: "exec.orders", payload: { ...stop, stopPrice: 9.9, limitPrice: 9.85 } });
+    await waitFor(() => expect(host.querySelector("[data-risk-status]")?.textContent).toContain("keep or raise"));
+    expect(host.querySelector("[data-risk-readout]")?.textContent).not.toContain("on first fill");
     fireEvent.keyDown(window, { key: "Enter" });
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("keep or raise"));
     expect(sendCommand).not.toHaveBeenCalledWith("SubmitRiskEntry", expect.anything());
@@ -588,7 +593,7 @@ it("previews two clicks and sends one risk-sized pair on Enter", async () => {
     expect(buy.title).not.toContain("$100.00");
     expect(host.querySelector("[data-risk-detail]")?.textContent).toBe("");
     expect(screen.getByTestId("chart-risk-entry").textContent).not.toContain("notional");
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("500 shares · Est. risk $100.00");
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("Long · 500 shares · Est. risk $100.00");
     expect(sendCommand).not.toHaveBeenCalledWith("SubmitRiskEntry", expect.anything());
     fireEvent.keyDown(window, { key: "Enter" });
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry", expect.objectContaining({ buyStop: 10, sellStop: 9.8, maxQty: 500, value: 100, mode: "Dollar" })));
@@ -616,7 +621,7 @@ it("updates the provisional arrow and sizing on successive mouse frames, hides o
     fireEvent.pointerUp(window,{pointerId:1});
     const arrow = host.querySelector<SVGSVGElement>("[data-risk-arrow]")!;
     const readout = host.querySelector<HTMLElement>("[data-risk-readout]")!;
-    for (const [x,y,text] of [[200,220,"500 shares · Est. risk $100.00"], [300,230,"333 shares · Est. risk $99.90"]] as const) {
+    for (const [x,y,text] of [[200,220,"Long · 500 shares · Est. risk $100.00"], [300,230,"Long · 333 shares · Est. risk $99.90"]] as const) {
         fireEvent.pointerMove(host,{pointerId:1,clientX:x,clientY:y});
         flushFrames();
         expect(readout.textContent).toBe(text);
@@ -653,22 +658,22 @@ it("uses cushions and funding caps, preserves the completed quantity cap, and se
     fireEvent.pointerMove(host,{pointerId:1,clientX:200,clientY:220});
     flushFrames();
     const readout = host.querySelector<HTMLElement>("[data-risk-readout]")!;
-    expect(readout.textContent).toBe("99 shares · Est. risk $39.60");
+    expect(readout.textContent).toBe("Long · 99 shares · Est. risk $39.60");
     fireEvent.pointerDown(host,{pointerId:2,button:0,clientX:200,clientY:220});
     fireEvent.pointerUp(window,{pointerId:2});
     account(2000); flushFrames();
-    expect(readout.textContent).toBe("99 shares · Est. risk $39.60");
+    expect(readout.textContent).toBe("Long · 99 shares · Est. risk $39.60");
     account(500); flushFrames();
-    expect(readout.textContent).toBe("49 shares · Est. risk $19.60");
+    expect(readout.textContent).toBe("Long · 49 shares · Est. risk $19.60");
     account(2000,Date.now()-31000); layoutRef.current();
-    expect(readout.textContent).toBe("— shares · Est. risk —");
+    expect(readout.textContent).toBe("");
     expect(host.querySelector("[data-risk-status]")?.textContent).toContain("Fresh account data required");
     account(2000); flushFrames();
     fireEvent.keyDown(window,{key:"Enter"});
     await waitFor(()=>expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry",expect.objectContaining({maxQty:99})));
 });
 it("previews and submits regular-hours market triggers from the preset", async () => {
-    const preset: RiskEntryTemplate = { ...template, marketOnTriggerRth: true };
+    const preset: RiskEntryTemplate = { ...template, marketOnTriggerRth: true, buyCushion: {unit:"$", value:0, bookLevel:10} };
     const {host, sendCommand} = mount(false, preset);
     initiateChartRiskEntry(preset);
     fireEvent.pointerDown(host, {pointerId:1, button:0, clientX:100, clientY:200});
@@ -676,7 +681,11 @@ it("previews and submits regular-hours market triggers from the preset", async (
     fireEvent.pointerDown(host, {pointerId:2, button:0, clientX:200, clientY:220});
     fireEvent.pointerUp(window, {pointerId:2});
     flushFrames();
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toContain("Entry and protection · Market in regular hours");
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("Long · 500 shares · Est. risk $100.00 · RTH market");
+    const entry = screen.getByRole("button", { name: /Buy trigger/ });
+    expect(entry.getAttribute("aria-description")).toContain("Book level 10 outside regular hours");
+    expect(entry.title).toContain("Slippage can exceed the estimate");
+    expect(screen.getByRole("button", { name: /Sell trigger/ }).title).toContain("Stop-limit outside regular hours");
     fireEvent.keyDown(window, {key:"Enter"});
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry", expect.objectContaining({
         marketOnTriggerRth: true, buyStop: 10, sellStop: 9.8,
@@ -690,14 +699,26 @@ it("previews rounded stop-distance cushions and sends the recipe with reviewed d
     fireEvent.pointerUp(window,{pointerId:1});
     fireEvent.pointerMove(host,{pointerId:1,clientX:200,clientY:220});
     flushFrames();
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toContain("Loss at drawn prices $95.20");
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("Long · 476 shares · Est. risk $99.96");
     fireEvent.pointerDown(host,{pointerId:2,button:0,clientX:200,clientY:220});
     fireEvent.pointerUp(window,{pointerId:2});
+    expect(screen.getByRole("button", { name: /Buy trigger/ }).title).toContain("Limit 10.010");
     fireEvent.keyDown(window,{key:"Enter"});
     await waitFor(() => expect(sendCommand).toHaveBeenCalledWith("SubmitRiskEntry",expect.objectContaining({
         entryStopDistancePct:5, protectionStopDistancePct:0, maxQty:476,
         buyCushion:{unit:"$",value:expect.closeTo(0.01)}, sellCushion:{unit:"$",value:0},
     })));
+});
+it("shows the reviewed fractional share quantity", async () => {
+    const preset: RiskEntryTemplate = { ...template, value: 3 };
+    const { host, sendQuery } = mount(false, preset);
+    sendQuery.mockResolvedValue({ ...await sendQuery() as StopLimitRoutePreview, fractionalRisk: true });
+    initiateChartRiskEntry(preset);
+    await waitFor(() => expect(host.querySelector("[data-risk-status]")?.textContent).toBe(""));
+    fireEvent.pointerDown(host, { pointerId: 1, button: 0, clientX: 100, clientY: 100 });
+    fireEvent.pointerMove(window, { pointerId: 1, clientX: 150, clientY: 300 });
+    fireEvent.pointerUp(window, { pointerId: 1, clientX: 150, clientY: 300 });
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("Long · 1.5 shares · Est. risk $3.00");
 });
 it("shows blocked sizing while selecting an invalid SELL or a zero-share setup", () => {
     const {host,stores} = mount();
@@ -705,7 +726,7 @@ it("shows blocked sizing while selecting an invalid SELL or a zero-share setup",
     fireEvent.pointerDown(host,{pointerId:1,button:0,clientX:100,clientY:200});
     fireEvent.pointerUp(window,{pointerId:1});
     fireEvent.pointerMove(host,{pointerId:1,clientX:200,clientY:190}); flushFrames();
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("— shares · Est. risk —");
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("");
     expect(host.querySelector("[data-risk-status]")?.textContent).toContain("Sell trigger must be below buy trigger");
     stores.exec.apply({kind:"snapshot",topic:"exec.account",payload:{venue:"sim",availableCash:1,buyingPower:1,tsMs:Date.now()}});
     fireEvent.pointerMove(host,{pointerId:1,clientX:200,clientY:220}); flushFrames();
@@ -929,9 +950,9 @@ it("drags a draft price on the axis and discards the pair from either X", async 
     fireEvent.pointerUp(window,{pointerId:3,clientX:470,clientY:190});
     await waitFor(() => expect(buy.title).toContain("333 planned shares"));
     expect(buy.textContent).toBe("10.100");
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("333 shares · Est. risk $99.90");
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("Long · 333 shares · Est. risk $99.90");
     fireEvent.keyDown(buy,{key:"ArrowUp"});
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("322 shares · Est. risk $99.82");
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("Long · 322 shares · Est. risk $99.82");
     const cancel = screen.getAllByRole("button",{name:"Discard risk setup"})[1];
     fireEvent.keyDown(cancel,{key:"Enter"});
     expect(sendCommand).not.toHaveBeenCalledWith("SubmitRiskEntry",expect.anything());
@@ -947,7 +968,7 @@ it("uses sub-dollar order ticks and outward cushion rounding in the visible esti
     fireEvent.pointerDown(host,{pointerId:1,button:0,clientX:100,clientY:200});
     fireEvent.pointerUp(window,{pointerId:1});
     fireEvent.pointerMove(host,{pointerId:1,clientX:200,clientY:220}); flushFrames();
-    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("100,000 shares · Est. risk $50.00");
+    expect(host.querySelector("[data-risk-readout]")?.textContent).toBe("Long · 100,000 shares · Est. risk $50.00");
     expect(host.querySelector("[data-risk-preview-price]")?.textContent).toBe("0.9995");
     fireEvent.pointerDown(host,{pointerId:2,button:0,clientX:200,clientY:220});
     fireEvent.pointerUp(window,{pointerId:2});
