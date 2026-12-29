@@ -146,19 +146,19 @@ func (q *queries) loadStockSeconds(ctx context.Context, request wsmsg.QueryStock
 	// Read the recent slice independently so an expensive earlier page
 	// cannot hold back the first archived candles.
 	var older []md.Bar
-	if q.profileReader != nil {
+	if q.archiveReader != nil {
 		readCtx, finishReads := context.WithTimeout(ctx, 30*time.Second)
 		defer finishReads()
 		to := min(day.EndMs, now.Truncate(time.Second).UnixMilli())
 		recent := max(day.StartMs, to-5*time.Minute.Milliseconds())
 		if recent < to {
-			if bars, err := q.profileReader.ReadStockSeconds(readCtx, request.Symbol, recent, to); err == nil && len(bars) > 0 {
+			if bars, err := q.archiveReader.ReadStockSeconds(readCtx, request.Symbol, recent, to); err == nil && len(bars) > 0 {
 				_ = q.secondHistory.MergeSecondHistory(ctx, request.Symbol, day.StartMs, bars, false)
 			}
 		}
 		for to := recent; to > day.StartMs && readCtx.Err() == nil; {
 			from := max(day.StartMs, to-5*time.Minute.Milliseconds())
-			bars, err := q.profileReader.ReadStockSeconds(readCtx, request.Symbol, from, to)
+			bars, err := q.archiveReader.ReadStockSeconds(readCtx, request.Symbol, from, to)
 			if err == nil {
 				older = append(older, bars...)
 			}

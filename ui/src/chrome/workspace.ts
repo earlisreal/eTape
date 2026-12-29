@@ -65,6 +65,19 @@ export function withoutScreenerPanels(workspace: Workspace): Workspace {
   return { ...workspace, panels, layout };
 }
 
+export function withoutVolumeProfiles(workspace: Workspace): Workspace {
+  let changed = false;
+  const panels = workspace.panels.map((panel) => {
+    const raw = panel?.settings?.indicators;
+    if (panel?.panelId !== "chart" || !Array.isArray(raw)) return panel;
+    const indicators = raw.filter((entry: unknown) => !isRecord(entry) || entry.type !== "VOLUME_PROFILE");
+    if (indicators.length === raw.length) return panel;
+    changed = true;
+    return { ...panel, settings: { ...panel.settings, indicators } };
+  });
+  return changed ? { ...workspace, panels } : workspace;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -177,12 +190,12 @@ export class WorkspaceStore {
     const key = `workspace.${name}`;
     const ack = await this.client.sendCommand("GetConfig", { key });
     if (ack.status === "accepted" && ack.value && isCurrentWorkspace(ack.value)) {
-      return withoutScreenerPanels(ack.value);
+      return withoutVolumeProfiles(withoutScreenerPanels(ack.value));
     }
     if (ack.status === "accepted" && seed && typeof ack.value === "object" && ack.value !== null) {
       const legacy = ack.value as Partial<Workspace>;
       if (Array.isArray(legacy.panels) && "layout" in legacy) {
-        return withoutScreenerPanels({ ...legacy, name, layoutVersion: WORKSPACE_LAYOUT_VERSION } as Workspace);
+        return withoutVolumeProfiles(withoutScreenerPanels({ ...legacy, name, layoutVersion: WORKSPACE_LAYOUT_VERSION } as Workspace));
       }
     }
     if (ack.status === "accepted" && ack.value == null) {

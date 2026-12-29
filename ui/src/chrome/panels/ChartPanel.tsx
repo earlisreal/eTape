@@ -14,12 +14,10 @@ import { createFutureCrosshair } from "../../render/chart/futureCrosshair";
 import { installOrderCrosshair } from "../../render/chart/orderCrosshair";
 import { DiamondFillPrimitive } from "../../render/chart/diamondPrimitive";
 import { VisibleExtremaPrimitive } from "../../render/chart/visibleExtremaPrimitive";
-import { VolumeProfilePrimitive } from "../../render/chart/volumeProfilePrimitive";
-import { VolumeProfileController } from "../../render/chart/volumeProfileController";
 import { SessionShadingPrimitive } from "../../render/chart/sessionPrimitive";
 import {
   CHART_INDICATOR_MODEL_VERSION, INDICATOR_CATALOG, normalizeChartIndicators, volumeInstanceId,
-  volumeIsVisible, withDefaultParams, describeIndicator, isLocalIndicator, normalizeProfile, profileInstanceId, type IndicatorInstance, type IndicatorType,
+  volumeIsVisible, withDefaultParams, describeIndicator, isLocalIndicator, type IndicatorInstance, type IndicatorType,
 } from "../../render/chart/indicatorSeries";
 import { DrawingsPrimitive } from "../../render/chart/drawings/primitive";
 import { DrawingInteraction, type Tool } from "../../render/chart/drawings/interaction";
@@ -55,7 +53,7 @@ import { BarCloseTimer } from "./tv/BarCloseTimer";
 import { positionOrderPillLayer } from "./tv/orderPillLayer";
 import { perf } from "../../perf/PerfMonitor";
 import { bareSymbol } from "../exec/orderStatus";
-import type { Bar, QueryChartWindowResult, QueryStockSecondHistoryResult, QueryVolumeProfileResult, StockSecondDay } from "../../gen/wsmsg";
+import type { Bar, QueryChartWindowResult, QueryStockSecondHistoryResult, StockSecondDay } from "../../gen/wsmsg";
 import { uiLog } from "../../logging/logger";
 
 const ALL_CHART_BARS = 1_000_000;
@@ -69,7 +67,7 @@ type PendingIndicatorHydration = {
 
 // Adapts a real LWC v5 IChartApi to the controller's minimal ChartApiFacade.
 function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement, isStock: () => boolean): {
-  facade: ChartApiFacade; setPalette: (p: Palette) => void; diamonds: DiamondFillPrimitive; drawings: DrawingsPrimitive; visibleExtrema: VisibleExtremaPrimitive; volumeProfile: VolumeProfilePrimitive;
+  facade: ChartApiFacade; setPalette: (p: Palette) => void; diamonds: DiamondFillPrimitive; drawings: DrawingsPrimitive; visibleExtrema: VisibleExtremaPrimitive;
   futureCrosshair: ReturnType<typeof createFutureCrosshair>;
 } {
   let main: ISeriesApi<"Candlestick" | "Bar" | "Line" | "Area"> | null = null;
@@ -80,7 +78,6 @@ function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement, isSto
   const diamonds = new DiamondFillPrimitive(palette);
   const drawings = new DrawingsPrimitive(palette);
   const visibleExtrema = new VisibleExtremaPrimitive(palette);
-  const volumeProfile = new VolumeProfilePrimitive(palette);
   const futureCrosshair = createFutureCrosshair(chart, host, () => main);
 
   const facade: ChartApiFacade = {
@@ -100,7 +97,6 @@ function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement, isSto
       main.attachPrimitive(diamonds);
       main.attachPrimitive(drawings);
       main.attachPrimitive(visibleExtrema);
-      main.attachPrimitive(volumeProfile);
       if (!sessionAttached) { chart.panes()[0]?.attachPrimitive?.(session); sessionAttached = true; }
       return s as unknown as LwcSeries;
     },
@@ -191,7 +187,7 @@ function makeFacade(chart: IChartApi, palette: Palette, host: HTMLElement, isSto
     remove: () => { orderCrosshair.dispose(); futureCrosshair.dispose(); chart.remove(); },
   };
   const orderCrosshair = installOrderCrosshair(chart, host, facade, () => palette.crosshair, isStock);
-  return { facade, setPalette: (p) => { palette = p; session.setPalette(p); diamonds.setPalette(p); drawings.setPalette(p); visibleExtrema.setPalette(p); volumeProfile.setPalette(p); orderCrosshair.refresh(); }, diamonds, drawings, visibleExtrema, volumeProfile, futureCrosshair };
+  return { facade, setPalette: (p) => { palette = p; session.setPalette(p); diamonds.setPalette(p); drawings.setPalette(p); visibleExtrema.setPalette(p); orderCrosshair.refresh(); }, diamonds, drawings, visibleExtrema, futureCrosshair };
 }
 
 export function ChartPanel({ config, stores, scheduler, width, height, linkGroups, commands, onConfigChange, group: groupProp, symbol: symbolProp, monitoring, active, demandRegistry }: PanelProps): JSX.Element {
@@ -308,10 +304,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
   const visibleExtremaPrimRef = useRef<VisibleExtremaPrimitive | null>(null);
   const diamondsRef = useRef<DiamondFillPrimitive | null>(null);
   const refreshExtremaRef = useRef<() => void>(() => {});
-  const refreshProfileRef = useRef<() => void>(() => {});
-  const activeRef = useRef(active);
-  activeRef.current = active;
-  useEffect(() => { refreshProfileRef.current(); }, [active]);
 
   useEffect(() => { tfRef.current = timeframe; }, [timeframe]);
   useEffect(() => {
@@ -372,7 +364,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     };
     let currentSymbol = linkGroups.symbolFor(groupRef.current) ?? ownSymbolRef.current;
     const isStock = () => currentSymbol.startsWith("US.");
-    const { facade, setPalette, diamonds, drawings, visibleExtrema, volumeProfile, futureCrosshair } = makeFacade(chart, palette, host, isStock);
+    const { facade, setPalette, diamonds, drawings, visibleExtrema, futureCrosshair } = makeFacade(chart, palette, host, isStock);
     diamondsRef.current = diamonds;
     diamonds.setVisible(chartSettingsRef.current.showTradeMarkers);
     let viewportGeneration = 0;
@@ -577,7 +569,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       scheduleRefreshSelection();
       extremaDirty = true;
       forceRepaintRef.current = true;
-      refreshProfileRef.current();
     };
     timeScale.subscribeVisibleLogicalRangeChange(clampRight);
     const getVisibleLogicalRange = (timeScale as { getVisibleLogicalRange?: () => LogicalRange | null }).getVisibleLogicalRange;
@@ -598,25 +589,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       });
     controller.mount();
     controllerRef.current = controller;
-    const profile = new VolumeProfileController(
-      (selection) => commands.sendQuery("QueryVolumeProfile", selection) as Promise<QueryVolumeProfileResult>,
-      () => commands.isConnected?.() ?? true,
-      (projection) => { volumeProfile.setProjection(projection, Math.max(4, controller.priceFormatDecimals()), isStock()); forceRepaintRef.current = true; },
-    );
-    const refreshProfile = () => {
-      const inst = instancesRef.current.find((candidate) => candidate.type === "VOLUME_PROFILE") ?? null;
-      volumeProfile.setInstance(inst);
-      if (!inst || inst.hidden || activeRef.current === false || INDICATOR_CATALOG.VOLUME_PROFILE.slots.every((slot) => inst.styles?.[slot.slot]?.hidden)) { profile.setSelection(null); return; }
-      const mode = stores.session.getSnapshot().mode;
-      if (mode !== "live") { profile.setSelection(null, mode === "demo" ? "Unavailable in demo mode" : "Waiting for session"); return; }
-      if (!isIntradayTimeframe(tfRef.current as Timeframe)) { profile.setSelection(null, "Intraday charts only"); return; }
-      const range = chartSnapshotLoaded ? controller.visibleProfileRange() : null;
-      profile.setSelection(range ? { symbol: currentSymbol, timeframe: tfRef.current, ...range,
-        rows: withDefaultParams("VOLUME_PROFILE", inst.params).rows,
-        valueArea: withDefaultParams("VOLUME_PROFILE", inst.params).valueArea } : null);
-    };
-    refreshProfileRef.current = refreshProfile;
-    const offProfileSession = stores.session.subscribe(refreshProfile);
     visibleExtremaPrimRef.current = visibleExtrema;
     visibleExtrema.setVisible(chartSettingsRef.current.visibleExtrema);
     const refreshVisibleExtrema = () => {
@@ -774,7 +746,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       chartSnapshotPending = false;
       chartCachePending = false;
       controller.setSelection(currentSymbol, nextTimeframe);
-      refreshProfile();
       refreshExtremaRef.current?.();
       backfillFills(currentSymbol);
       stores.drawings.ensureLoaded(currentSymbol);
@@ -856,7 +827,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     const updateLegend = () => {
       const bars = controller.displayBars();
       const view = computeLegendView(bars, recoveringSeconds ? { series: () => [] } : chartIndicators,
-        instancesRef.current, paletteRef.current, crosshairLogicalRef.current, profile.snapshot());
+        instancesRef.current, paletteRef.current, crosshairLogicalRef.current);
       legendRef.current?.update(view);
     };
     // subscribeCrosshairMove has the same unthrottled-input-rate shape as
@@ -1042,7 +1013,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
         const rawBars = chartSnapshotLoaded ? stores.bars.series(currentSymbol, tfRef.current) : [];
         if (awaitingIndicatorBars && rawBars.length > 0) flushPendingIndicatorHydration();
         if (chartSnapshotLoaded) controller.sync(nowMs, rawBars);
-        refreshProfile();
         refreshExtremaRef.current?.();
         if (pendingFirstPaint && pendingFirstPaint.symbol === currentSymbol && pendingFirstPaint.timeframe === tfRef.current && rawBars.length > 0) {
           const timing = pendingFirstPaint;
@@ -1156,7 +1126,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
       window.clearInterval(renewSecondHistory);
       disposed = true;
       viewportGeneration++;
-      profile.dispose(); offProfileSession(); refreshProfileRef.current = () => {};
       off(); offLink(); offHistoryReady(); offConnection?.(); offCrosshair(); syncHandle.dispose(); ro.disconnect();
       if (crosshairSyncHandleRef.current === syncHandle) crosshairSyncHandleRef.current = null;
       host.removeEventListener("pointerdown", onViewportPointerDown);
@@ -1271,7 +1240,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
   // the controller drew but whose legend row/persisted entry vanished).
   const setInstancesNow = (next: IndicatorInstance[]) => {
     instancesRef.current = next;
-    refreshProfileRef.current();
     setInstances(next);
     forceRepaintRef.current = true;
     persistIndicatorModel(next);
@@ -1280,13 +1248,11 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     if (isLocalIndicator(type) && instancesRef.current.some((i) => i.type === type)) return;
     const inst: IndicatorInstance = type === "VOLUME"
       ? { instanceId: volumeInstanceId(config.id), type, params: withDefaultParams(type), hidden: false }
-      : type === "VOLUME_PROFILE" ? normalizeProfile({ instanceId: profileInstanceId(config.id), type, params: {} }, config.id)
       : { instanceId: `${config.id}:${type}-${idSeq.current++}`, type, params: withDefaultParams(type) };
     controllerRef.current?.addIndicator(inst);
     setInstancesNow([...instancesRef.current, inst]);
   };
-  const updateIndicator = (raw: IndicatorInstance, showTurnover?: boolean) => {
-    const inst = raw.type === "VOLUME_PROFILE" ? normalizeProfile(raw, config.id) : raw;
+  const updateIndicator = (inst: IndicatorInstance, showTurnover?: boolean) => {
     if (showTurnover !== undefined && showTurnover !== chartSettingsRef.current.showTurnover) {
       const nextSettings = { ...chartSettingsRef.current, showTurnover };
       chartSettingsRef.current = nextSettings;
@@ -1479,7 +1445,6 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
     oneSecondAvailable={!chartSymbol.startsWith("PERP.")}
     onTimeframe={changeTimeframe} onAddIndicator={addIndicator}
     volumeAvailable={!instances.some((inst) => inst.type === "VOLUME")}
-    profileAvailable={!instances.some((inst) => inst.type === "VOLUME_PROFILE")}
     onScreenshot={onScreenshot} onOpenSettings={() => setChartSettingsOpen(true)}
     crosshairSyncEnabled={crosshairSyncEnabled} onToggleCrosshairSync={toggleCrosshairSync}
     {...(group === null ? { crosshairSyncDisabledReason: "Link this chart to a Link Group to enable Crosshair Sync" } : {})}

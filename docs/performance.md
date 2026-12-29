@@ -128,6 +128,8 @@ live-feed and physical-display performance unverified.
 
 ## Captured Volume Profile (2026-10-10, Windows)
 
+Historical results from before the [indicator retirement](plans/2026-12-29-remove-volume-profile.md).
+
 Go 1.26.5, Node 24.18.0, local Windows fixture; no broker traffic. `go test ./internal/tickstore -run TestRecordingLoadComparison -count=1 -v` adds four charts at one query/second each to the existing 50-symbol, 500-print/s workload for ten seconds plus a 500-print burst. With normal 256 MiB segments: 40 requests, maximum read+calculation 10.947 ms, maximum commit lag 247 ms, MD chart barrier 1.164 ms, zero recorded losses and no pause. Recording-only commit lag was also 247 ms (barrier 1.075 ms). This is fixture evidence, not a production latency guarantee.
 
 Setting `ETAPE_PROFILE_ROTATION_STRESS=1` deliberately rotates the profiles variant at 1 MiB. The concurrent stress run (`-run TestRecordingLoadComparison/profiles`) uses four independent 1 Hz workers sharing the two-slot reader. It produced 40 requests: 15 populated results, 22 explicit Busy responses and three shutdown cancellations, with no timeouts. Maximum request time was 1,685.293 ms, commit lag 375 ms, MD chart barrier 7.794 ms, journal flush 4.878 ms, recorder working-byte peak 7,807,885; zero recorder loss/pause. Busy results retain a same-range Stale profile. Handles are closed between chunks, and waiting for maintenance owns no SQLite handle. The earlier 10.947 ms figure came from a serialized four-chart workload with normal segments; it is not concurrency evidence. Timings vary with concurrent test activity.

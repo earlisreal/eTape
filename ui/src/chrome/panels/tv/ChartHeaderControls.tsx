@@ -21,7 +21,6 @@ export interface ChartHeaderControlsProps {
   onTimeframe: (tf: string) => void;
   onAddIndicator: (type: IndicatorType) => void; onScreenshot: () => void; onOpenSettings: () => void;
   volumeAvailable?: boolean;
-  profileAvailable?: boolean;
   crosshairSyncEnabled: boolean; onToggleCrosshairSync: () => void; crosshairSyncDisabledReason?: string;
   drawingToolsVisible: boolean; onToggleDrawingTools: () => void;
 }
@@ -33,7 +32,7 @@ export interface ChartHeaderControlsProps {
 // header already shows — no separate symbol button here, and styled with the app
 // Daylight-Ledger palette + sans font so it reads as chrome, not canvas.
 export function ChartHeaderControls(
-  { palette, timeframe, oneSecondAvailable = true, onTimeframe, onAddIndicator, onScreenshot, onOpenSettings, volumeAvailable = true, profileAvailable = true,
+  { palette, timeframe, oneSecondAvailable = true, onTimeframe, onAddIndicator, onScreenshot, onOpenSettings, volumeAvailable = true,
     crosshairSyncEnabled, onToggleCrosshairSync, crosshairSyncDisabledReason,
     drawingToolsVisible, onToggleDrawingTools }: ChartHeaderControlsProps,
 ): JSX.Element {
@@ -136,7 +135,7 @@ export function ChartHeaderControls(
       </HoverButton>
       {pickerOpen && (
         <IndicatorPickerPopover palette={palette} anchor={indicatorsBtnRef.current} onClose={() => setPickerOpen(false)}
-          onAdd={(t) => { onAddIndicator(t); setPickerOpen(false); }} volumeAvailable={volumeAvailable} profileAvailable={profileAvailable} />
+          onAdd={(t) => { onAddIndicator(t); setPickerOpen(false); }} volumeAvailable={volumeAvailable} />
       )}
       <HoverButton data-chart-tool type="button" aria-label="drawing tools" aria-pressed={drawingToolsVisible}
         title={drawingToolsVisible ? "Hide drawing tools" : "Show drawing tools"} onClick={onToggleDrawingTools}

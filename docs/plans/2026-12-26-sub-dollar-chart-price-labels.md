@@ -79,7 +79,7 @@ independent of the display strings.
   OHLC and EMA/SMA/VWAP and four for Volume Profile price levels.
   [Visible Extrema](../../ui/src/render/chart/visibleExtremaPrimitive.ts)
   formats both anchors with the controller’s latest-close precision.
-  [Volume Profile guides](../../ui/src/render/chart/volumeProfilePrimitive.ts)
+  the then-existing Volume Profile guides
   use at least four decimals. Volume Profile computes raw bin centers and edges.
 - The [Order Price Pill plan](2026-10-16-price-only-order-pills.md) specifies
   four decimals below $1 and two otherwise. The chart drag cursor and order

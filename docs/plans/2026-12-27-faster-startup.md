@@ -167,7 +167,7 @@ warning appeared on much faster launches.
    summaries and update the active segment at commit. Invalidate on rotation,
    pruning or identity changes. Account for any summary files in the cap.
    Resolve missing or stale summaries conservatively with bounded reads.
-5. In [the archive reader](../../engine/internal/tickstore/profile_reader.go)
+5. In [the archive reader](../../engine/internal/tickstore/archive_reader.go)
    skip a segment only when validated evidence proves it irrelevant.
    Receipt filenames alone cannot exclude late reports. Retain gap and
    attribution warnings even when skipping data reads. Preserve full ET-date

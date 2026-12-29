@@ -1,5 +1,7 @@
 # Volume Profile Indicator
 
+Retired by [Remove Volume Profile](2026-12-29-remove-volume-profile.md).
+
 Status: implemented on 2026-10-10 following explicit implementation authorization.
 
 Decision source: [Volume Profile spec](../../.scratch/volume-profile/spec.md).

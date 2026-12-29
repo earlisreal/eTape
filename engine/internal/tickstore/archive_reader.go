@@ -3,7 +3,6 @@ package tickstore
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"maps"
 	"net/url"
@@ -14,49 +13,48 @@ import (
 	"time"
 
 	"github.com/earlisreal/eTape/engine/internal/feed"
-	"github.com/earlisreal/eTape/engine/internal/md"
-	"github.com/earlisreal/eTape/engine/internal/session"
 	"github.com/earlisreal/eTape/engine/internal/singleinstance"
 )
 
-var ErrProfileBusy = errors.New("volume profile reader busy")
+const maxSecondArchiveReports = 96000
 
-type profileBoundary struct {
-	ID, AsOfMs int64
+var ErrArchiveBusy = errors.New("tick archive reader busy")
+var errSecondArchiveTooLarge = errors.New("one-second archive read exceeds report limit")
+
+type archiveBoundary struct {
+	ID         int64
 	bounds     exchangeBounds
 	incomplete bool
 }
-type profileCursor struct{ Time, ID int64 }
-type profileSnapshot struct {
-	segments   map[string]profileBoundary
+type archiveCursor struct{ Time, ID int64 }
+type archiveSnapshot struct {
+	segments   map[string]archiveBoundary
 	activePath string
-	active     profileBoundary
+	active     archiveBoundary
 	incomplete bool
 }
 
-func (s *Store) publishProfileSnapshot() {
+func (s *Store) publishArchiveSnapshot() {
 	if s.sealedSnapshot == nil {
-		s.sealedSnapshot = maps.Clone(s.profileBounds)
+		s.sealedSnapshot = maps.Clone(s.archiveBounds)
 		delete(s.sealedSnapshot, s.path)
 	}
-	s.profileSnapshot.Store(&profileSnapshot{
+	s.archiveSnapshot.Store(&archiveSnapshot{
 		segments: s.sealedSnapshot, activePath: s.path,
-		active: s.profileBounds[s.path], incomplete: s.incomplete,
+		active: s.archiveBounds[s.path], incomplete: s.incomplete,
 	})
 }
 
-type ProfileRead struct {
-	Prints                            []feed.Tick
-	Reasons                           []string
-	AsOfMs, FirstPrintMs, LastPrintMs int64
-	secondReports                     []secondReport
-	secondBars                        []recordedSecond
-	secondDirections                  map[secondSource]feed.Direction
+type secondArchiveRead struct {
+	Reasons          []string
+	secondReports    []secondReport
+	secondBars       []recordedSecond
+	secondDirections map[secondSource]feed.Direction
 }
 
-// ProfileReader owns no persistent SQLite handles or writer connection. Each
+// ArchiveReader owns no persistent SQLite handles or writer connection. Each
 // indexed chunk releases its read lock and handles before maintenance proceeds.
-type ProfileReader struct {
+type ArchiveReader struct {
 	directory string
 	owner     *Store
 	reads     chan struct{}
@@ -65,39 +63,32 @@ type ProfileReader struct {
 	sealedCache map[string]sealedSegment
 }
 
-func NewProfileReader(directory string, owner *Store) *ProfileReader {
-	return &ProfileReader{directory: directory, owner: owner, reads: make(chan struct{}, 2)}
+func NewArchiveReader(directory string, owner *Store) *ArchiveReader {
+	return &ArchiveReader{directory: directory, owner: owner, reads: make(chan struct{}, 2)}
 }
 
-func (r *ProfileReader) Read(ctx context.Context, symbol string, from, to int64) (ProfileRead, error) {
-	return r.read(ctx, symbol, from, to, false)
-}
-
-func (r *ProfileReader) read(ctx context.Context, symbol string, from, to int64, seconds bool) (ProfileRead, error) {
-	out := ProfileRead{Prints: []feed.Tick{}, Reasons: []string{"coverage_unproven"}}
-	if seconds {
-		out.secondDirections = make(map[secondSource]feed.Direction)
-	}
+func (r *ArchiveReader) read(ctx context.Context, symbol string, from, to int64) (secondArchiveRead, error) {
+	out := secondArchiveRead{Reasons: []string{"coverage_unproven"}, secondDirections: make(map[secondSource]feed.Direction)}
 	if from <= 0 || to <= from || to > 253402300799999 || symbol == "" {
-		return out, errors.New("invalid profile range")
+		return out, errors.New("invalid archive range")
 	}
 	select {
 	case r.reads <- struct{}{}:
 		defer func() { <-r.reads }()
 	default:
-		return out, ErrProfileBusy
+		return out, ErrArchiveBusy
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	var snapshot *profileSnapshot
+	var snapshot *archiveSnapshot
 	if r.owner != nil {
 		if r.owner.closing.Load() {
-			return out, ErrProfileBusy
+			return out, ErrArchiveBusy
 		}
-		snapshot = r.owner.profileSnapshot.Load()
+		snapshot = r.owner.archiveSnapshot.Load()
 	} else {
 		root, err := filepath.Abs(r.directory)
 		if err != nil {
@@ -113,14 +104,14 @@ func (r *ProfileReader) read(ctx context.Context, symbol string, from, to int64,
 		}
 		release, err := singleinstance.Acquire(filepath.Join(root, "recorder.lock"))
 		if err != nil {
-			return out, ErrProfileBusy
+			return out, ErrArchiveBusy
 		}
 		defer func() { _ = release() }()
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			return out, err
 		}
-		snapshot = &profileSnapshot{segments: make(map[string]profileBoundary)}
+		snapshot = &archiveSnapshot{segments: make(map[string]archiveBoundary)}
 		nextCache := make(map[string]sealedSegment)
 		for _, entry := range entries {
 			if err := ctx.Err(); err != nil {
@@ -158,43 +149,33 @@ func (r *ProfileReader) read(ctx context.Context, symbol string, from, to int64,
 		paths = append(paths, snapshot.activePath)
 		slices.Sort(paths)
 	}
-	dayFrom := session.DayMs(from)
-	lastDay := time.UnixMilli(session.DayMs(to - 1)).In(session.Loc())
-	dayTo := lastDay.AddDate(0, 0, 1).UnixMilli()
-	if seconds {
-		dayFrom, dayTo = from, to
-	}
-	kinds := []string{""}
-	if seconds {
-		kinds = []string{"processing", "print", "second_boundary"}
-	}
+	kinds := []string{"processing", "print", "second_boundary"}
 	for _, path := range paths {
 		boundary := snapshot.segments[path]
 		if path == snapshot.activePath {
 			boundary = snapshot.active
 		}
-		out.AsOfMs = max(out.AsOfMs, boundary.AsOfMs)
 		if boundary.incomplete {
 			out.addReason("archive_incomplete")
 		}
 		if boundary.bounds.Gap {
 			out.addReason("capture_gap_in_retained_segment")
 		}
-		if !boundary.bounds.covers(dayFrom, dayTo) {
+		if !boundary.bounds.covers(from, to) {
 			continue
 		}
 		for _, kind := range kinds {
-			cursor := profileCursor{Time: dayFrom}
+			cursor := archiveCursor{Time: from}
 			for {
 				if err := ctx.Err(); err != nil {
 					return out, err
 				}
-				count, err := r.readChunk(ctx, path, boundary.ID, symbol, dayFrom, dayTo, &cursor, &out, kind)
+				count, err := r.readChunk(ctx, path, boundary.ID, symbol, from, to, &cursor, &out, kind)
 				if err != nil {
 					if ctxErr := ctx.Err(); ctxErr != nil {
 						return out, ctxErr
 					}
-					if errors.Is(err, md.ErrVolumeProfileTooLarge) || errors.Is(err, ErrProfileBusy) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+					if errors.Is(err, errSecondArchiveTooLarge) || errors.Is(err, ErrArchiveBusy) || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 						return out, err
 					}
 					out.addReason("unreadable_segment")
@@ -209,25 +190,17 @@ func (r *ProfileReader) read(ctx context.Context, symbol string, from, to int64,
 			}
 		}
 	}
-	for _, tick := range out.Prints {
-		if tick.TsMs >= from && tick.TsMs < to {
-			if out.FirstPrintMs == 0 || tick.TsMs < out.FirstPrintMs {
-				out.FirstPrintMs = tick.TsMs
-			}
-			out.LastPrintMs = max(out.LastPrintMs, tick.TsMs)
-		}
-	}
 	slices.Sort(out.Reasons)
 	return out, ctx.Err()
 }
 
-func (p *ProfileRead) addReason(reason string) {
+func (p *secondArchiveRead) addReason(reason string) {
 	if !slices.Contains(p.Reasons, reason) {
 		p.Reasons = append(p.Reasons, reason)
 	}
 }
 
-func (r *ProfileReader) openReadDB(path string) (*sql.DB, error) {
+func (r *ArchiveReader) openReadDB(path string) (*sql.DB, error) {
 	if _, err := segmentSize(path); err != nil {
 		return nil, err
 	}
@@ -248,11 +221,11 @@ func (r *ProfileReader) openReadDB(path string) (*sql.DB, error) {
 	return db, err
 }
 
-func readProfileMetadata(ctx context.Context, db *sql.DB, path string, sealed bool) (profileBoundary, bool, error) {
+func readArchiveMetadata(ctx context.Context, db *sql.DB, path string, sealed bool) (archiveBoundary, bool, error) {
 	var owner, run string
 	var version, clean, incomplete int
-	var b profileBoundary
-	err := db.QueryRowContext(ctx, "SELECT owner,run_id,schema_version,clean,attribution_incomplete,COALESCE(last_commit_ms,0) FROM tickstore_meta").Scan(&owner, &run, &version, &clean, &incomplete, &b.AsOfMs)
+	var b archiveBoundary
+	err := db.QueryRowContext(ctx, "SELECT owner,run_id,schema_version,clean,attribution_incomplete FROM tickstore_meta").Scan(&owner, &run, &version, &clean, &incomplete)
 	if err != nil {
 		return b, false, err
 	}
@@ -264,14 +237,14 @@ func readProfileMetadata(ctx context.Context, db *sql.DB, path string, sealed bo
 	return b, incomplete != 0, err
 }
 
-func (r *ProfileReader) readChunk(ctx context.Context, path string, maxID int64, symbol string, from, to int64, cursor *profileCursor, out *ProfileRead, secondKind string) (count int, err error) {
+func (r *ArchiveReader) readChunk(ctx context.Context, path string, maxID int64, symbol string, from, to int64, cursor *archiveCursor, out *secondArchiveRead, secondKind string) (count int, err error) {
 	if r.owner != nil {
 		// Avoid permanent timer-phase collisions without opening a handle or
 		// delaying the writer while maintenance owns the gate.
 		deadline := time.Now().Add(250 * time.Millisecond)
-		for !r.owner.profileGate.TryRLock() {
+		for !r.owner.archiveGate.TryRLock() {
 			if time.Now().After(deadline) {
-				return 0, ErrProfileBusy
+				return 0, ErrArchiveBusy
 			}
 			select {
 			case <-ctx.Done():
@@ -279,7 +252,7 @@ func (r *ProfileReader) readChunk(ctx context.Context, path string, maxID int64,
 			case <-time.After(5 * time.Millisecond):
 			}
 		}
-		defer r.owner.profileGate.RUnlock()
+		defer r.owner.archiveGate.RUnlock()
 	}
 	ctx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 	defer cancel()
@@ -295,14 +268,14 @@ func (r *ProfileReader) readChunk(ctx context.Context, path string, maxID int64,
 		return 0, err
 	}
 	defer db.Close()
-	_, incomplete, err := readProfileMetadata(ctx, db, path, r.owner == nil)
+	_, incomplete, err := readArchiveMetadata(ctx, db, path, r.owner == nil)
 	if err != nil {
 		return 0, err
 	}
 	if incomplete {
 		out.addReason("archive_incomplete")
 	}
-	if cursor.ID == 0 && (secondKind == "" || secondKind == "second_boundary") {
+	if cursor.ID == 0 && secondKind == "second_boundary" {
 		var gap bool
 		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM observations WHERE kind IN ('capture_gap','decode_gap','request_gap','transport_gap','restart_gap') AND id<=?)`, maxID).Scan(&gap); err != nil {
 			return 0, err
@@ -311,37 +284,5 @@ func (r *ProfileReader) readChunk(ctx context.Context, path string, maxID int64,
 			out.addReason("capture_gap_in_retained_segment")
 		}
 	}
-	if secondKind != "" {
-		return readSecondChunk(ctx, db, maxID, symbol, from, to, cursor, out, secondKind)
-	}
-	rows, err := db.QueryContext(ctx, `SELECT id,time_ms,data FROM observations INDEXED BY observation_exchange
-	 WHERE kind='print' AND symbol=? AND timeframe='' AND time_ms>=? AND time_ms<? AND id<=?
-	 AND (time_ms>? OR (time_ms=? AND id>?)) ORDER BY time_ms,id LIMIT 1024`, symbol, max(from, cursor.Time), to, maxID, cursor.Time, cursor.Time, cursor.ID)
-	if err != nil {
-		return 0, err
-	}
-	defer rows.Close()
-	count = 0
-	for rows.Next() {
-		if err := ctx.Err(); err != nil {
-			return count, err
-		}
-		var raw string
-		if err := rows.Scan(&cursor.ID, &cursor.Time, &raw); err != nil {
-			return count, err
-		}
-		count++
-		var indexed struct{ Normalized *feed.Tick }
-		if len(raw) > 64<<10 || json.Unmarshal([]byte(raw), &indexed) != nil || indexed.Normalized == nil || indexed.Normalized.Symbol != symbol || indexed.Normalized.TsMs != cursor.Time {
-			out.addReason("invalid_report")
-			continue
-		}
-		if len(out.Prints) >= md.VolumeProfileMaxPrints {
-			return count, md.ErrVolumeProfileTooLarge
-		}
-		indexed.Normalized.Source = nil
-		indexed.Normalized.Symbol = symbol
-		out.Prints = append(out.Prints, *indexed.Normalized)
-	}
-	return count, rows.Err()
+	return readSecondChunk(ctx, db, maxID, symbol, from, to, cursor, out, secondKind)
 }

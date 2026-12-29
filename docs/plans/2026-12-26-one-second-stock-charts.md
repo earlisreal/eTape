@@ -192,7 +192,7 @@ panel release, socket loss or date change. Evict inactive series under a
 memory bound. Avoid allocating a whole day of chart slots for each Scanner
 symbol.
 
-Use the [archive reader's](../../engine/internal/tickstore/profile_reader.go)
+Use the [archive reader's](../../engine/internal/tickstore/archive_reader.go)
 coordination with rotation and pruning, including its read-only path for
 sealed files when recording is off. Give candles a dedicated paged query
 so the whole-date Volume Profile print limit cannot truncate chart history.
@@ -245,7 +245,7 @@ fallback. Update the picker, [time labels](../../ui/src/render/chart/chartTheme.
 [drawing geometry](../../ui/src/render/chart/drawings/geometry.ts),
 [Crosshair Sync](../../ui/src/chrome/crosshairSync.ts),
 [fill aggregation](../../ui/src/render/chart/fillAggregate.ts) and
-[Volume Profile validation](../../engine/internal/uihub/volume_profile.go).
+the then-existing Volume Profile validation.
 Expose the history state unobtrusively in the Chart Panel. Keep
 high-frequency values in the existing imperative render path.
 

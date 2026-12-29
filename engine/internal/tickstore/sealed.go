@@ -14,7 +14,7 @@ type sealedSegment struct {
 	info     os.FileInfo
 	created  int64
 	run      string
-	boundary profileBoundary
+	boundary archiveBoundary
 }
 
 func pendingSidecar(path string) bool {
@@ -45,7 +45,7 @@ func readSealed(ctx context.Context, path string) (sealedSegment, bool) {
 	if err != nil || !info.Mode().IsRegular() || !checkpointed(path) {
 		return out, false
 	}
-	db, err := (&ProfileReader{}).openReadDB(path)
+	db, err := (&ArchiveReader{}).openReadDB(path)
 	if err != nil {
 		return out, false
 	}
@@ -62,7 +62,7 @@ func readSealed(ctx context.Context, path string) (sealedSegment, bool) {
 		(clean == 1 && (closed < out.created || closed == 0)) {
 		return sealedSegment{}, false
 	}
-	boundary, incomplete, err := readProfileMetadata(ctx, db, path, true)
+	boundary, incomplete, err := readArchiveMetadata(ctx, db, path, true)
 	if err != nil {
 		return sealedSegment{}, false
 	}
@@ -140,7 +140,7 @@ func walReserve(path string) (int64, error) {
 // Use SQLite's read-only mode when a WAL might exist. A regular immutable
 // open is reserved for verified sidecar-free files.
 func recoveryReader(path string) (*sql.DB, error) {
-	r := &ProfileReader{}
+	r := &ArchiveReader{}
 	if pendingSidecar(path) {
 		r.owner = &Store{}
 	}

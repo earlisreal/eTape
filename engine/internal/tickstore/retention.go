@@ -76,7 +76,7 @@ func (s *Store) recoverSegments() error {
 		}
 		path := filepath.Join(s.opt.Directory, entry.Name())
 		if sealed, ok := readSealed(context.Background(), path); ok {
-			s.profileBounds[path] = sealed.boundary
+			s.archiveBounds[path] = sealed.boundary
 			s.sealed[path] = sealed
 		} else {
 			unresolved = append(unresolved, path)
@@ -154,13 +154,13 @@ func (s *Store) recoverSegments() error {
 			}
 		}
 		if err == nil {
-			var boundary profileBoundary
-			boundary, boundary.incomplete, err = readProfileMetadata(context.Background(), db, path, false)
+			var boundary archiveBoundary
+			boundary, boundary.incomplete, err = readArchiveMetadata(context.Background(), db, path, false)
 			if err == nil {
 				ctx, cancel := context.WithTimeout(context.Background(), 25*time.Millisecond)
 				boundary.bounds, _ = readExchangeBounds(ctx, db)
 				cancel()
-				s.profileBounds[path] = boundary
+				s.archiveBounds[path] = boundary
 			}
 		}
 		if err := errors.Join(err, db.Close()); err != nil {
@@ -195,7 +195,7 @@ func recoveryMetadata(db *sql.DB, path string) (recoverySegment, bool) {
 }
 
 func inspectRecoverySegment(path string, useWAL bool) (recoverySegment, bool) {
-	r := &ProfileReader{}
+	r := &ArchiveReader{}
 	if useWAL {
 		r.owner = &Store{}
 	}
@@ -219,8 +219,8 @@ func (s *Store) ensureBudgetFor(growth int64, expire bool) error {
 
 func (s *Store) prune(total, growth int64, expire bool) error {
 	defer func() {
-		if s.sealedSnapshot == nil && s.profileSnapshot.Load() != nil {
-			s.publishProfileSnapshot()
+		if s.sealedSnapshot == nil && s.archiveSnapshot.Load() != nil {
+			s.publishArchiveSnapshot()
 		}
 	}()
 	if growth < 0 || growth > s.opt.MaxBytes {
@@ -275,7 +275,7 @@ func (s *Store) prune(total, growth int64, expire bool) error {
 				continue
 			}
 			delete(s.sealed, path)
-			delete(s.profileBounds, path)
+			delete(s.archiveBounds, path)
 			s.sealedSnapshot = nil
 			s.incomplete = true
 			total -= sealed.info.Size()

@@ -475,7 +475,6 @@ appear after recovery settles. `Partial history` indicates uncertain coverage.
 Switching a `1s` panel to a perpetual uses `10s` until you return to stocks or
 choose another interval.
 
-Charts offer an opt-in visible-range Volume Profile on intraday timeframes. Add **Volume Profile** from Indicators; settings choose left/right placement (left by default), 1–200 rows (100 default), and 1–100% Value Area (70 default), with total-volume/Value Area colors and POC/VAH/VAL guides. The profile uses retained raw-price captured prints from all selected sessions, labels incomplete evidence Partial and never substitutes candles. A large/timed-out range asks you to zoom in; busy or failed same-range refreshes retain Stale data. Demo and daily/weekly/monthly charts show unavailable. See the [renderer guide](src/render/chart/README.md#volume-profile-indicator).
 ### Stock Simulator account
 
 The Simulator settings show the saved and running fill model. Save and restart

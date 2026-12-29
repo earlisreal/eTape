@@ -79,7 +79,7 @@ type Config struct {
 	OutBuf                         int
 	DistDir                        string
 	Demo                           bool
-	VolumeProfiles                 *tickstore.ProfileReader
+	TickArchive                    *tickstore.ArchiveReader
 	SecondHistory                  secondHistoryMerger
 	AccountDemand                  *exec.AccountDemandRegistry
 	Eligibility                    EligibilityRegistry
@@ -131,7 +131,7 @@ func New(clk clock.Clock, cfg Config, ex ExecCore, st Stores, ind Indicators, va
 	qry.secondHistory = cfg.SecondHistory
 	qry.scannerHistory, _ = st.(scannerHistoryReader)
 	if !cfg.Demo {
-		qry.profileReader = cfg.VolumeProfiles
+		qry.archiveReader = cfg.TickArchive
 	}
 	if previewer, ok := ex.(eligiblePrintPreviewer); ok {
 		qry.preview = previewer

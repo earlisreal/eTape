@@ -260,6 +260,19 @@ describe("chart binding conflicts", () => {
 });
 
 describe("backup: prepareImportedWorkspace", () => {
+  it("drops retired profiles regardless of which chart tab mounts first", () => {
+    const profile = { type: "VOLUME_PROFILE", instanceId: "vp", params: {} };
+    const sma = { type: "SMA", instanceId: "sma", params: { period: 20 } };
+    const panels = [
+      { id: "active", panelId: "chart", group: null, settings: { chartIndicatorModelVersion: 1, indicators: [profile, sma] } },
+      { id: "inactive", panelId: "chart", group: null, settings: { chartIndicatorModelVersion: 1, indicators: [profile] } },
+    ];
+    const old: Workspace = { name: "old", layoutVersion: 8, layout: null, panels };
+    const result = prepareImportedWorkspace(old, "new");
+    expect(result.panels.map((panel) => panel.settings.indicators)).toEqual([[sma], []]);
+    expect(old.panels[1].settings.indicators).toEqual([profile]);
+  });
+
   it("overwrites name with currentName regardless of the imported doc's own name", () => {
     const imported = makeWorkspace("someone-elses-workspace");
     const result = prepareImportedWorkspace(imported, "main");

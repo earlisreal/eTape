@@ -46,8 +46,7 @@ type queries struct {
 	locates        LocateRegistry
 	preview        eligiblePrintPreviewer
 	perpetual      perpetualOpeningPreviewer
-	profileReader  *tickstore.ProfileReader
-	profileSlots   chan struct{}
+	archiveReader  *tickstore.ArchiveReader
 	secondHistory  secondHistoryMerger
 	secondSlots    chan struct{}
 	secondMu       sync.Mutex
@@ -82,7 +81,7 @@ type venueEligibilityCall struct {
 func newQueries(f fillsQuerier, clk clock.Clock, charts ...interface {
 	QueryChartWindow(uint64, wsmsg.QueryChartWindowArgs) wsmsg.QueryChartWindowResult
 }) *queries {
-	q := &queries{fills: f, clk: clk, profileSlots: make(chan struct{}, 2), secondSlots: make(chan struct{}, 2), secondJobs: make(map[wsmsg.QueryStockSecondHistoryArgs]*secondHistoryJob), secondRequests: make(map[string]context.CancelFunc)}
+	q := &queries{fills: f, clk: clk, secondSlots: make(chan struct{}, 2), secondJobs: make(map[wsmsg.QueryStockSecondHistoryArgs]*secondHistoryJob), secondRequests: make(map[string]context.CancelFunc)}
 	if len(charts) > 0 {
 		q.charts = charts[0]
 	}
@@ -122,7 +121,7 @@ func (q *queries) handleAsync(ctx context.Context, name string, args json.RawMes
 
 func isAsyncQuery(name string) bool {
 	switch name {
-	case "QueryScannerHistorySources", "QueryScannerHistory", "QueryVolumeProfile", "QueryStockSecondHistory", "QueryStopLimitRoute", "QueryImmediateRiskMarket", "QueryPerpetualOpening", "QueryVenueInstrumentEligibility", "QueryTopBarEligibility", "QueryLocateEligibility", "QueryLocateQuotes", "QueryLocates", "QueryLocate":
+	case "QueryScannerHistorySources", "QueryScannerHistory", "QueryStockSecondHistory", "QueryStopLimitRoute", "QueryImmediateRiskMarket", "QueryPerpetualOpening", "QueryVenueInstrumentEligibility", "QueryTopBarEligibility", "QueryLocateEligibility", "QueryLocateQuotes", "QueryLocates", "QueryLocate":
 		return true
 	default:
 		return false
@@ -143,8 +142,6 @@ func (q *queries) handleContext(ctx context.Context, name string, args json.RawM
 		return q.topBarSession()
 	case "QueryScannerHistorySources", "QueryScannerHistory":
 		return q.queryScannerHistory(ctx, name, args)
-	case "QueryVolumeProfile":
-		return q.volumeProfile(ctx, args)
 	case "QueryStockSecondHistory":
 		return q.recoverStockSeconds(ctx, args)
 	case "QueryPerpetualOpening":

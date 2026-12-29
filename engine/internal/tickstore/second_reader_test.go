@@ -30,7 +30,7 @@ func TestStockSecondHistoryRecoversAcceptedReportsAfterRestart(t *testing.T) {
 		}
 	}
 	closeArchive(t, store)
-	bars, err := tickstore.NewProfileReader(dir, nil).ReadStockSeconds(context.Background(), symbol, at, at+3000)
+	bars, err := tickstore.NewArchiveReader(dir, nil).ReadStockSeconds(context.Background(), symbol, at, at+3000)
 	if err != nil {
 		t.Fatal(err)
 	}

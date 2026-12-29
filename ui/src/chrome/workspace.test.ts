@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { WorkspaceStore, type Workspace } from "./workspace";
 import { buildMonitoringWorkspace } from "./presets";
+import { structuralWorkspace } from "./backup";
 
 function fakeClient() {
   const calls: Array<{ name: string; args: unknown }> = [];
@@ -11,6 +12,34 @@ function fakeClient() {
 }
 
 describe("WorkspaceStore", () => {
+  it("drops retired chart profiles while preserving the saved workspace", async () => {
+    const volume = { instanceId: "chart:VOLUME", type: "VOLUME", params: {}, hidden: true };
+    const ema = { instanceId: "ema", type: "EMA", params: { period: 12 }, styles: { line: { color: "#123456" } } };
+    const chart = { id: "chart", panelId: "chart", group: "red" as const,
+      settings: { timeframe: "1m", chartIndicatorModelVersion: 1, indicators: [volume, ema] } };
+    const watchlist = { id: "watchlist", panelId: "watchlist", group: null, settings: {} };
+    const expected: Workspace = { name: "main", layoutVersion: 8, layout: null,
+      groups: { red: "US.AAPL" }, panels: [chart, watchlist] };
+    const old = { ...expected, panels: [{ ...chart, settings: { ...chart.settings, indicators: [
+      { instanceId: "profile", type: "VOLUME_PROFILE", params: { rows: 100 } }, volume,
+      { instanceId: "hidden-profile", type: "VOLUME_PROFILE", params: {}, hidden: true }, ema,
+    ] } }, watchlist] };
+    let saved: Workspace = old;
+    const client = { sendCommand: vi.fn(async (name: string, args: unknown) => {
+      if (name === "GetConfig") return { status: "accepted", value: saved };
+      saved = (args as { value: Workspace }).value;
+      return { status: "accepted" };
+    }) };
+    const store = new WorkspaceStore(client);
+    const loaded = await store.load("main");
+    expect(loaded).toEqual(expected);
+    await store.saveNow(loaded);
+    expect(saved).toEqual(expected);
+    const reopened = await store.load("main");
+    expect(reopened).toEqual(expected);
+    expect(structuralWorkspace(reopened).panels).toEqual(expected.panels);
+  });
+
   it("preserves a source switch during a queued workspace layout save", async () => {
     const seed = buildMonitoringWorkspace();
     let stored = seed;

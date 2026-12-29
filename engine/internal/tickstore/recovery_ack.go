@@ -15,7 +15,7 @@ func (s *Store) commitRestartGaps() error {
 		return nil
 	}
 	reported := make(map[string]bool)
-	for path := range s.profileBounds {
+	for path := range s.archiveBounds {
 		if path == s.path {
 			continue
 		}
@@ -103,11 +103,11 @@ func (s *Store) releaseRecovered() {
 	for path := range s.recoveredPaths {
 		if sealed, ok := readSealed(context.Background(), path); ok {
 			s.sealed[path] = sealed
-			s.profileBounds[path] = sealed.boundary
+			s.archiveBounds[path] = sealed.boundary
 		}
 	}
 	s.sealedSnapshot = nil
-	s.publishProfileSnapshot()
+	s.publishArchiveSnapshot()
 	s.recovered = nil
 	s.recoveredPaths = nil
 }

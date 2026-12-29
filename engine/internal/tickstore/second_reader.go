@@ -30,8 +30,8 @@ type recordedSecond struct {
 
 // ReadStockSeconds uses accepted reports and any retained anchor and
 // continuity evidence for this exchange-time page.
-func (r *ProfileReader) ReadStockSeconds(ctx context.Context, symbol string, from, to int64) ([]md.Bar, error) {
-	data, err := r.read(ctx, symbol, from, to, true)
+func (r *ArchiveReader) ReadStockSeconds(ctx context.Context, symbol string, from, to int64) ([]md.Bar, error) {
+	data, err := r.read(ctx, symbol, from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func (r *ProfileReader) ReadStockSeconds(ctx context.Context, symbol string, fro
 	return bars, nil
 }
 
-func readSecondChunk(ctx context.Context, db *sql.DB, maxID int64, symbol string, from, to int64, cursor *profileCursor, out *ProfileRead, kind string) (int, error) {
+func readSecondChunk(ctx context.Context, db *sql.DB, maxID int64, symbol string, from, to int64, cursor *archiveCursor, out *secondArchiveRead, kind string) (int, error) {
 	timeframe := ""
 	if kind == "second_boundary" {
 		timeframe = "1s"
@@ -156,8 +156,8 @@ func readSecondChunk(ctx context.Context, db *sql.DB, maxID int64, symbol string
 			continue
 		}
 		if kind == "print" {
-			if len(out.secondDirections) >= md.VolumeProfileMaxPrints {
-				return count, md.ErrVolumeProfileTooLarge
+			if len(out.secondDirections) >= maxSecondArchiveReports {
+				return count, errSecondArchiveTooLarge
 			}
 			if source.Ingress != 0 {
 				out.secondDirections[secondSource{source.Run, source.Connection, source.Ingress, source.Index}] = feed.Direction(direction)
@@ -170,8 +170,8 @@ func readSecondChunk(ctx context.Context, db *sql.DB, maxID int64, symbol string
 		if json.Unmarshal([]byte(raw), &p) != nil || !p.Accepted || !p.EligibilityStamped || p.SecondLate {
 			continue
 		}
-		if len(out.secondReports) >= md.VolumeProfileMaxPrints {
-			return count, md.ErrVolumeProfileTooLarge
+		if len(out.secondReports) >= maxSecondArchiveReports {
+			return count, errSecondArchiveTooLarge
 		}
 		tick.Source, tick.TsMs, tick.Dir = source, cursor.Time, feed.Direction(direction)
 		tick.RangeEligible, tick.LastEligible, tick.VolumeEligible = p.RangeEligible, p.LastEligible, p.VolumeEligible

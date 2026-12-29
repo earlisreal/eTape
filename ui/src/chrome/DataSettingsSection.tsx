@@ -186,7 +186,7 @@ export function DataSettingsSection({ commands, engineState, session, health }: 
           {numberField("recordingMaxGiB", "Archive limit (GiB)", 0, "any", !draft.recordingEnabled)}
           {numberField("recordingMinFreeGiB", "Free-space reserve (GiB)", 0, "any", !draft.recordingEnabled)}
         </div>
-        <p style={note}>The size limit may shorten retention. Reducing limits can remove older recordings. Stopping recording keeps existing captures but stops adding new evidence for Volume Profile.</p>
+        <p style={note}>The size limit may shorten retention. Reducing limits can remove older recordings. Stopping recording keeps existing captures.</p>
       </div>
 
       <div className="settings-group">

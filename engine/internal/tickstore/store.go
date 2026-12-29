@@ -119,10 +119,10 @@ type Store struct {
 	lastFailure     error
 	recovered       []string
 	recoveredPaths  map[string]string
-	profileGate     sync.RWMutex
-	profileSnapshot atomic.Pointer[profileSnapshot]
-	profileBounds   map[string]profileBoundary
-	sealedSnapshot  map[string]profileBoundary
+	archiveGate     sync.RWMutex
+	archiveSnapshot atomic.Pointer[archiveSnapshot]
+	archiveBounds   map[string]archiveBoundary
+	sealedSnapshot  map[string]archiveBoundary
 }
 
 func Open(o Options) (*Store, error) {
@@ -181,7 +181,7 @@ func Open(o Options) (*Store, error) {
 		return nil, err
 	}
 	s := &Store{opt: o, run: hex.EncodeToString(token[:]), started: o.Now(), release: release, queue: make(chan queued, o.QueueItems), wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}), basis: make(map[string]string), sealed: make(map[string]sealedSegment)}
-	s.profileBounds = make(map[string]profileBoundary)
+	s.archiveBounds = make(map[string]archiveBoundary)
 	s.recoveredPaths = make(map[string]string)
 	if err = s.recoverRun(); err != nil {
 		_ = release()
@@ -331,8 +331,8 @@ func (s *Store) Close(ctx context.Context) error {
 func (s *Store) runWriter() {
 	defer close(s.done)
 	defer func() {
-		s.profileGate.Lock()
-		defer s.profileGate.Unlock()
+		s.archiveGate.Lock()
+		defer s.archiveGate.Unlock()
 		if s.db != nil {
 			s.closeErr = errors.Join(s.closeErr, s.db.Close())
 		}
@@ -358,9 +358,9 @@ func (s *Store) runWriter() {
 				s.closeErr = errors.Join(errors.New("tickstore: incomplete recording tail"), s.lastFailure, s.closeCtx.Err())
 				return
 			}
-			s.profileGate.Lock()
+			s.archiveGate.Lock()
 			s.closeErr = s.seal(true)
-			s.profileGate.Unlock()
+			s.archiveGate.Unlock()
 			if s.closeErr == nil {
 				s.closeErr = s.writeRun(false)
 			}
@@ -439,8 +439,8 @@ drained:
 		growth += int64(len(data)+len(r.Body))*8 + 128<<10
 		encodedRows = append(encodedRows, encoded{r, string(data)})
 	}
-	s.profileGate.Lock()
-	defer s.profileGate.Unlock()
+	s.archiveGate.Lock()
+	defer s.archiveGate.Unlock()
 	reserve, err := walReserve(s.path)
 	if err == nil {
 		err = s.ensureBudget(growth + reserve + (growth - (2 << 20)))
@@ -501,7 +501,7 @@ func (s *Store) commit(rows []encoded) error {
 	basis := maps.Clone(s.basis)
 	basisBytes := s.basisBytes
 	incomplete := s.incomplete
-	bounds := s.profileBounds[s.path].bounds
+	bounds := s.archiveBounds[s.path].bounds
 	var lastID int64
 	for _, row := range rows {
 		r := row.record
@@ -574,9 +574,9 @@ func (s *Store) commit(rows []encoded) error {
 	s.committed.Add(uint64(len(rows)))
 	s.basisWork.Store(s.basisBytes)
 	if lastID > 0 {
-		s.profileBounds[s.path] = profileBoundary{ID: lastID, AsOfMs: s.opt.Now().UnixMilli(), bounds: bounds, incomplete: incomplete}
+		s.archiveBounds[s.path] = archiveBoundary{ID: lastID, bounds: bounds, incomplete: incomplete}
 	}
-	s.publishProfileSnapshot()
+	s.publishArchiveSnapshot()
 	return nil
 }
 
@@ -672,8 +672,8 @@ func (s *Store) newSegment() error {
 	initialized = true
 	s.db = db
 	s.path = path
-	s.profileBounds[path] = profileBoundary{bounds: exchangeBounds{Known: true}}
-	s.publishProfileSnapshot()
+	s.archiveBounds[path] = archiveBoundary{bounds: exchangeBounds{Known: true}}
+	s.publishArchiveSnapshot()
 	return nil
 }
 

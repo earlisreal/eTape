@@ -19,9 +19,6 @@ import { LWC_LINE_STYLE } from "./lineStyle";
 import type { FillMarker } from "./diamondMarker";
 import { bucketStartMs, isSecondsChart } from "./barBucket";
 import type { StockSecondDay } from "../../gen/wsmsg";
-import type { Timeframe } from "./barBucket";
-import { timeframeToMs } from "./drawings/geometry";
-import { isIntradayTimeframe } from "./barClose";
 import { uiLog } from "../../logging/logger";
 import { perf } from "../../perf/PerfMonitor";
 
@@ -741,15 +738,6 @@ export class ChartController {
   barsMs(): readonly number[] { return this.barsMsCache; }
   displayBars(): readonly DisplayBar[] { return this.displayedBars; }
 
-  visibleProfileRange(): { fromMs: number; toMs: number } | null {
-    const range = this.facade.getVisibleLogicalRange();
-    if (!isIntradayTimeframe(this.config.timeframe as Timeframe) || !range || !Number.isFinite(range.from) || !Number.isFinite(range.to)) return null;
-    const from = Math.max(0, Math.floor(range.from));
-    const to = Math.min(this.barsMsCache.length-1, Math.ceil(range.to));
-    if (from > to) return null;
-    return { fromMs: this.barsMsCache[from], toMs: this.barsMsCache[to]+timeframeToMs(this.config.timeframe as Timeframe) };
-  }
-
   visibleExtrema(): VisibleExtremaProjection {
     const range = this.facade.getVisibleLogicalRange();
     const bars = this.displayedBars;
@@ -1037,11 +1025,6 @@ export class ChartController {
     // Resolve any unset params to catalog defaults so the engine always gets a
     // complete param set (and the stored instance matches what's rendered).
     const resolved: IndicatorInstance = { ...inst, params: withDefaultParams(inst.type, inst.params) };
-    if (resolved.type === "VOLUME_PROFILE") {
-      if ([...this.indicators.values()].some((entry) => entry.inst.type === "VOLUME_PROFILE")) return;
-      this.indicators.set(resolved.instanceId, { inst: resolved, series: new Map() });
-      return;
-    }
     if (resolved.type === "VOLUME") {
       if (this.volumeIndicator()) return;
       const series = new Map<string, LwcSeries>();

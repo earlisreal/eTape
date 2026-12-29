@@ -47,8 +47,6 @@ export function TVLegend({ chrome, symbol, instances, floatShares, paneOffsets, 
 
   useEffect(() => {
     const stock = symbol.startsWith("US.");
-    const profilePrice = (price: number | undefined) =>
-      price === undefined ? "—" : stock ? formatStockChartPrice(price) : price.toFixed(4);
     legendRef.current = {
       update(v: LegendView) {
         const tint = v.up ? chrome.up : chrome.down;
@@ -61,15 +59,6 @@ export function TVLegend({ chrome, symbol, instances, floatShares, paneOffsets, 
         }
         write("vol", v.volumeHidden ? "" : fmtVol(v.volume));
         for (const row of v.indicators) {
-          if (row.profile) {
-            const { status, result, detail } = row.profile;
-            const state = status === "ready" ? result?.partial ? "Partial" : "" : status === "empty" ? "No captured prints" : status === "idle" ? "No visible bars" : status.replaceAll("_", " ");
-            const levels = result?.poc !== undefined ? ` · POC ${profilePrice(result.poc)} · VAH ${profilePrice(result.vah)} · VAL ${profilePrice(result.val)}` : "";
-            write(`profile-${row.instanceId}`, row.hidden ? "" : `${state}${result ? ` · Captured ${fmtVol(result.capturedVolume)}${levels}` : ""}`);
-            const cell = cells.current.get(`profile-${row.instanceId}`);
-            if (cell) cell.title = [detail, result && `Selected [${new Date(result.selection.fromMs).toISOString()}, ${new Date(result.selection.toMs).toISOString()})`, result && `Committed through ${new Date(result.asOfMs).toISOString()}`, result?.firstPrintMs && result.lastPrintMs && `First/last captured print: ${new Date(result.firstPrintMs).toISOString()} / ${new Date(result.lastPrintMs).toISOString()}; continuous coverage is unproven`].filter(Boolean).join("\n");
-            continue;
-          }
           row.values.forEach((val, idx) => write(
             `ind-${row.instanceId}-${idx}`,
             row.hidden || row.slotHidden?.[idx] ? "" : fmtPrice(val, stock && row.paneIndex === 0),
@@ -100,7 +89,7 @@ export function TVLegend({ chrome, symbol, instances, floatShares, paneOffsets, 
         onMouseEnter={() => setHovered(inst.instanceId)} onMouseLeave={() => setHovered((h) => (h === inst.instanceId ? null : h))}
         style={{ display: "flex", alignItems: "center", alignSelf: "flex-start", gap: 6, pointerEvents: "auto" }}>
         <span style={{ color: hidden ? chrome.muted : chrome.text }}>{compactLabel ?? legendLabel(inst)}</span>
-        {inst.type === "VOLUME_PROFILE" ? val(`profile-${inst.instanceId}`) : descs.map((s, idx) => <span key={s.slot} data-testid={volume ? "legend-vol" : `legend-ind-${inst.instanceId}-${idx}`}
+        {descs.map((s, idx) => <span key={s.slot} data-testid={volume ? "legend-vol" : `legend-ind-${inst.instanceId}-${idx}`}
           ref={setCell(volume ? "vol" : `ind-${inst.instanceId}-${idx}`)} style={volume ? { color: chrome.text } : undefined} />)}
         {inst.type === "MACD" && (
           <span data-testid={`legend-sig-${inst.instanceId}`} ref={setCell(`sig-${inst.instanceId}`)} style={{ fontWeight: 600 }} />

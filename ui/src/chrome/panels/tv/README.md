@@ -28,7 +28,7 @@ Alert tag graphics share the passive pill layer behind native cursor/timer label
 order controls keep input priority. Bell selection suspends order gestures until
 it is cancelled or the creation editor opens. No modifier binding is added.
 
-Lightweight Charts adapter and chart-specific UI integration. Inputs: bar/indicator/drawing stores plus current Free Float from the low-frequency Stock Detail store; these values are independent of crosshair/bar updates. Volume is the single local bar-derived Chart Indicator, labeled `Vol` directly below OHLC and above Float; engine indicator values come from the engine store; Volume Profile uses its own captured-print query. Indicator corrections use a monotonic-safe full-data replacement, while tail growth/revision stays incremental. Outputs: imperative series/marker mutations and live legend writes. Visible labels use primary text, hidden labels are muted, and hidden values stay mounted but blank. Preserve stable controller ownership and dispose subscriptions on unmount. Test: `npm test -- tv`.
+Lightweight Charts adapter and chart-specific UI integration. Inputs: bar/indicator/drawing stores plus current Free Float from the low-frequency Stock Detail store; these values are independent of crosshair/bar updates. Volume is the single local bar-derived Chart Indicator, labeled `Vol` directly below OHLC and above Float; engine indicator values come from the engine store. Indicator corrections use a monotonic-safe full-data replacement, while tail growth/revision stays incremental. Outputs: imperative series/marker mutations and live legend writes. Visible labels use primary text, hidden labels are muted, and hidden values stay mounted but blank. Preserve stable controller ownership and dispose subscriptions on unmount. Test: `npm test -- tv`.
 
 Chart Order Gestures retain the first click while a missing or expired route
 preview refreshes. Submission preserves the clicked trigger price, rechecks
@@ -108,7 +108,6 @@ Price chips retain arrow-key edits, hover details and existing × behavior.
 Nearby chips remain spaced while lines stay at their actual prices. Pending,
 unknown and non-editable order states retain their existing restrictions.
 
-Volume Profile is the second local Chart Indicator: its dedicated bounded query reads actual captured prints rather than bar volume. The picker allows one per panel; Inputs configure rows, Value Area and left/right placement, and Style uses the existing color/visibility/line controls. Its imperative legend is range-wide regardless of crosshair, shows Captured volume plus POC/VAH/VAL, and reports Loading, Partial, Stale, empty or unavailable. Hover details include selection, committed freshness, observed endpoints and conservative coverage reasons. Demo and D/W/M clear profile graphics and show unavailable. Hiding, removing or deactivating the panel stops refresh; symbol changes invalidate results immediately.
 ## Immediate Chart Risk Entry
 
 Stock immediate presets accept one primary click in the main price plot.
