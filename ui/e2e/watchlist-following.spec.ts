@@ -48,7 +48,7 @@ test("Watchlist pages drive their Monitoring charts and survive reopening the wo
     const popup = launcher.waitForEvent("popup");
     await launcher.getByRole("button", { name: "Create new" }).click();
     const window = await popup;
-    await expect(window.getByRole("button", { name: "Use this Scanner" })).toBeVisible();
+    await expect(window.getByRole("button", { name: "Follow this Scanner" })).toBeVisible();
     return window;
   };
   const addWatchlist = async (window: typeof launcher) => {
@@ -63,8 +63,15 @@ test("Watchlist pages drive their Monitoring charts and survive reopening the wo
   scannerWorkspace = new URL(scanner.url()).searchParams.get("workspace");
   expect(scannerWorkspace).not.toBe(watchlistWorkspace);
   const scannerSwitch = scanner.getByRole("button", { name: "Following", exact: true });
-  await scanner.getByRole("button", { name: "Use this Scanner" }).click();
+  const scannerFollow = scanner.getByTestId("scanner-header-controls").getByRole("button", { name: "Follow this Scanner" });
+  await scannerFollow.click();
   await expect(scannerSwitch).toHaveAttribute("aria-pressed", "true");
+  await expect(scannerFollow).toHaveText("ON");
+  await scannerFollow.click();
+  await expect(scannerSwitch).toHaveAttribute("aria-pressed", "false");
+  await expect(scannerFollow).toHaveText("OFF");
+  await scannerSwitch.click();
+  await expect(scannerFollow).toHaveText("ON");
   await page.bringToFront();
   await addWatchlist(page);
   const following = page.getByRole("button", { name: "Following", exact: true });
@@ -101,7 +108,7 @@ test("Watchlist pages drive their Monitoring charts and survive reopening the wo
   await following.click();
   await expect(counter).toHaveText("3 / 3");
   await page.getByTestId("panel-tab-m-scanner").click();
-  await page.getByRole("button", { name: "Use this Scanner" }).click();
+  await page.getByRole("button", { name: "Follow this Scanner" }).click();
   await expect(pager).toHaveCount(0);
   await page.getByTestId(/^panel-tab-watchlist-/).click();
   await page.getByRole("button", { name: "Use this Watchlist" }).click();

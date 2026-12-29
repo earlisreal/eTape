@@ -6,9 +6,8 @@ import type { PanelProps } from "./registry";
 import { IconGear, IconVolume, IconVolumeOff } from "./tv/tvIcons";
 import "./scanner.css";
 
-export function ScannerHeader({ title, context, refreshAvailable, refreshing, onRefresh, muted, onMute, filtersOpen, onFilters, filterTriggerRef, children }: {
-  title: string;
-  context: string | null;
+export function ScannerHeader({ following, refreshAvailable, refreshing, onRefresh, muted, onMute, filtersOpen, onFilters, filterTriggerRef, children }: {
+  following: PanelProps["scannerSync"];
   refreshAvailable: boolean;
   refreshing: boolean;
   onRefresh: () => void;
@@ -23,8 +22,8 @@ export function ScannerHeader({ title, context, refreshAvailable, refreshing, on
   const soundLabel = muted ? "Unmute Scanner sounds" : "Mute Scanner sounds";
   const controls = (
     <div className="scanner-header-controls" data-testid="scanner-header-controls">
-      <span className="serif scanner-title">{title}</span>
-      {context && <span className="mono scanner-caption" title={context}>· <span>{context}</span></span>}
+      {following && <ScannerSyncToggle label="Follow this Scanner" enabled={following.enabled}
+        onClick={following.selected ? following.onToggle : following.onSelect} />}
       <span className="scanner-spacer" />
       <button type="button" className="scanner-header-icon scanner-refresh" aria-label="Refresh Scanner"
         title="Refresh Scanner" aria-busy={refreshing} disabled={!refreshAvailable || refreshing} onClick={onRefresh}>
@@ -43,6 +42,16 @@ export function ScannerHeader({ title, context, refreshAvailable, refreshing, on
   );
   if (headerSlot === undefined) return controls;
   return headerSlot ? createPortal(controls, headerSlot) : null;
+}
+
+function ScannerSyncToggle({ label, enabled, onClick }: { label: string; enabled: boolean; onClick: () => void }): JSX.Element {
+  return (
+    <button type="button" className="mono scanner-sync-toggle" aria-label={label}
+      aria-pressed={enabled} title={label} onClick={onClick}>
+      <span className="scanner-sync-track" aria-hidden="true"><span /></span>
+      <span>{enabled ? "ON" : "OFF"}</span>
+    </button>
+  );
 }
 
 export function ScannerSyncControl({ sync, sourceLabel = "Monitoring source", sourceName = "Scanner" }: {
@@ -69,11 +78,7 @@ export function ScannerSyncControl({ sync, sourceLabel = "Monitoring source", so
     <div className="scanner-sync" data-testid="scanner-sync-control">
       {sync.selected ? <>
         <span className="mono scanner-truncate">Sync to Following</span>
-        <button type="button" className="mono scanner-sync-toggle" aria-label={toggleLabel}
-          aria-pressed={sync.enabled} title={toggleLabel} onClick={sync.onToggle}>
-          <span className="scanner-sync-track" aria-hidden="true"><span /></span>
-          <span>{sync.enabled ? "ON" : "OFF"}</span>
-        </button>
+        <ScannerSyncToggle label={toggleLabel} enabled={sync.enabled} onClick={sync.onToggle} />
         <span className="scanner-spacer" />
       </> : <>
         <span className="mono scanner-truncate">{sourceLabel}</span>

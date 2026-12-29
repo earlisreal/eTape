@@ -6,7 +6,6 @@ import { useTheme } from "../ThemeProvider";
 import { FONTS } from "../../render/palette";
 import { formatPrice, formatTapeTime, quoteDecimals } from "../../render/format";
 import { appendSsrMarker, formatChangePct, formatCompactShares, formatDollarTurnover, formatRelativeVolume, formatShortInterest, msUntilEtMidnight } from "../format";
-import { formatFilterSummary } from "./scannerFilter";
 import { toggleSort, sortIndicator, type SortState } from "../sortColumns";
 import { bareSymbol } from "../exec/orderStatus";
 import { Button } from "../controls/Button";
@@ -14,7 +13,7 @@ import { useDismissibleLayer } from "../controls/useDismissibleLayer";
 import { TVContextMenu, type MenuEntry } from "./tv/TVContextMenu";
 import { menuChrome } from "../menuChrome";
 import { PanelHeaderSlotContext } from "./headerSlot";
-import { ScannerHeader, ScannerSyncControl } from "./ScannerControls";
+import { ScannerHeader } from "./ScannerControls";
 import { EMPTY_SCANNER_RATES } from "../../data/ScannerTradeRateStore";
 import { TradeRateCell } from "./TradeRateCell";
 import { rankScannerRows, readScannerSort, scannerModeSort } from "../scannerSync";
@@ -314,7 +313,7 @@ export function ScannerPanel(
   const sessionLabel = cv.session ? SESSION_LABEL[cv.session] : null;
   return (
     <div className="scanner-panel">
-      <ScannerHeader title="Scanner" context={sessionLabel} refreshAvailable={refreshAvailable} refreshing={refreshing} onRefresh={() => void refresh()}
+      <ScannerHeader following={scannerSync} refreshAvailable={refreshAvailable} refreshing={refreshing} onRefresh={() => void refresh()}
         muted={scannerSoundMuted} onMute={toggleScannerSound}
         filtersOpen={filtersOpen} onFilters={() => (filtersOpen ? setFiltersOpen(false) : openFilters())} filterTriggerRef={filterTriggerRef}>
         <button type="button" aria-label="columns" aria-expanded={columnsOpen} title="Columns"
@@ -331,7 +330,10 @@ export function ScannerPanel(
         <div ref={filtersRef} className="popover scanner-filters-popover" role="dialog" aria-label="Scanner filters"
           tabIndex={-1} style={{ ...filterPosition, width: FILTER_POPOVER_WIDTH }}>
           <div className="scanner-filters-fields">
+            {sessionLabel && <span className="mono" style={{ color: palette.textMuted }}>Session · {sessionLabel}</span>}
             <label>rank <select aria-label="rank mode" value={draft.mode} onChange={(e) => setDraft({ ...draft, mode: e.target.value as ScannerFilters["mode"] })}><option value="gainers">Top gainers</option><option value="losers">Top losers</option><option value="most_active">Most active</option><option value="session_volume">Session Volume</option></select></label>
+            {draft.mode === "session_volume" && <span style={{ color: palette.textMuted }}>Session Volume uses the top 200 candidates.</span>}
+            {draft.mode === "most_active" && cv.session !== "rth" && <span style={{ color: palette.textMuted }}>Most active is approximate outside regular hours.</span>}
             {draft.mode !== "most_active" && draft.mode !== "session_volume" && <label>{draft.mode === "gainers" ? "min gain %" : "min loss %"} <input aria-label={draft.mode === "gainers" ? "min gain %" : "min loss %"} type="number" min="0" value={draft.minChangePct} onChange={(e) => setDraft({ ...draft, minChangePct: Math.max(0, Number(e.target.value)) })} style={{ width: 60 }} /></label>}
             <label>float ≤ <input aria-label="float cap" type="number" min="0" value={draft.maxFloatShares === null ? "" : draft.maxFloatShares / unitScale(draft.floatUnit)} onChange={(e) => setDraft({ ...draft, maxFloatShares: e.target.value === "" ? null : Number(e.target.value) * unitScale(draft.floatUnit) })} style={{ width: 70 }} /><select aria-label="float unit" value={draft.floatUnit} onChange={(e) => setDraft({ ...draft, floatUnit: e.target.value as "K" | "M" })}><option>K</option><option>M</option></select></label>
             <label>vol ≥ <input aria-label="min volume" type="number" min="0" value={draft.minVolume / unitScale(draft.volumeUnit)} onChange={(e) => setDraft({ ...draft, minVolume: Number(e.target.value) * unitScale(draft.volumeUnit) })} style={{ width: 70 }} /><select aria-label="volume unit" value={draft.volumeUnit} onChange={(e) => setDraft({ ...draft, volumeUnit: e.target.value as "K" | "M" })}><option>K</option><option>M</option></select></label>
@@ -348,14 +350,6 @@ export function ScannerPanel(
             <Button variant="primary" disabled={invalidPriceRange} onClick={applyFilters}>Apply</Button>
           </div>
         </div>, document.body,
-      )}
-      {scannerSync && <ScannerSyncControl sync={scannerSync} />}
-      {(
-        <div data-testid="scanner-filter-summary" className="mono scanner-summary scanner-truncate">
-          <span>
-            {filters.mode === "most_active" ? `Most active${cv.session === "rth" ? "" : " · approximate"}` : filters.mode === "session_volume" ? "Session Volume · top 200 candidates" : filters.mode === "gainers" ? "Top gainers" : "Top losers"} · {formatFilterSummary({ minChangePct: filters.mode === "most_active" || filters.mode === "session_volume" ? 0 : filters.minChangePct, floatCapShares: filters.maxFloatShares, minVolume: filters.minVolume, minSessionVolume: filters.minSessionVolume, minTurnover: filters.minTurnover, minRelativeVolume: filters.minRelativeVolume, minPrice: filters.minPrice, maxPrice: filters.maxPrice })}
-          </span>
-        </div>
       )}
       {cv.status === "delayed" && <div role="status" className="mono" style={{ padding: "3px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Data delayed · shared request budget</div>}
       {cv.status === "paused" && <div role="status" className="mono" style={{ padding: "3px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Scanner paused · workspace closed</div>}

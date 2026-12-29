@@ -1,5 +1,4 @@
 import type { ScannerRow } from "../../wire/contract";
-import { formatDollarTurnover } from "../format";
 
 export interface ScannerThresholds {
   minChangePct: number;          // magnitude floor on % change (0 = off)
@@ -31,24 +30,4 @@ export function applyScannerFilters<T extends ScannerRow>(rows: T[], t: ScannerT
 /** Highest % change first; no-print rows (null) sort last. Pure (copies input). */
 export function sortByChangeDesc<T extends ScannerRow>(rows: T[]): T[] {
   return [...rows].sort((a, b) => (b.changePct ?? -Infinity) - (a.changePct ?? -Infinity));
-}
-
-const compact = (n: number): string =>
-  n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${+(n / 1_000).toFixed(0)}k` : `${n}`;
-
-const price = (n: number): string => `$${String(n)}`;
-
-/** One-line mono summary of active thresholds for the panel header, e.g.
- *  "change ≥ 10% · float ≤ 20M · vol ≥ 100k". Off fields (0 / null) are omitted. */
-export function formatFilterSummary(t: ScannerThresholds): string {
-  const parts: string[] = [];
-  if (t.minChangePct > 0) parts.push(`change magnitude ≥ ${t.minChangePct}%`);
-  if (t.floatCapShares !== null) parts.push(`float ≤ ${compact(t.floatCapShares)}`);
-  if (t.minVolume > 0) parts.push(`vol ≥ ${compact(t.minVolume)}`);
-  if (t.minSessionVolume > 0) parts.push(`session vol ≥ ${compact(t.minSessionVolume)}`);
-  if (t.minTurnover > 0) parts.push(`turnover ≥ ${formatDollarTurnover(t.minTurnover)}`);
-  if (t.minRelativeVolume > 0) parts.push(`rel vol ≥ ${t.minRelativeVolume}`);
-  if (t.minPrice > 0) parts.push(`price ≥ ${price(t.minPrice)}`);
-  if (t.maxPrice > 0) parts.push(`price ≤ ${price(t.maxPrice)}`);
-  return parts.length ? parts.join(" · ") : "no filters";
 }

@@ -164,9 +164,11 @@ Active Scanners record independently of this panel and sound settings.
 Startup and filter changes seed the board silently. Local history covers
 30 trading days and includes removed Scanners until their hits expire.
 
-In a stock workspace, click **Use this Watchlist** or **Use this Scanner** to
-fill that window's pinned charts. Each window has its own **Following** switch
-in the top bar and saves its own selection. The Watchlist uses the shared
+In a stock workspace, use **Use this Watchlist** or the Scanner header's
+**ON/OFF** switch to fill that window's pinned charts. On a Scanner that's off,
+the switch starts Following that Scanner. Turning it off holds the chart
+symbols. The Scanner's gear menu shows the current session and filter settings.
+Each window has its own **Following** switch in the top bar and saves its own selection. The Watchlist uses the shared
 saved order. While Watchlist Following is on, use the arrows beside
 **Following** to move through pages. **Next** wraps from the last page to the
 first, and **Previous** wraps from the first page to the last. Each page fills

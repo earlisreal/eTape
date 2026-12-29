@@ -54,13 +54,13 @@ for (const sync of [false, true]) {
     });
 
     await page.goto(`/?workspace=${workspace}`);
-    const summary = page.getByTestId("scanner-filter-summary");
-    await expect(summary).toBeVisible();
+    const header = page.getByTestId("scanner-header-controls");
+    await expect(header).toBeVisible();
     await expect(page.getByTestId("boot-status-banner")).toHaveCount(0);
-    const scanner = summary.locator("xpath=ancestor::*[@data-testid='panel-body']");
+    const scanner = page.getByTestId("panel-body").filter({ has: page.locator(".stock-scanner-table") });
     const update = async (iteration: number) => {
       pushRank(iteration);
-      await expect(scanner.getByText(`S${iteration}0`, { exact: true })).toBeVisible();
+      await expect(scanner.locator(`tr[data-following-symbol="US.S${iteration}0"]`)).toBeVisible();
       if (sync) await expect(page.getByTestId("panel-symbol")).toHaveText(`S${iteration}0`);
       await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     };
@@ -83,7 +83,7 @@ for (const sync of [false, true]) {
     // Let the workspace debounce finish before reopening the saved layout.
     await page.waitForTimeout(600);
     await page.reload();
-    await expect(summary).toBeVisible();
+    await expect(header).toBeVisible();
     await update(7);
     expect((await scanner.boundingBox())!.x).toBeCloseTo(persistedX, 0);
     expect(errors).toEqual([]);

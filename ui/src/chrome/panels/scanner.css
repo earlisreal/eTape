@@ -3,9 +3,7 @@
   min-height: 0; min-width: 0; overflow: hidden; background: var(--bg); color: var(--text); font-size: 12px;
 }
 .scanner-header-controls { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
-.scanner-title { font-weight: 600; white-space: nowrap; }
-.scanner-caption, .scanner-truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.scanner-caption { color: var(--text-muted); }
+.scanner-truncate { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scanner-spacer { flex: 1; min-width: 0; }
 .scanner-header-icon {
   display: inline-flex; align-items: center; flex-shrink: 0; padding: 3px;
@@ -41,7 +39,6 @@
 .scanner-sync-toggle[aria-pressed="true"] .scanner-sync-track > span { margin-left: auto; background: var(--bg); }
 .scanner-sync-source { padding: 2px 5px; border: 1px solid var(--border); border-radius: 3px; background: var(--surface); }
 .scanner-sync-status { color: var(--text-muted); white-space: nowrap; flex-shrink: 0; }
-.scanner-summary { padding: 3px 8px; color: var(--text-muted); border-bottom: 1px solid var(--border); }
 .scanner-status { padding: 6px 8px; color: var(--text-muted); border-bottom: 1px solid var(--border); }
 .scanner-results { flex: 1; min-height: 0; overflow: auto; }
 .scanner-table { width: 100%; border-collapse: collapse; }

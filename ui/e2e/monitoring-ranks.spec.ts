@@ -37,7 +37,10 @@ test("Monitoring reveals the ranked row and loads its symbol in a reopened Main"
   await monitoring.goto("/?workspace=monitoring");
   const scanner = monitoring.getByTestId("panel-tab-m-scanner");
   await scanner.click();
-  await monitoring.getByRole("button", { name: "Use this Scanner" }).click();
+  const followScanner = monitoring.getByRole("button", { name: "Follow this Scanner" });
+  await expect(followScanner).toBeVisible();
+  if (await followScanner.getAttribute("aria-pressed") === "false") await followScanner.click();
+  await expect(followScanner).toHaveAttribute("aria-pressed", "true");
   const scanBadge = monitoring.getByRole("button", { name: /^Rank 1:.*US.NVDA/ });
   const scannerRow = (symbol: string) => monitoring.locator(`tr[data-following-panel="m-scanner"][data-following-symbol="${symbol}"]`);
   await expect(scanBadge).toBeVisible();

@@ -156,7 +156,8 @@ describe("ScannerPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "columns" }));
     fireEvent.click(screen.getByLabelText("show Session Vol"));
     expect(screen.queryByRole("columnheader", { name: /Session Vol/ })).toBeNull();
-    expect(screen.getByText(/session vol ≥ 1k/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "filters" }));
+    expect(screen.getByLabelText("min session volume")).toHaveProperty("value", "1");
     expect(onConfigChange).toHaveBeenCalledWith(expect.objectContaining({ scannerColumns: expect.objectContaining({ hidden: ["sessionVol"] }) }));
   });
 
@@ -199,7 +200,7 @@ describe("ScannerPanel", () => {
     ]);
   });
 
-  it("keeps session in the header and quote freshness in settings", () => {
+  it("puts the Following toggle in the header and session and freshness in Filters", () => {
     const slot = document.body.appendChild(document.createElement("div"));
     const { scanner, container, unmount } = renderPanel({}, undefined, slot, {
       selected: true,
@@ -211,8 +212,9 @@ describe("ScannerPanel", () => {
     try {
       act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "premarket",
         payload: { refreshedAt: "2026-07-08T13:00:00.000Z", rows: [{ ...scannerShortInterestDefaults, symbol: "US.A", changePct: 1, last: 1, floatShares: 1, volume: 1 }] } }));
-      expect(within(slot).getByText("Scanner")).toBeTruthy();
-      expect(within(slot).getByText("Pre-market")).toBeTruthy();
+      expect(within(slot).queryByText("Scanner")).toBeNull();
+      expect(within(slot).queryByText("Pre-market", { exact: false })).toBeNull();
+      expect(within(slot).getByRole("button", { name: "Follow this Scanner" }).textContent).toBe("ON");
       expect(within(slot).queryByText("Sync to Following")).toBeNull();
       expect(within(slot).queryByText("4/4")).toBeNull();
       expect(within(slot).queryByText(/oldest quote/i)).toBeNull();
@@ -220,13 +222,10 @@ describe("ScannerPanel", () => {
       const filters = within(slot).getByRole("button", { name: "filters" });
       expect(filters.textContent).toBe("");
       fireEvent.click(filters);
-      expect(within(screen.getByRole("dialog", { name: "Scanner filters" })).getByText(/oldest quote/i)).toBeTruthy();
-      const sync = within(container).getByTestId("scanner-sync-control");
-      const summary = within(container).getByTestId("scanner-filter-summary");
-      expect(within(summary).queryByText(/oldest quote/i)).toBeNull();
-      const table = within(container).getByRole("table");
-      expect(sync.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(summary.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const dialog = within(screen.getByRole("dialog", { name: "Scanner filters" }));
+      expect(dialog.getByText("Session · Pre-market")).toBeTruthy();
+      expect(dialog.getByText(/oldest quote/i)).toBeTruthy();
+      expect(within(container).queryByTestId("scanner-filter-summary")).toBeNull();
       fireEvent.click(filters);
       expect(within(container).queryByText(/oldest quote/i)).toBeNull();
     } finally {
@@ -245,7 +244,7 @@ describe("ScannerPanel", () => {
       onSelect,
       onToggle,
     });
-    fireEvent.click(screen.getByRole("button", { name: "Use this Scanner as Monitoring Source" }));
+    fireEvent.click(screen.getByRole("button", { name: "Follow this Scanner" }));
     expect(onSelect).toHaveBeenCalledOnce();
     cleanup();
 
@@ -256,8 +255,7 @@ describe("ScannerPanel", () => {
       onSelect,
       onToggle,
     });
-    expect(screen.getByText("4/4")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Disable Scanner Sync" }));
+    fireEvent.click(screen.getByRole("button", { name: "Follow this Scanner" }));
     expect(onToggle).toHaveBeenCalledOnce();
   });
 
@@ -270,12 +268,8 @@ describe("ScannerPanel", () => {
       onSelect: vi.fn(),
       onToggle,
     });
-    const label = screen.getByText("Sync to Following");
-    expect(label).toBeTruthy();
     expect(screen.getByText("ON")).toBeTruthy();
-    expect(screen.getByText("4/4")).toBeTruthy();
-    const toggle = screen.getByRole("button", { name: "Disable Scanner Sync" });
-    expect(label.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const toggle = screen.getByRole("button", { name: "Follow this Scanner" });
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(toggle);
     expect(onToggle).toHaveBeenCalledOnce();
@@ -290,57 +284,8 @@ describe("ScannerPanel", () => {
       onToggle: vi.fn(),
     });
     expect(screen.getByText("OFF")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Enable Scanner Sync" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "Follow this Scanner" }).getAttribute("aria-pressed")).toBe("false");
     expect(screen.queryByText("Sync off")).toBeNull();
-  });
-
-  it("renders incomplete coverage as a count without repeating Following", () => {
-    renderPanel({}, undefined, undefined, {
-      selected: true,
-      enabled: true,
-      status: { kind: "incomplete", availableCount: 3, targetCount: 6 },
-      onSelect: vi.fn(),
-      onToggle: vi.fn(),
-    });
-    expect(screen.getByText("3/6")).toBeTruthy();
-    expect(screen.queryByText("Following 3/6")).toBeNull();
-  });
-
-  it("renders paused Sync compactly while retaining the detailed reason", () => {
-    renderPanel({}, undefined, undefined, {
-      selected: true,
-      enabled: true,
-      status: { kind: "paused", availableCount: 0, targetCount: 0, reason: "targets" },
-      onSelect: vi.fn(),
-      onToggle: vi.fn(),
-    });
-    expect(screen.getByText("Paused").getAttribute("title")).toBe("Paused — add a pinned Chart Panel");
-    cleanup();
-
-    renderPanel({}, undefined, undefined, {
-      selected: true,
-      enabled: true,
-      status: { kind: "paused", availableCount: 0, targetCount: 6, reason: "rows" },
-      onSelect: vi.fn(),
-      onToggle: vi.fn(),
-    });
-    expect(screen.getByText("Paused").getAttribute("title")).toBe("Paused — waiting for Scanner rows");
-  });
-
-  it("offers a non-selected Scanner as the Monitoring source without a toggle", () => {
-    const onSelect = vi.fn();
-    renderPanel({}, undefined, undefined, {
-      selected: false,
-      enabled: false,
-      status: { kind: "disabled", availableCount: 0, targetCount: 4 },
-      onSelect,
-      onToggle: vi.fn(),
-    });
-    expect(screen.getByText("Monitoring source")).toBeTruthy();
-    expect(screen.getByText("Use this Scanner")).toBeTruthy();
-    expect(screen.queryByText("ON")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Use this Scanner as Monitoring Source" }));
-    expect(onSelect).toHaveBeenCalledOnce();
   });
 
   it("renders the symbol column without the US. market prefix", () => {
@@ -563,17 +508,6 @@ describe("ScannerPanel", () => {
     expect(screen.getByLabelText("price ≤")).toBeTruthy();
   });
 
-  it("the summary line reflects the active thresholds", () => {
-    const { scanner } = renderPanel();
-    act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "premarket", payload: { refreshedAt: "2026-07-08T13:00:00.000Z", rows: [], filters: { mode: "gainers", minChangePct: 10, maxFloatShares: 20_000_000, minVolume: 100_000, minSessionVolume: 250_000, minTurnover: 0, minRelativeVolume: 2.5, minPrice: 1.25, maxPrice: 20, floatUnit: "M", volumeUnit: "K", sessionVolumeUnit: "K" } } }));
-    expect(screen.getByText(/change magnitude ≥ 10% · float ≤ 20M · vol ≥ 100k · session vol ≥ 250k · rel vol ≥ 2\.5 · price ≥ \$1\.25 · price ≤ \$20/)).toBeTruthy();
-  });
-
-  it("summary line reads 'no filters' when thresholds are off", () => {
-    renderPanel();
-    expect(screen.getByText(/no filters/)).toBeTruthy();
-  });
-
   it("editing a threshold in the popover and clicking Apply persists via command", () => {
     const { commands } = renderPanel();
     fireEvent.click(screen.getByRole("button", { name: /filters/i }));
@@ -654,7 +588,7 @@ describe("ScannerPanel", () => {
     renderPanel();
     fireEvent.click(screen.getByRole("button", { name: /filters/i }));
     fireEvent.change(screen.getByLabelText("price ≥"), { target: { value: "1.25" } });
-    fireEvent.mouseDown(screen.getByTestId("scanner-filter-summary"));
+    fireEvent.mouseDown(screen.getByRole("table"));
     expect(screen.queryByLabelText("price ≥")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: /filters/i }));
@@ -680,15 +614,15 @@ describe("ScannerPanel", () => {
     expect(onConfigChange).toHaveBeenCalledWith({ sort: { col: "vol", dir: "desc" } });
   });
 
-  it("offers Session Volume without a price-change floor and explains the candidate cutoff", async () => {
+  it("offers Session Volume without a price-change floor and explains the candidate cutoff", () => {
     const { commands, onConfigChange } = renderPanel();
     fireEvent.click(screen.getByRole("button", { name: /filters/i }));
     fireEvent.change(screen.getByLabelText("rank mode"), { target: { value: "session_volume" } });
     expect(screen.queryByLabelText("min gain %")).toBeNull();
+    expect(screen.getByText(/Session Volume uses the top 200 candidates/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(commands.sendCommand).toHaveBeenCalledWith("SetScannerFilters", { filters: expect.objectContaining({ mode: "session_volume" }) });
     expect(onConfigChange).toHaveBeenCalledWith({ sort: { col: "sessionVol", dir: "desc" } });
-    await waitFor(() => expect(within(screen.getByTestId("scanner-filter-summary")).getByText(/Session Volume · top 200 candidates/)).toBeTruthy());
   });
 
   it("labels extended-hours Most active as approximate", () => {
@@ -696,8 +630,9 @@ describe("ScannerPanel", () => {
     act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "afterhours", payload: {
       refreshedAt: "2026-07-08T21:00:00.000Z", rows: [], filters: { mode: "most_active", minChangePct: 99, maxFloatShares: null, minVolume: 0, minTurnover: 0, minRelativeVolume: 0, minPrice: 0, maxPrice: 0, floatUnit: "M", volumeUnit: "K", sessionVolumeUnit: "K" },
     } }));
-    expect(screen.getByText(/Most active · approximate/)).toBeTruthy();
-    expect(screen.queryByText(/change/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "filters" }));
+    expect(screen.getByText(/Most active is approximate/)).toBeTruthy();
+    expect(screen.queryByLabelText("min gain %")).toBeNull();
   });
 
   it("default view sorts by % change descending", () => {
@@ -794,6 +729,7 @@ describe("ScannerPanel", () => {
     act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "afterhours",
       payload: { refreshedAt: "2026-07-08T21:00:00.000Z", rows: [
         { ...scannerShortInterestDefaults, symbol: "US.AH", changePct: 3, last: 1, floatShares: 1, volume: 1, relativeVolume: null }] } }));
-    expect(screen.getByText(/after-hours/i)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "filters" }));
+    expect(screen.getByRole("dialog", { name: "Scanner filters" }).textContent).toContain("After-hours");
   });
 });

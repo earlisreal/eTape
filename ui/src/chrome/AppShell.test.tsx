@@ -543,7 +543,7 @@ describe("Crypto Monitoring Following", () => {
     fireEvent.change(cryptoUI.getByRole("searchbox"), { target: { value: "btc" } });
     expect(table.queryByText("ETH/USDT")).toBeNull();
     fireEvent.click(cryptoUI.getByRole("button", { name: "Enable Scanner Sync" }));
-    fireEvent.click(stockUI.getByRole("button", { name: "Use this Scanner" }));
+    fireEvent.click(stockUI.getByRole("button", { name: "Follow this Scanner" }));
     act(() => stock.stores.scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "rth", payload: {
       scannerId: "monitoring/m-scanner", session: "rth", status: "ready", refreshedAt: new Date().toISOString(),
       rows: [{ ...scannerShortInterestDefaults, symbol: "US.AAPL", last: 100, changePct: 3, floatShares: 1, volume: 1 }],
@@ -572,7 +572,7 @@ describe("AppShell Monitoring Scanner Sync", () => {
     };
     mount(seed, { workspaceName: "trading-window" });
 
-    await waitFor(() => expect(screen.getByRole("button", { name: "Use this Scanner" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Follow this Scanner" })).toBeTruthy());
   });
 
   it("keeps a cross-window source by identity through close, deletion, replacement, and restart", async () => {
@@ -629,8 +629,8 @@ describe("AppShell Monitoring Scanner Sync", () => {
 
     const monitor = mountWindow("monitoring");
     const sourceWindow = mountWindow("source-window");
-    await waitFor(() => expect(within(sourceWindow.container).getByRole("button", { name: "Use this Scanner" })).toBeTruthy());
-    fireEvent.click(within(sourceWindow.container).getByRole("button", { name: "Use this Scanner" }));
+    await waitFor(() => expect(within(sourceWindow.container).getByRole("button", { name: "Follow this Scanner" })).toBeTruthy());
+    fireEvent.click(within(sourceWindow.container).getByRole("button", { name: "Follow this Scanner" }));
     await waitFor(() => expect(docs.get("source-window")?.scannerSync).toEqual({
       enabled: true, sourceWorkspaceId: "source-window", sourcePanelId: "source-scanner",
     }));
@@ -669,11 +669,11 @@ describe("AppShell Monitoring Scanner Sync", () => {
     expect(docs.get("monitoring")?.panels.find((panel) => panel.id === "m-chart-red")?.settings.symbol).toBe("US.B");
 
     const replacementWindow = mountWindow("replacement-window");
-    await waitFor(() => expect(within(replacementWindow.container).getByRole("button", { name: "Use this Scanner" })).toBeTruthy());
-    fireEvent.click(within(replacementWindow.container).getByRole("button", { name: "Use this Scanner" }));
+    await waitFor(() => expect(within(replacementWindow.container).getByRole("button", { name: "Follow this Scanner" })).toBeTruthy());
+    fireEvent.click(within(replacementWindow.container).getByRole("button", { name: "Follow this Scanner" }));
     await waitFor(() => expect(docs.get("replacement-window")?.scannerSync?.sourcePanelId).toBe("replacement-scanner"));
     expect(docs.get("monitoring")?.scannerSync?.sourceWorkspaceId).toBe("source-window");
-    fireEvent.click(within(monitor.container).getByRole("button", { name: "Use this Scanner" }));
+    fireEvent.click(within(monitor.container).getByRole("button", { name: "Follow this Scanner" }));
     await waitFor(() => expect(docs.get("monitoring")?.scannerSync).toEqual({
       enabled: true, sourceWorkspaceId: "monitoring", sourcePanelId: "m-scanner",
     }));
@@ -715,9 +715,9 @@ describe("AppShell Monitoring Scanner Sync", () => {
 
   it("persists source selection, follows ranked rows, preserves chart settings, and remembers Sync off", async () => {
     const { saved, stores } = mount(buildMonitoringWorkspace(), { workspaceName: "monitoring" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Use this Scanner" })).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Follow this Scanner" })).toBeTruthy());
 
-    fireEvent.click(screen.getByRole("button", { name: "Use this Scanner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Follow this Scanner" }));
     await waitFor(() => expect(saved.some((workspace) => workspace.scannerSync?.enabled && workspace.scannerSync.sourcePanelId === "m-scanner")).toBe(true));
 
     act(() => stores.scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "rth", payload: {
@@ -751,8 +751,8 @@ describe("AppShell Monitoring Scanner Sync", () => {
       ? { ...panel, settings: { sort: { col: "shortInterest", dir: "desc" } } }
       : panel);
     const { saved, stores } = mount(seed, { workspaceName: "monitoring" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Use this Scanner" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Use this Scanner" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Follow this Scanner" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Follow this Scanner" }));
 
     const row = (symbol: string, shortInterest: number | null) => ({
       symbol, changePct: 1, last: 1, floatShares: 1, volume: 1, relativeVolume: null,
@@ -777,8 +777,8 @@ describe("AppShell Monitoring Scanner Sync", () => {
 
   it("excludes linked charts from the target count", async () => {
     const { saved, stores } = mount(buildMonitoringWorkspace(), { workspaceName: "monitoring" });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Use this Scanner" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "Use this Scanner" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Follow this Scanner" })).toBeTruthy());
+    fireEvent.click(screen.getByRole("button", { name: "Follow this Scanner" }));
 
     act(() => stores.scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "rth", payload: {
       scannerId: "monitoring/m-scanner", session: "rth", discoveryAt: "2026-08-15T08:00:00.000Z", status: "ready",

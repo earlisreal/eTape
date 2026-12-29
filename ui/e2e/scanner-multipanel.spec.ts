@@ -20,9 +20,6 @@ async function setPanelFilters(
   if (mode === "gainers") await page.getByLabel("min gain %").fill(threshold);
   else await page.getByLabel("min session volume").fill(threshold);
   await page.getByRole("button", { name: "Apply" }).click();
-  await expect(page.getByTestId("scanner-filter-summary")).toContainText(
-    mode === "gainers" ? `change magnitude ≥ ${threshold}%` : `session vol ≥ ${threshold}k`,
-  );
 }
 
 test("Scanner panels keep their filters independent in the demo engine", async ({ page }) => {
