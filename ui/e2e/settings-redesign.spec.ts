@@ -79,6 +79,34 @@ test.describe("settings redesign", () => {
     await expect(page.getByText("Saved.", { exact: true })).toBeVisible();
   });
 
+  test("orders: Space inserts a space in a hotkey template name", async ({ page }) => {
+    await page.goto("/?workspace=e2e-settings-hotkey-name");
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Orders & hotkeys", exact: true }).click();
+    await page.getByTestId("add-template").click();
+    await page.getByTestId("add-place").click();
+
+    const name = page.getByTestId(/^tmpl-label-/).last();
+    const shortcut = page.getByTestId(/^tmpl-hotkey-/).last();
+    await name.fill("Buy");
+    await shortcut.press("Space");
+    await expect(shortcut).toHaveValue("Space");
+    await page.getByTestId("save").click();
+    await page.getByRole("button", { name: "Settings", exact: true }).click();
+    await page.getByRole("button", { name: "Orders & hotkeys", exact: true }).click();
+    await expect(shortcut).toHaveValue("Space");
+
+    try {
+      await name.press("End");
+      await name.press("Space");
+      await name.pressSequentially("Ask");
+      await expect(name).toHaveValue("Buy Ask", { timeout: 1_000 });
+    } finally {
+      await page.getByRole("button", { name: `Remove ${await name.inputValue()}`, exact: true }).last().click();
+      await page.getByTestId("save").click();
+    }
+  });
+
   test("orders: a template's size edit round-trips and changes the fired order qty", async ({ page }) => {
     await gotoAndApplyPreset(page, "e2e-settings-orders", "Trading");
     await expect(page.getByTestId("acct-equity")).toBeVisible({ timeout: 15_000 });

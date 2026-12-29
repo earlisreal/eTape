@@ -96,8 +96,10 @@ it is blocked for no target, an ungrouped panel, a missing symbol, or a missing 
 
 Place, Cancel Last, and Cancel All Focused require a grouped target; focused cancels
 also require its symbol. Scoped bindings pause silently in modals and editable fields,
-and OS key-repeat is consumed. Kill Switch and Cancel All Everything remain available
-without a target, while disarmed, and during modal/editor focus. Arming, quote/pre-check
+and OS key-repeat is consumed for active shortcuts. Editable fields accept ordinary
+typing, including Space when it is bound to a shortcut. Kill Switch and Cancel All
+Everything remain available without a target and while disarmed. Combinations such as
+Ctrl+Shift+K also work while a modal or editable field has focus. Arming, quote/pre-check
 validation, venue fallback, engine risk gates, and sounds are unchanged. Action-template
 Cancel Last and Cancel All show immediate request feedback and aggregate blocked or
 ambiguous outcomes; ordinary Account-panel cancellation remains unchanged.

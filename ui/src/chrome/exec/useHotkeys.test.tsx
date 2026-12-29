@@ -37,13 +37,13 @@ const TARGET: HotkeyTarget = { ownerWindow: "test-window", panel: "chart-1", gro
 // these tests rely on — only exist in `config` after that resolves. Without
 // the flush, the keydown below fires against the provider's pre-load initial
 // state, which is DEFAULT_ORDER_CONFIG's now-empty template list.
-async function setup(masterArmed: boolean, target: HotkeyTarget | null = TARGET) {
+async function setup(masterArmed: boolean, target: HotkeyTarget | null = TARGET, config = SAMPLE_ORDER_CONFIG) {
   const stores = makeStores();
   const sent: Array<{ name: string; args: unknown }> = [];
   const commands = {
     sendCommand: vi.fn(async (n: string, a: unknown): Promise<AckMsg> => {
       sent.push({ name: n, args: a });
-      if (n === "GetConfig") return { kind: "ack", corrId: "c", status: "accepted", value: SAMPLE_ORDER_CONFIG };
+      if (n === "GetConfig") return { kind: "ack", corrId: "c", status: "accepted", value: config };
       return { kind: "ack", corrId: "c", status: "accepted", orderId: "ETX", value: undefined };
     }),
   };
@@ -143,6 +143,22 @@ describe("useHotkeys", () => {
     await act(async () => { fireEvent.keyDown(editor, { key: "1", ctrlKey: true }); await Promise.resolve(); });
     expect(focused.sent.some((s) => s.name === "SubmitOrder")).toBe(false);
     editor.remove();
+  });
+  it.each(["buy-5k", "kill"])("lets Space type in an editor when bound to %s", async (id) => {
+    const templates = SAMPLE_TEMPLATES.map((t) => t.id === id ? { ...t, hotkey: " " } : t);
+    const { sent } = await setup(true, TARGET, { ...SAMPLE_ORDER_CONFIG, templates });
+    const editor = document.body.appendChild(document.createElement("input"));
+    editor.focus();
+    modalTracker.setOpen(true);
+    try {
+      const commandCount = sent.length;
+      const event = new KeyboardEvent("keydown", { key: " ", code: "Space", bubbles: true, cancelable: true });
+      await act(async () => { fireEvent(editor, event); });
+      expect(event.defaultPrevented).toBe(false);
+      expect(sent).toHaveLength(commandCount);
+    } finally {
+      editor.remove();
+    }
   });
   it("keeps Kill Switch available without a target, modal, editor focus, or arm", async () => {
     const editor = document.createElement("input");

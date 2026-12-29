@@ -43,20 +43,23 @@ export function useHotkeys(opts: { stores: Stores; commands: Cmd; target: Hotkey
     const onKey = (e: KeyboardEvent) => {
       const t = matchTemplate(config.templates, normalizeCombo(e));
       if (!t) return;
+
+      const scoped = isScoped(t);
+      const textKey = e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey;
+      if (scoped && modalTracker.isOpen()) return;
+      if (isEditableFocus() && (scoped || textKey)) return;
+
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
 
       if (t.kind === "risk") {
-        if (modalTracker.isOpen() || isEditableFocus() || !document.hasFocus()) return;
+        if (!document.hasFocus()) return;
         if (!initiateChartRiskEntry(t)) toast.push({level:"warn",text:"Risk entry requires an active grouped Chart Panel in this window."});
         return;
       }
 
-      if (isScoped(t)) {
-        // Scoped bindings are deliberately quiet while the user is working in
-        // a form or modal. Global emergency bindings continue below.
-        if (modalTracker.isOpen() || isEditableFocus()) return;
+      if (scoped) {
         if (!target) {
           toast.push({ level: "warn", text: "hotkey blocked — no grouped panel target" });
           return;
