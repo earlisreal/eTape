@@ -30,7 +30,7 @@ test("stock and crypto Following windows run independently", async ({ context, p
     });
   });
   await page.goto("/?workspace=monitoring");
-  const followScanner = page.getByRole("button", { name: "Follow this Scanner" });
+  const followScanner = page.getByRole("button", { name: "Follow Scanner" });
   await expect(followScanner).toBeVisible();
   if (await followScanner.getAttribute("aria-pressed") === "false") await followScanner.click();
   await expect(followScanner).toHaveAttribute("aria-pressed", "true");

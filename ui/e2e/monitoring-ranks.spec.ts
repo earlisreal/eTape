@@ -37,7 +37,7 @@ test("Monitoring reveals the ranked row and loads its symbol in a reopened Main"
   await monitoring.goto("/?workspace=monitoring");
   const scanner = monitoring.getByTestId("panel-tab-m-scanner");
   await scanner.click();
-  const followScanner = monitoring.getByRole("button", { name: "Follow this Scanner" });
+  const followScanner = monitoring.getByRole("button", { name: "Follow Scanner" });
   await expect(followScanner).toBeVisible();
   if (await followScanner.getAttribute("aria-pressed") === "false") await followScanner.click();
   await expect(followScanner).toHaveAttribute("aria-pressed", "true");

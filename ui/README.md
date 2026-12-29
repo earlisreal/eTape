@@ -165,7 +165,7 @@ Startup and filter changes seed the board silently. Local history covers
 30 trading days and includes removed Scanners until their hits expire.
 
 In a stock workspace, use **Use this Watchlist** or the Scanner header's
-**ON/OFF** switch to fill that window's pinned charts. On a Scanner that's off,
+**Follow Scanner** switch to fill that window's pinned charts. On a Scanner that's off,
 the switch starts Following that Scanner. Turning it off holds the chart
 symbols. The Scanner's gear menu shows the current session and filter settings.
 Each window has its own **Following** switch in the top bar and saves its own selection. The Watchlist uses the shared

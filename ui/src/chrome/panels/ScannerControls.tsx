@@ -22,7 +22,7 @@ export function ScannerHeader({ following, refreshAvailable, refreshing, onRefre
   const soundLabel = muted ? "Unmute Scanner sounds" : "Mute Scanner sounds";
   const controls = (
     <div className="scanner-header-controls" data-testid="scanner-header-controls">
-      {following && <ScannerSyncToggle label="Follow this Scanner" enabled={following.enabled}
+      {following && <ScannerSyncToggle label="Follow Scanner" showLabel enabled={following.enabled}
         onClick={following.selected ? following.onToggle : following.onSelect} />}
       <span className="scanner-spacer" />
       <button type="button" className="scanner-header-icon scanner-refresh" aria-label="Refresh Scanner"
@@ -44,10 +44,11 @@ export function ScannerHeader({ following, refreshAvailable, refreshing, onRefre
   return headerSlot ? createPortal(controls, headerSlot) : null;
 }
 
-function ScannerSyncToggle({ label, enabled, onClick }: { label: string; enabled: boolean; onClick: () => void }): JSX.Element {
+function ScannerSyncToggle({ label, showLabel, enabled, onClick }: { label: string; showLabel?: boolean; enabled: boolean; onClick: () => void }): JSX.Element {
   return (
     <button type="button" className="mono scanner-sync-toggle" aria-label={label}
       aria-pressed={enabled} title={label} onClick={onClick}>
+      {showLabel && <span className="scanner-truncate">{label}</span>}
       <span className="scanner-sync-track" aria-hidden="true"><span /></span>
       <span>{enabled ? "ON" : "OFF"}</span>
     </button>

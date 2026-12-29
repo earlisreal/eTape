@@ -214,7 +214,9 @@ describe("ScannerPanel", () => {
         payload: { refreshedAt: "2026-07-08T13:00:00.000Z", rows: [{ ...scannerShortInterestDefaults, symbol: "US.A", changePct: 1, last: 1, floatShares: 1, volume: 1 }] } }));
       expect(within(slot).queryByText("Scanner")).toBeNull();
       expect(within(slot).queryByText("Pre-market", { exact: false })).toBeNull();
-      expect(within(slot).getByRole("button", { name: "Follow this Scanner" }).textContent).toBe("ON");
+      const toggle = within(slot).getByRole("button", { name: "Follow Scanner" });
+      expect(within(toggle).getByText("Follow Scanner")).toBeTruthy();
+      expect(within(toggle).getByText("ON")).toBeTruthy();
       expect(within(slot).queryByText("Sync to Following")).toBeNull();
       expect(within(slot).queryByText("4/4")).toBeNull();
       expect(within(slot).queryByText(/oldest quote/i)).toBeNull();
@@ -244,7 +246,7 @@ describe("ScannerPanel", () => {
       onSelect,
       onToggle,
     });
-    fireEvent.click(screen.getByRole("button", { name: "Follow this Scanner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Follow Scanner" }));
     expect(onSelect).toHaveBeenCalledOnce();
     cleanup();
 
@@ -255,7 +257,7 @@ describe("ScannerPanel", () => {
       onSelect,
       onToggle,
     });
-    fireEvent.click(screen.getByRole("button", { name: "Follow this Scanner" }));
+    fireEvent.click(screen.getByRole("button", { name: "Follow Scanner" }));
     expect(onToggle).toHaveBeenCalledOnce();
   });
 
@@ -269,7 +271,7 @@ describe("ScannerPanel", () => {
       onToggle,
     });
     expect(screen.getByText("ON")).toBeTruthy();
-    const toggle = screen.getByRole("button", { name: "Follow this Scanner" });
+    const toggle = screen.getByRole("button", { name: "Follow Scanner" });
     expect(toggle.getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(toggle);
     expect(onToggle).toHaveBeenCalledOnce();
@@ -284,7 +286,7 @@ describe("ScannerPanel", () => {
       onToggle: vi.fn(),
     });
     expect(screen.getByText("OFF")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Follow this Scanner" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: "Follow Scanner" }).getAttribute("aria-pressed")).toBe("false");
     expect(screen.queryByText("Sync off")).toBeNull();
   });
 
