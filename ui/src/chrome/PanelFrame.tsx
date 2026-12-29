@@ -493,7 +493,7 @@ export function PanelFrame(
               {tl.draft}<span aria-hidden="true">▌</span>
             </span>
           ) : (
-            <span className={isChart ? "mono chart-header-symbol" : "mono"} data-testid="panel-symbol" style={{ fontWeight: 700 }}>
+            <span className={isChart ? "mono chart-header-symbol" : "mono"} data-testid="panel-symbol" style={{ fontWeight: 700, color: effectiveDisplaySymbol ? palette.text : undefined }}>
               {effectiveDisplaySymbol ?? "—"}
             </span>
           )

@@ -96,17 +96,28 @@ test.describe("monitoring workspace", () => {
   });
 });
 
-test("panel header tickers use the bundled bold face", async ({ page }) => {
+test("panel header tickers stay bold and readable when focus changes", async ({ page }) => {
   await gotoAndApplyPreset(page, "e2e-ticker-bold", "Trading");
-  const ticker = page.locator(".ledger-header", { hasText: "Time & Sales" }).getByTestId("panel-symbol");
-  await expect(ticker).toHaveText(/^[A-Z][A-Z0-9.]*$/);
+  const chartHeader = page.locator(".ledger-header--chart").first();
+  const ticker = chartHeader.getByTestId("panel-symbol");
+  await ticker.click();
+  await expect(chartHeader).toHaveClass(/panel-focused-header/);
+  await page.keyboard.type("GLDN");
+  await page.keyboard.press("Enter");
+  await expect(ticker).toHaveText("GLDN");
   await expect(ticker).toHaveCSS("font-family", /IBM Plex Mono/);
   await expect(ticker).toHaveCSS("font-weight", "700");
+  const focusedColor = await ticker.evaluate((element) => getComputedStyle(element).color);
   const loadedWeights = await ticker.evaluate(async (element) => {
     const faces = await document.fonts.load('700 12px "IBM Plex Mono"', element.textContent ?? "");
     return faces.map((face) => face.weight);
   });
   expect(loadedWeights).toContain("700");
+
+  await page.getByTestId("panel-tab-t-tape").getByTestId("panel-symbol").click();
+  await expect(chartHeader).not.toHaveClass(/panel-focused-header/);
+  await expect(ticker).toHaveCSS("font-weight", "700");
+  await expect(ticker).toHaveCSS("color", focusedColor);
 });
 
 test.describe("link groups", () => {

@@ -70,7 +70,7 @@ The existing weekday-only clock schedule remains the source of these cues.
 
 Dockview owns tabs, activation, native drag-and-drop, merge/split, floating/popout, overflow, and close behavior. A multi-panel group uses Dockview's default tabs above the active Panel Header; a singleton group uses `PanelHeaderTab` as a full-width host for the live `.ledger-header`. `PanelFrame` remains the sole header owner. The host registry is scoped to each Dockview instance, and the inline header fallback exists for standalone panel tests.
 
-Panel header tickers and their type-to-load drafts use the bundled IBM Plex Mono Bold face at weight 700. The Latin-1 WOFF2 comes from [IBM Plex Mono 2.5.0](https://www.npmjs.com/package/@ibm/plex-mono/v/2.5.0) and ships with its [Open Font License](../../public/licenses/ibm-plex-mono-OFL.txt).
+Panel header tickers and their type-to-load drafts use the bundled IBM Plex Mono Bold face at weight 700. Displayed tickers use the theme text color regardless of panel focus. The Latin-1 WOFF2 comes from [IBM Plex Mono 2.5.0](https://www.npmjs.com/package/@ibm/plex-mono/v/2.5.0) and ships with its [Open Font License](../../public/licenses/ibm-plex-mono-OFL.txt).
 
 Persisted workspaces require `layoutVersion: 8`. `WorkspaceStore` replaces an unmarked or older saved workspace with a blank version-8 workspace and writes that reset immediately. Built-in presets are trusted version-8 layouts. Imported layout payloads must declare version 8 after envelope and shape checks; older or missing versions are rejected as `Invalid layout` and never applied. Hotkey-only imports remain independent.
 
