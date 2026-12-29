@@ -23,7 +23,7 @@ type topBarCall struct {
 func (q *queries) queryTopBarEligibility(ctx context.Context, a wsmsg.QueryTopBarEligibilityArgs) wsmsg.TopBarEligibility {
 	a.Symbol = canonicalEligibilitySymbol(a.Symbol)
 	result := wsmsg.TopBarEligibility{Venue: a.Venue, Symbol: a.Symbol, Refresh: a.Refresh}
-	if !alpacaMarginSymbol.MatchString(a.Symbol) || len(a.Refresh) == 0 || len(a.Refresh) > 256 {
+	if !usStockSymbol.MatchString(a.Symbol) || len(a.Refresh) == 0 || len(a.Refresh) > 256 {
 		result.Error = "Invalid eligibility target"
 		return result
 	}

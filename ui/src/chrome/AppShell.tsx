@@ -151,6 +151,18 @@ function planWatchlistFollowing(workspace: Workspace | null, symbols: readonly s
   });
 }
 
+function fallbackDockviewTitle(panelId: string): string {
+  switch (panelId) {
+    case "crypto-scanner":
+    case "scanner-history":
+    case "stock-info":
+    case "news":
+      return PANELS[panelId]?.title ?? panelId;
+    default:
+      return panelId;
+  }
+}
+
 export function AppShell({ workspaceName, stores, scheduler, workspaceStore, linkGroups, demandRegistry, commands, engineState, hotkeyTargetChannel, onTransitionApplied }: Props): JSX.Element {
   const [ws, setWs] = useState<Workspace | null>(null);
   const [sourceWorkspace, setSourceWorkspace] = useState<Workspace | null>(null);
@@ -1141,7 +1153,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
             // doesn't reference dockview's pre-clear() state at all.
             next.panels.forEach((p, i) => {
               api.addPanel({
-                id: p.id, component: p.id, title: (p.panelId === "crypto-scanner" || p.panelId === "scanner-history") ? PANELS[p.panelId]?.title ?? p.panelId : p.panelId,
+                id: p.id, component: p.id, title: fallbackDockviewTitle(p.panelId),
                 ...dockviewPanelConstraints(p.panelId),
                 ...(i === 0 ? {} : { position: { direction: i % 2 ? "right" : "below" } as const }),
               });
@@ -1233,7 +1245,7 @@ export function AppShell({ workspaceName, stores, scheduler, workspaceStore, lin
     if (!restored) {
       ws.panels.forEach((p, i) => {
         event.api.addPanel({
-          id: p.id, component: p.id, title: (p.panelId === "crypto-scanner" || p.panelId === "scanner-history") ? PANELS[p.panelId]?.title ?? p.panelId : p.panelId,
+          id: p.id, component: p.id, title: fallbackDockviewTitle(p.panelId),
           ...dockviewPanelConstraints(p.panelId),
           ...(i === 0 ? {} : { position: { direction: i % 2 ? "right" : "below" } as const }),
         });

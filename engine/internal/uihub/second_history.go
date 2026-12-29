@@ -45,7 +45,7 @@ func (q *queries) recoverStockSeconds(ctx context.Context, raw json.RawMessage) 
 		q.secondMu.Unlock()
 		return out
 	}
-	if !alpacaMarginSymbol.MatchString(request.Symbol) ||
+	if !usStockSymbol.MatchString(request.Symbol) ||
 		request.StartMs != day.StartMs || q.secondHistory == nil {
 		return out
 	}

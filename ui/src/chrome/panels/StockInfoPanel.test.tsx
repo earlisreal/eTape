@@ -207,216 +207,33 @@ describe("StockInfoPanel", () => {
   });
 });
 
-describe("StockInfoPanel fundamentals section", () => {
-  it("shows a 'no fundamentals yet' message when the store has no detail for the focused symbol", () => {
-    const { linkGroups } = renderPanel();
-    act(() => linkGroups.focus("green", "US.TSLA"));
-    expect(screen.getByText(/no fundamentals yet for US.TSLA/i)).toBeTruthy();
-  });
-
-  // These tests exercise the full fundamentals grid + price/change row, which since
-  // the details-collapse feature only render when expanded — mount pre-expanded via
-  // settings so they keep testing that (unchanged) content, not the new collapsed default.
-  it("renders the company name, price, and an up-glyph colored change for a positive changePct", () => {
-    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: false } });
+describe("StockInfoPanel fundamentals strip", () => {
+  it("shows classifications and total market cap even in a previously collapsed panel", () => {
+    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: true } });
     act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.AAPL", { changePct: 5.2 })));
+      stockDetail.apply(detailSnap(detailPayload("US.AAPL", { marketCap: 24_600_000 })));
       linkGroups.focus("green", "US.AAPL");
     });
-    expect(screen.getByText("US.AAPL Inc")).toBeTruthy();
-    expect(document.body.textContent).toContain("▲ 5.20%");
+    expect(screen.getByTestId("stock-info-fundamentals").textContent).toBe(
+      "NASDAQ · United States · Software · Technology · $24.6M Mkt Cap",
+    );
+    expect(screen.queryByRole("button", { name: /toggle fundamentals/i })).toBeNull();
+    expect(screen.queryByText("US.AAPL Inc")).toBeNull();
   });
 
-  it("renders a down-glyph colored change for a negative changePct", () => {
-    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: false } });
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.NVDA", { changePct: -2.1 })));
-      linkGroups.focus("green", "US.NVDA");
-    });
-    expect(document.body.textContent).toContain("▼ 2.10%");
-  });
-
-  it("shows a bare dash with no glyph when changePct is null", () => {
-    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: false } });
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.MSFT", { changePct: null })));
-      linkGroups.focus("green", "US.MSFT");
-    });
-    expect(document.body.textContent).not.toContain("▲");
-    expect(document.body.textContent).not.toContain("▼");
-  });
-
-  it("shows a neutral, arrow-less percent (not a false up-signal) when changePct is exactly 0", () => {
-    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: false } });
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.GOOG", { changePct: 0 })));
-      linkGroups.focus("green", "US.GOOG");
-    });
-    expect(document.body.textContent).toContain("0.00%");
-    expect(document.body.textContent).not.toContain("▲");
-    expect(document.body.textContent).not.toContain("▼");
-  });
-
-  it("does not render removed market, float, or volume fields", () => {
-    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: false } });
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.MSFT", {
-        marketCap: 3_210_000_000_000, floatMarketCap: 1_500_000_000,
-        floatShares: 900_000, volume: 1_000,
-      })));
-      linkGroups.focus("green", "US.MSFT");
-    });
-    expect(screen.queryByText("Mkt cap")).toBeNull();
-    expect(screen.queryByText("Free float cap")).toBeNull();
-    expect(screen.queryByText("Free Float")).toBeNull();
-    expect(screen.queryByText("Volume")).toBeNull();
-  });
-
-  it("renders Country, Sector, Industry, and Exchange", () => {
-    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: false } });
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.MSFT")));
-      linkGroups.focus("green", "US.MSFT");
-    });
-    expect(screen.getByText("Country")).toBeTruthy();
-    expect(screen.getByText("United States")).toBeTruthy();
-    expect(screen.getByText("Sector")).toBeTruthy();
-    expect(screen.getByText("Technology")).toBeTruthy();
-    expect(screen.getByText("Industry")).toBeTruthy();
-    expect(screen.getByText("Software")).toBeTruthy();
-    expect(screen.getByText("Exchange")).toBeTruthy();
-  });
-
-  it("does not render EMA 200 or the 52-week range", () => {
-    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: false } });
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.MSFT", { exchange: "NASDAQ", ema200: 145.5 })));
-      linkGroups.focus("green", "US.MSFT");
-    });
-    expect(screen.getByText("NASDAQ")).toBeTruthy();
-    expect(screen.queryByText("EMA 200")).toBeNull();
-    expect(screen.queryByText("52wk")).toBeNull();
-  });
-
-  it("hides missing Country and Sector rows and renders a bare dash for empty Industry/Exchange", () => {
-    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: false } });
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.MSFT", { exchange: "", industry: "", country: "", sector: "" })));
-      linkGroups.focus("green", "US.MSFT");
-    });
-    expect(screen.queryByText(/N\/A/i)).toBeNull();
-    expect(screen.queryByText("Country")).toBeNull();
-    expect(screen.queryByText("Sector")).toBeNull();
-    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(2); // exchange + industry
-  });
-
-  it("does not render an in-body 'Stock Info' header line once a symbol is focused (the dockview tab already shows it)", () => {
-    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: false } });
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.MSFT")));
-      linkGroups.focus("green", "US.MSFT");
-    });
-    expect(screen.queryByText(/stock info/i)).toBeNull();
-  });
-
-  it("does not render Alpaca eligibility in compact or expanded details", () => {
+  it("drops the previous symbol's details and handles missing classifications and cap", () => {
     const { stockDetail, linkGroups } = renderPanel();
     act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.TSLA", {
-        borrowStatus: "hard_to_borrow", shortable: true, marginable: false, tradable: false,
-      })));
-      linkGroups.focus("green", "US.TSLA");
-    });
-    const expectNoEligibility = () => {
-      for (const label of ["Borrow status", "Shortable", "Marginable", "Tradable"]) {
-        expect(screen.queryByText(label, { exact: true })).toBeNull();
-      }
-      for (const value of ["HTB", "Yes", "No", "NOT Tradeable"]) {
-        expect(screen.queryByText(value, { exact: true })).toBeNull();
-      }
-    };
-    expectNoEligibility();
-    fireEvent.click(screen.getByRole("button", { name: /toggle fundamentals/i }));
-    expectNoEligibility();
-  });
-});
-
-describe("StockInfoPanel details collapse (compact-by-default)", () => {
-  it("shows the derived SSR marker in the collapsed summary", () => {
-    const { stockDetail, linkGroups } = renderPanel();
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.NVDA", { shortSellRestricted: true })));
-      linkGroups.focus("green", "US.NVDA");
-    });
-    expect(screen.queryByText("NVDA**")).toBeNull();
-  });
-
-  it("omits Symbol and its SSR marker from the expanded header", () => {
-    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: false } });
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.NVDA", { shortSellRestricted: true })));
-      linkGroups.focus("green", "US.NVDA");
-    });
-    expect(screen.queryByText("NVDA**")).toBeNull();
-    expect(screen.queryByText("NVDA", { exact: true })).toBeNull();
-  });
-
-  it("defaults to a single collapsed row (name · sector) with no price/change and no grid", () => {
-    const { stockDetail, linkGroups } = renderPanel();
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.AAPL", {
-        industry: "Software", sector: "Technology", floatShares: 15_000_000_000, ema200: 198.3, changePct: 5.2,
-      })));
+      stockDetail.apply(detailSnap(detailPayload("US.AAPL")));
       linkGroups.focus("green", "US.AAPL");
     });
-    expect(screen.getByText("US.AAPL Inc")).toBeTruthy();
-    expect(screen.getByText("Technology")).toBeTruthy();
-    expect(screen.queryByText("Software")).toBeNull();
-    // Grid-only labels and removed compact fields absent when collapsed:
-    expect(screen.queryByText("Mkt cap")).toBeNull();
-    expect(screen.queryByText("Exchange")).toBeNull();
-    expect(screen.queryByText("52wk")).toBeNull();
-    expect(screen.queryByText("Volume")).toBeNull();
-    expect(screen.queryByText("EMA 200")).toBeNull();
-    // No price/change treatment when collapsed:
-    expect(document.body.textContent).not.toContain("▲");
-    expect(document.body.textContent).not.toContain("▼");
+    act(() => linkGroups.focus("green", "US.NVDA"));
+    expect(screen.queryByTestId("stock-info-fundamentals")).toBeNull();
+    act(() => stockDetail.apply(detailSnap(detailPayload("US.NVDA", {
+      exchange: "", country: "", industry: "", sector: "", marketCap: null,
+    }))));
+    expect(screen.getByTestId("stock-info-fundamentals").textContent).toBe("— Mkt Cap");
   });
-
-  it("expanding via the caret reveals the full grid and price/change row, and persists the choice", () => {
-    const { stockDetail, linkGroups, onConfigChange } = renderPanel();
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.AAPL", { changePct: 5.2 })));
-      linkGroups.focus("green", "US.AAPL");
-    });
-    fireEvent.click(screen.getByRole("button", { name: /toggle fundamentals/i }));
-
-    expect(screen.getByText("Country")).toBeTruthy();
-    expect(screen.getByText("Exchange")).toBeTruthy();
-    expect(screen.getByText("Sector")).toBeTruthy();
-    expect(document.body.textContent).toContain("▲ 5.20%");
-    expect(onConfigChange).toHaveBeenCalledWith({ detailsCollapsed: false });
-  });
-
-  it("mounting with a persisted detailsCollapsed: false renders expanded without any interaction", () => {
-    const { stockDetail, linkGroups } = renderPanel({ settings: { detailsCollapsed: false } });
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.MSFT")));
-      linkGroups.focus("green", "US.MSFT");
-    });
-    expect(screen.getByText("Country")).toBeTruthy();
-  });
-
-  it("collapsed row omits an unavailable Sector", () => {
-    const { stockDetail, linkGroups } = renderPanel();
-    act(() => {
-      stockDetail.apply(detailSnap(detailPayload("US.MSFT", { sector: "" })));
-      linkGroups.focus("green", "US.MSFT");
-    });
-    expect(screen.queryByText(/N\/A/i)).toBeNull();
-    expect(screen.queryByText("Sector")).toBeNull();
-  });
-
 });
 
 describe("StockInfoPanel news list enhancements", () => {

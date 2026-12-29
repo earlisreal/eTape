@@ -10,7 +10,7 @@ import { formatCompactShares, formatDollarTurnover } from "../../format";
 
 export interface TVLegendHandle { update(view: LegendView): void }
 export interface TVLegendProps {
-  chrome: TvChrome; symbol: string; timeframe: string; instances: IndicatorInstance[]; floatShares: number | null; borrowStatus: string | null; paneOffsets: number[];
+  chrome: TvChrome; symbol: string; instances: IndicatorInstance[]; floatShares: number | null; paneOffsets: number[];
   rightAxisWidth: number;
   showFloat?: boolean;
   showTurnover?: boolean;
@@ -31,18 +31,9 @@ const fmtVol = (n: number | null): string => {
   return `${n}`;
 };
 
-const formatBorrowStatus = (value: string | null): string => {
-  switch (value?.trim().toLowerCase()) {
-    case "easy_to_borrow": return "ETB";
-    case "hard_to_borrow": return "HTB";
-    default: return "-";
-  }
-};
-
-export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, borrowStatus, paneOffsets, rightAxisWidth, showFloat = true, showTurnover = true, onToggleHidden, onEditIndicator, onRemoveIndicator, onClosePane, onToggleCollapsePane, legendRef }: TVLegendProps): JSX.Element {
+export function TVLegend({ chrome, symbol, instances, floatShares, paneOffsets, rightAxisWidth, showFloat = true, showTurnover = true, onToggleHidden, onEditIndicator, onRemoveIndicator, onClosePane, onToggleCollapsePane, legendRef }: TVLegendProps): JSX.Element {
   const cells = useRef(new Map<string, HTMLElement>());
   const [hovered, setHovered] = useState<string | null>(null);
-  const bare = symbol.replace(/^US\./, "");
   const volumeInstance = instances.find((i) => i.type === "VOLUME");
   const turnoverVisible = showTurnover && symbol.startsWith("US.") && (!volumeInstance || volumeIsVisible(volumeInstance));
 
@@ -134,16 +125,12 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
     <>
       <div style={{ ...legendBox(paneOffsets[0] ?? 0), right: turnoverVisible ? 0 : undefined }}>
         <div style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
-          <span>{bare} · {timeframe} · {formatBorrowStatus(borrowStatus)}</span>
           <span style={{ color: chrome.text }}>O</span>{val("o")}
           <span style={{ color: chrome.text }}>H</span>{val("h")}
           <span style={{ color: chrome.text }}>L</span>{val("l")}
           <span style={{ color: chrome.text }}>C</span>{val("c")}
           {val("chg")}
         </div>
-        {showFloat && <div style={{ display: "flex", gap: 6 }}>
-          <span style={{ color: chrome.text }}>Float</span><span data-testid="legend-float" style={{ color: chrome.text }}>{formatCompactShares(floatShares)}</span>
-        </div>}
         {(volumeInstance || turnoverVisible) && (
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 10px", whiteSpace: "nowrap",
             maxWidth: turnoverVisible ? `calc(100% - ${rightAxisWidth + 6}px)` : undefined }}>
@@ -153,6 +140,9 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
             )}
           </div>
         )}
+        {showFloat && symbol.startsWith("US.") && <div style={{ display: "flex", gap: 6 }}>
+          <span style={{ color: chrome.text }}>Float</span><span data-testid="legend-float" style={{ color: chrome.text }}>{formatCompactShares(floatShares)}</span>
+        </div>}
         {overlayInstances.map((inst) => indicatorRow(inst))}
       </div>
       {panes.map((pane) => {

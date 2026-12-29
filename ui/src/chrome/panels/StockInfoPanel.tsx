@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import type { PanelProps } from "./registry";
 import { useTheme } from "../ThemeProvider";
-import { formatTapeTime, formatPrice, QUOTE_DECIMALS } from "../../render/format";
+import { formatTapeTime } from "../../render/format";
 import type { Palette } from "../../render/palette";
 import { openNewsWindow } from "../windows";
-import type { AlpacaStockMargin, QueryAlpacaStockMarginArgs } from "../../wire/contract";
+import { formatDollarTurnover } from "../format";
 
 // Mirrors the engine default; classification stays exclusively in the engine.
 const CATALYST_MIN_SCORE = 50;
@@ -48,183 +48,40 @@ function catalystBadge(category: string, palette: Palette): JSX.Element | null {
   return label ? <span className="mono" style={{ fontSize: 9, border: `1px solid ${palette.accent}`, color: palette.accent, padding: "0 3px", marginRight: 4 }}>[{label}]</span> : null;
 }
 
-function textOrDash(value: string, palette: Palette): JSX.Element {
-  return value
-    ? <span className="mono" style={{ color: palette.text }}>{value}</span>
-    : <span className="mono" style={{ color: palette.textMuted }}>—</span>;
-}
-
-export function StockInfoPanel({ config, stores, commands, linkGroups, group: groupProp, symbol: symbolProp, onConfigChange }: PanelProps): JSX.Element {
+export function StockInfoPanel({ config, stores, linkGroups, group: groupProp, symbol: symbolProp, onConfigChange }: PanelProps): JSX.Element {
   const { palette } = useTheme();
   const snap = useSyncExternalStore((cb) => stores.news.subscribe(cb), () => stores.news.getSnapshot());
-  const detailSnap = useSyncExternalStore((cb) => stores.stockDetail.subscribe(cb), () => stores.stockDetail.getSnapshot());
-  // config.group is frozen (dockview never re-invokes this panel's factory with a
-  // fresh config after creation); PanelFrame's live `group` prop is what actually
-  // changes on a group re-pick — see registry.ts's PanelProps.group comment.
-  const group = groupProp ?? config.group;
+  const group = groupProp === undefined ? config.group : groupProp;
+  const linkedSymbol = useSyncExternalStore(
+    (cb) => linkGroups.subscribe(cb),
+    () => linkGroups.symbolFor(group),
+  );
   const configuredSymbol = typeof config.settings.symbol === "string" ? config.settings.symbol : undefined;
-  const [symbol, setSymbol] = useState<string | undefined>(() => symbolProp ?? linkGroups.symbolFor(group) ?? configuredSymbol);
-  useEffect(() => {
-    const apply = () => setSymbol(symbolProp ?? linkGroups.symbolFor(group) ?? configuredSymbol);
-    apply();
-    return linkGroups.subscribe(apply);
-  }, [linkGroups, group, symbolProp, configuredSymbol]);
+  const symbol = symbolProp ?? linkedSymbol ?? configuredSymbol;
+  const detail = useSyncExternalStore(
+    (cb) => stores.stockDetail.subscribe(cb),
+    () => symbol ? stores.stockDetail.detailFor(symbol) : undefined,
+  );
   const [catalystsOnly, setCatalystsOnly] = useState<boolean>(() => (config.settings.catalystsOnly as boolean) ?? true);
-  // Default collapsed: a compact one-line summary (name · sector, no price/change)
-  // so the news list starts higher. Persisted per panel like
-  // ChartPanel's timeframe/indicators — patch only this key, never spread config.settings.
-  const [detailsCollapsed, setDetailsCollapsed] = useState<boolean>(() => (config.settings.detailsCollapsed as boolean) ?? true);
-  const toggleDetails = () => {
-    const next = !detailsCollapsed;
-    setDetailsCollapsed(next);
-    onConfigChange({ detailsCollapsed: next });
-  };
-
   const items = useMemo(() => (symbol ? stores.news.itemsFor(symbol) : []), [snap, symbol, stores.news]);
   // Derived from `items`, never mutates it — something else may reasonably
   // re-derive from the unfiltered list later.
   const visibleItems = useMemo(() => catalystsOnly ? items.filter((it) => it.catalyst_score >= CATALYST_MIN_SCORE && it.catalyst_category !== "other") : items, [items, catalystsOnly]);
-  const detail = useMemo(
-    () => (symbol ? stores.stockDetail.detailFor(symbol) : undefined),
-    [detailSnap, symbol, stores.stockDetail],
-  );
-  const [marginResult, setMarginResult] = useState<{ symbol: string; value: AlpacaStockMargin }>();
-  const margin = marginResult?.symbol === symbol ? marginResult?.value : undefined;
-  useEffect(() => {
-    if (!symbol?.startsWith("US.")) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const query = async (refresh: boolean) => {
-      const args: QueryAlpacaStockMarginArgs = { symbol, refresh };
-      try {
-        const value = await commands.sendQuery("QueryAlpacaStockMargin", args) as AlpacaStockMargin | undefined;
-        if (cancelled) return;
-        if (value?.source !== "live" && value?.source !== "paper") {
-          setMarginResult(undefined);
-          return;
-        }
-        setMarginResult({ symbol, value });
-        if (!detailsCollapsed) {
-          timer = setTimeout(() => void query(true), Math.max(refresh ? 1_000 : 0, value.nextCheckMs - Date.now()));
-        }
-      } catch {
-        if (!cancelled) timer = setTimeout(() => void query(refresh), 60_000);
-      }
-    };
-    void query(false);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [commands, detailsCollapsed, symbol]);
-  const marginSource = margin?.source === "live" ? "Alpaca Live" : "Alpaca Paper";
+  const cap = formatDollarTurnover(detail?.marketCap ?? null);
+  const fields = detail ? [
+    detail.exchange, detail.country, detail.industry, detail.sector,
+    `${cap === "—" ? cap : `$${cap}`} Mkt Cap`,
+  ].filter(Boolean) : [];
   return (
     <div style={{ height: "100%", overflow: "auto", background: palette.bg, color: palette.text, fontSize: 12 }}>
       {/* Reserved slot for high-salience halt banners (v2 feed) — empty in v1. */}
       <div data-testid="halt-slot" />
-      {/* The dockview tab already reads "Stock Info" — this in-body line only
-       * fills the empty-state gap when no symbol is focused, so it doesn't
-       * repeat the tab title once a symbol (and the name/price row below) is showing. */}
-      {!symbol && (
-        <div style={{ padding: "6px 8px", color: palette.textMuted }}>No symbol focused</div>
-      )}
-
-      {symbol && (
-        detail === undefined ? (
-          <div style={{ padding: 12, color: palette.textMuted, display: "flex", justifyContent: "space-between" }}>
-            No fundamentals yet for {symbol}.
-            {margin && (
-              <button type="button" onClick={toggleDetails} aria-expanded={!detailsCollapsed} aria-label="Toggle fundamentals"
-                style={{ background: "transparent", border: "none", cursor: "pointer", color: palette.textMuted, fontSize: 11 }}>
-                {detailsCollapsed ? "▸" : "▾"}
-              </button>
-            )}
-          </div>
-        ) : (
-          <>
-            {detailsCollapsed ? (
-              <div style={{ padding: "6px 8px", display: "flex", alignItems: "baseline", gap: 6, flexWrap: "wrap" }}>
-                <span style={{ fontWeight: 600, color: detail.name ? palette.text : palette.textMuted }}>
-                  {detail.name || "—"}
-                </span>
-                {detail.sector && (
-                  <>
-                    <span style={{ color: palette.textMuted }}>·</span>
-                    {textOrDash(detail.sector, palette)}
-                  </>
-                )}
-                <button type="button" onClick={toggleDetails} aria-expanded={false} aria-label="Toggle fundamentals"
-                  style={{ marginLeft: "auto", background: "transparent", border: "none", padding: 0, cursor: "pointer", color: palette.textMuted, fontSize: 11 }}>
-                  ▸
-                </button>
-              </div>
-            ) : (
-              <>
-                <div style={{ padding: "6px 8px", display: "flex", alignItems: "baseline", gap: 8, flexWrap: "wrap" }}>
-                  <span style={{ fontWeight: 600, color: detail.name ? palette.text : palette.textMuted }}>
-                    {detail.name || "—"}
-                  </span>
-                  {detail.price == null ? (
-                    <span className="mono" style={{ color: palette.textMuted }}>—</span>
-                  ) : (
-                    <span className="mono">{formatPrice(detail.price, QUOTE_DECIMALS)}</span>
-                  )}
-                  {detail.changePct == null ? (
-                    <span className="mono" style={{ color: palette.textMuted }}>—</span>
-                  ) : detail.changePct === 0 ? (
-                    <span className="mono" style={{ color: palette.textMuted }}>{detail.changePct.toFixed(2)}%</span>
-                  ) : (
-                    <span className="mono" style={{ color: detail.changePct > 0 ? palette.ok : palette.danger }}>
-                      {detail.changePct > 0 ? "▲" : "▼"} {Math.abs(detail.changePct).toFixed(2)}%
-                    </span>
-                  )}
-                  <button type="button" onClick={toggleDetails} aria-expanded={true} aria-label="Toggle fundamentals"
-                    style={{ marginLeft: "auto", background: "transparent", border: "none", padding: 0, cursor: "pointer", color: palette.textMuted, fontSize: 11 }}>
-                    ▾
-                  </button>
-                </div>
-                <div style={{ borderBottom: `1px solid ${palette.border}` }} />
-                <div style={{ display: "grid", gridTemplateColumns: "auto 1fr auto 1fr", gap: "2px 8px", fontSize: 11, padding: "4px 8px" }}>
-                  <span style={{ color: palette.textMuted }}>Exchange</span>
-                  {textOrDash(detail.exchange, palette)}
-
-                  {detail.country && (
-                    <>
-                      <span style={{ color: palette.textMuted }}>Country</span>
-                      {textOrDash(detail.country, palette)}
-                    </>
-                  )}
-
-                  {detail.sector && (
-                    <>
-                      <span style={{ color: palette.textMuted }}>Sector</span>
-                      {textOrDash(detail.sector, palette)}
-                    </>
-                  )}
-
-                  <span style={{ color: palette.textMuted }}>Industry</span>
-                  {textOrDash(detail.industry, palette)}
-
-                </div>
-              </>
-            )}
-          </>
-        )
-      )}
-      {!detailsCollapsed && margin && (
-        <div style={{ padding: "4px 8px", fontSize: 11, display: "flex", flexWrap: "wrap", gap: "2px 8px" }}>
-          {margin.long == null && margin.short == null ? (
-            <span style={{ color: palette.textMuted }}>{marginSource} margin unavailable</span>
-          ) : (
-            <>
-              <span style={{ color: palette.textMuted }}>{marginSource} margin</span>
-              <span className="mono">Long {margin.long == null ? "—" : `${margin.long}%`}</span>
-              <span className="mono">Short {margin.short == null ? "—" : `${margin.short}%`}</span>
-              {margin.stale && margin.fetchedAtMs > 0 && (
-                <span style={{ color: palette.textMuted }}>Updated {new Date(margin.fetchedAtMs).toLocaleString()}</span>
-              )}
-            </>
-          )}
+      {!symbol && <div style={{ padding: "6px 8px", color: palette.textMuted }}>No symbol focused</div>}
+      {fields.length > 0 && (
+        <div className="stock-info-fundamentals" title={fields.join(" · ")} data-testid="stock-info-fundamentals">
+          {fields.map((field, index) => (
+            <span key={index}>{index > 0 && " · "}<span className="stock-info-field">{field}</span></span>
+          ))}
         </div>
       )}
       {symbol && <div style={{ borderBottom: `1px solid ${palette.borderStrong}` }} />}

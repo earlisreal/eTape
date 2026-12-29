@@ -339,3 +339,35 @@ input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color:
   width: 8px;
   height: 8px;
 }
+
+
+.stock-info-header-title {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  max-height: 1lh;
+  flex-wrap: wrap;
+  column-gap: 4px;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.stock-info-company {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: max-content;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.stock-info-fundamentals {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  padding: 0 8px;
+  margin: 4px 0;
+  font-size: 11px;
+}
+
+.stock-info-field { white-space: nowrap; }

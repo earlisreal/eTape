@@ -70,7 +70,6 @@ type Config struct {
 type AssetStatus struct {
 	Fractionable        *bool
 	FractionalEHEnabled *bool
-	margin              StockMargin
 	BorrowStatus        *string
 	Shortable           *bool
 	Marginable          *bool
@@ -95,7 +94,6 @@ type Adapter struct {
 
 	assetMu        sync.RWMutex
 	assetsBySymbol map[string]AssetStatus
-	marginChecks   map[string]*stockMarginCheck
 
 	// runCtx is the context Run(ctx) was invoked with. It is only ever read
 	// from the wsClient's callbacks, which are only ever invoked from the
@@ -271,7 +269,6 @@ func (a *Adapter) LoadActiveAssets(ctx context.Context) (int, error) {
 	}
 
 	next := make(map[string]AssetStatus, len(assets))
-	fetchedAt := a.clk.Now()
 	for _, asset := range assets {
 		symbol := assetCacheKey(asset.Symbol)
 		if symbol == "" {
@@ -279,7 +276,6 @@ func (a *Adapter) LoadActiveAssets(ctx context.Context) (int, error) {
 		}
 		next[symbol] = AssetStatus{
 			Fractionable: asset.Fractionable, FractionalEHEnabled: assetFractionalEH(asset),
-			margin:       asset.stockMargin(fetchedAt),
 			BorrowStatus: asset.BorrowStatus,
 			Shortable:    asset.Shortable,
 			Marginable:   asset.Marginable,

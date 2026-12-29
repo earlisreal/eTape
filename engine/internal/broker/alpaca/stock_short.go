@@ -10,7 +10,7 @@ import (
 // StockShortCapacity prices an estimated whole-share opening cap using the
 // exact account and current borrow classification. Alpaca admits the order.
 func (a *Adapter) StockShortCapacity(ctx context.Context, symbol string, valuation float64) (float64, error) {
-	asset, err := a.rest.stockMarginAsset(ctx, assetCacheKey(symbol))
+	asset, err := a.rest.lookupAsset(ctx, assetCacheKey(symbol))
 	if err != nil {
 		return 0, fmt.Errorf("short eligibility unavailable from Alpaca: %w", err)
 	}

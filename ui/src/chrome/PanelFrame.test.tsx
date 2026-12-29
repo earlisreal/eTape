@@ -262,7 +262,7 @@ describe("PanelFrame", () => {
   });
 
   it("renders a restricted focused symbol with the display-only SSR marker", () => {
-    const { stores, linkGroups } = renderFrame({ group: "green" });
+    const { stores, linkGroups } = renderFrame({ panelId: "tape", group: "green" });
     act(() => {
       stores.stockDetail.apply(detailMsg("US.NVDA", true));
       linkGroups.focus("green", "US.NVDA");
@@ -270,14 +270,19 @@ describe("PanelFrame", () => {
     expect(screen.getByTestId("panel-symbol").textContent).toBe("NVDA**");
   });
 
-  it("keeps the header unrestricted when the derived flag is false and ignores unrelated symbols", () => {
+  it("shows the linked Stock Info title without SSR and clears it on a symbol change", () => {
     const { stores, linkGroups } = renderFrame({ group: "green" });
     act(() => {
-      stores.stockDetail.apply(detailMsg("US.NVDA", false));
+      stores.stockDetail.apply({
+        kind: "snapshot", topic: "stock.detail",
+        payload: { symbol: "US.NVDA", shortSellRestricted: true, name: "NVIDIA", borrowStatus: "hard_to_borrow", floatShares: 0 },
+      });
       linkGroups.focus("green", "US.NVDA");
-      stores.stockDetail.apply(detailMsg("US.AAPL", true));
     });
     expect(screen.getByTestId("panel-symbol").textContent).toBe("NVDA");
+    expect(screen.getByTestId("stock-info-title").getAttribute("title")).toBe("NVDA NVIDIA · HTB · 0 Float");
+    act(() => linkGroups.focus("green", "US.AAPL"));
+    expect(screen.getByTestId("stock-info-title").getAttribute("title")).toBe("AAPL");
   });
 
   // Task 4: close button uses HoverButton's default overlay (var(--surface)/var(--text)).
@@ -395,7 +400,7 @@ describe("PanelFrame — type-to-load (Task 13)", () => {
 
   it("never carries the SSR marker into a type-to-load draft", () => {
     const api = fakePanelApi(true);
-    const { stores, linkGroups } = renderFrame({ api, group: "green" });
+    const { stores, linkGroups } = renderFrame({ api, panelId: "tape", group: "green" });
     act(() => {
       stores.stockDetail.apply(detailMsg("US.NVDA", true));
       linkGroups.focus("green", "US.NVDA");

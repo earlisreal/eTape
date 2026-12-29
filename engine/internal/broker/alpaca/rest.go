@@ -104,8 +104,6 @@ type assetResponse struct {
 	Status       string   `json:"status"`
 	Fractionable *bool    `json:"fractionable"`
 	Attributes   []string `json:"attributes"`
-	MarginLong   *string  `json:"margin_requirement_long"`
-	MarginShort  *string  `json:"margin_requirement_short"`
 	Symbol       string   `json:"symbol"`
 	BorrowStatus *string  `json:"borrow_status"`
 	Shortable    *bool    `json:"shortable"`
@@ -1063,4 +1061,30 @@ func (rc *restClient) orderByClientID(ctx context.Context, clientOrderID string)
 		return auOrder{}, false, fmt.Errorf("alpaca: decode order-by-client-id: %w", err)
 	}
 	return ord, true, nil
+}
+
+func (rc *restClient) lookupAsset(ctx context.Context, symbol string) (assetResponse, error) {
+	resp, err := rc.do(ctx, http.MethodGet, "/v2/assets/"+url.PathEscape(symbol), nil)
+	if err != nil {
+		return assetResponse{}, err
+	}
+	return decodeAssetLookup(resp, symbol)
+}
+
+func decodeAssetLookup(resp *http.Response, symbol string) (assetResponse, error) {
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotFound {
+		return assetResponse{}, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return assetResponse{}, fmt.Errorf("alpaca asset lookup: %s", resp.Status)
+	}
+	var asset assetResponse
+	if err := json.NewDecoder(resp.Body).Decode(&asset); err != nil {
+		return assetResponse{}, err
+	}
+	if assetCacheKey(asset.Symbol) != symbol {
+		return assetResponse{}, fmt.Errorf("alpaca asset lookup returned a different symbol")
+	}
+	return asset, nil
 }

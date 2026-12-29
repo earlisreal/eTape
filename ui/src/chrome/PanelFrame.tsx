@@ -18,7 +18,7 @@ import { PerpetualMarketPicker } from "./PerpetualMarketPicker";
 import { useOpenSettings } from "./OpenSettingsContext";
 import { IconSearch } from "./panels/tv/tvIcons";
 import { bareSymbol } from "./exec/orderStatus";
-import { appendSsrMarker } from "./format";
+import { appendSsrMarker, formatCompactShares } from "./format";
 import { normalizeSymbol } from "./symbol";
 import { useToasts } from "./Toast";
 import { modalTracker } from "./modalTracker";
@@ -149,14 +149,25 @@ export function PanelFrame(
   // subscription so unrelated Stock Info refreshes do not repaint every
   // symbol-bearing panel header.
   const rawSymbol = (group === null ? runtimeSymbol ?? symbol : symbol) ?? (config.settings.symbol as string | undefined);
+  const isStockInfo = config.panelId === "stock-info" || config.panelId === "news";
   const effectiveSymbol = rawSymbol ? bareSymbol(rawSymbol) : undefined;
   const shortSellRestricted = useSyncExternalStore(
-    (cb) => rawSymbol ? stores.stockDetail.subscribeShortSellRestricted(rawSymbol, cb) : () => {},
-    () => rawSymbol ? stores.stockDetail.shortSellRestrictedFor(rawSymbol) : false,
+    (cb) => !isStockInfo && rawSymbol ? stores.stockDetail.subscribeShortSellRestricted(rawSymbol, cb) : () => {},
+    () => !isStockInfo && rawSymbol ? stores.stockDetail.shortSellRestrictedFor(rawSymbol) : false,
   );
   const effectiveDisplaySymbol = effectiveSymbol
     ? appendSsrMarker(effectiveSymbol, shortSellRestricted)
     : effectiveSymbol;
+
+  const detail = useSyncExternalStore(
+    (cb) => isStockInfo ? stores.stockDetail.subscribe(cb) : () => {},
+    () => isStockInfo && rawSymbol ? stores.stockDetail.detailFor(rawSymbol) : undefined,
+  );
+  const borrowStatus = detail?.borrowStatus?.trim().toLowerCase();
+  const borrow = borrowStatus === "easy_to_borrow" ? "ETB" : borrowStatus === "hard_to_borrow" ? "HTB" : "";
+  const float = detail?.floatShares == null ? "" : `${formatCompactShares(detail.floatShares).replace(/\.0(?=[KMBT]$)/, "")} Float`;
+  const companyTitle = [effectiveSymbol, detail?.name].filter(Boolean).join(" ");
+  const stockInfoTitle = [companyTitle, borrow, float].filter(Boolean).join(" · ");
 
   // Task 13: type-to-load. `tl` drives the header's edit-affordance render;
   // `tlRef` mirrors it for the native keydown listener below so that listener
@@ -494,7 +505,14 @@ export function PanelFrame(
             <IconSearch size={13} />
           </HoverButton>
         )}
-        {!def?.headerControls && (
+        {isStockInfo && !tl.editing && effectiveSymbol && (
+          <span className="stock-info-header-title" title={stockInfoTitle} data-testid="stock-info-title">
+            {detail?.name && <span className="stock-info-company">{detail.name}</span>}
+            {borrow && <span title={`${stockInfoTitle} (Alpaca borrow classification)`}>· {borrow}</span>}
+            {float && <span>· {float}</span>}
+          </span>
+        )}
+        {!def?.headerControls && (!isStockInfo || !effectiveSymbol) && (
           def?.shortTitle ? (
             <ResponsivePanelTitle title={def.title} shortTitle={def.shortTitle}
               className="serif" style={{ fontWeight: def.symbolBearing ? 400 : 600, color: def.symbolBearing ? palette.textMuted : palette.text }} />
@@ -512,7 +530,7 @@ export function PanelFrame(
         {def?.headerControls ? (
           <div ref={setHeaderSlot} data-testid="panel-header-slot" style={{ flex: isChart ? "1 0 0px" : 1, minWidth: isChart ? "min-content" : 0, display: "flex",
             alignItems: "center", gap: 2, overflow: "hidden", fontFamily: '"IBM Plex Sans", system-ui, sans-serif' }} />
-        ) : !def?.shortTitle ? (
+        ) : !def?.shortTitle && (!isStockInfo || tl.editing || !effectiveSymbol) ? (
           <span style={{ flex: 1 }} />
         ) : null}
         {def?.headerActions && (
@@ -520,7 +538,7 @@ export function PanelFrame(
             style={{ display: "inline-flex", alignItems: "center", gap: 2, flex: "0 1 auto", minWidth: 0 }} />
         )}
         <HoverButton type="button" aria-label="close panel" onClick={onClose}
-          style={{ border: "none", background: "transparent", color: palette.textMuted, cursor: "pointer", fontSize: 13, padding: "0 2px", lineHeight: 1, flexShrink: isChart ? 0 : undefined }}>
+          style={{ border: "none", background: "transparent", color: palette.textMuted, cursor: "pointer", fontSize: 13, padding: "0 2px", lineHeight: 1, flexShrink: isChart || isStockInfo ? 0 : undefined }}>
           ✕
         </HoverButton>
     </div>

@@ -24,12 +24,6 @@ asset flags. Checks share a rolling limit of 20 per minute per Alpaca account,
 reserve four local REST tokens, and defer when provider headers indicate
 limited capacity. An Alpaca 429 pauses background requests until reset.
 
-The directory also seeds Stock Info's long and short margin percentages from
-the decimal-string asset fields. Stock Info revalidates stale percentages with
-`GET /v2/assets/{symbol}` through the same REST limiter, coalescing concurrent
-reads per symbol. The refreshed margin cache leaves the startup eligibility
-and borrow metadata intact.
-
 `*Adapter` also implements the optional `locates.Provider` capability. Quote,
 create, list, and get requests use `/v1/locates*`, retain decimal fee strings,
 require a positive `limit_price`, and share the existing Alpaca REST auth and

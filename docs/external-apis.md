@@ -36,9 +36,8 @@ is introduced.
   read-only asset eligibility/borrow metadata used by Stock Info. Each
   configured Alpaca adapter loads its active asset directory concurrently at engine
   startup with `GET /v2/assets?status=active`, without blocking pollers. Stock
-  Info revalidates the displayed symbol's margin percentages via
-  `GET /v2/assets/{symbol}` after 15 minutes. The Alpaca Top Bar checks that
-  endpoint on target changes, reconnect and eligibility rejections. It shares
+  Info displays the resulting borrow classification. The Alpaca Top Bar checks
+  `GET /v2/assets/{symbol}` on target changes, reconnect and eligibility rejections. It shares
   a 20-per-minute background allowance per trading account and yields to
   orders, account polls and rate-limit resets. Stock Chart Risk Entry shorts
   read the selected account and symbol at arming and activation for borrow

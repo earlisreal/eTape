@@ -78,6 +78,10 @@ test("timeframe controls fit independently as the chart divider moves", async ({
   await expect(turnover).not.toBeEmpty();
 
   const float = chartHost.getByTestId("legend-float");
+  const open = chartHost.getByTestId("legend-o");
+  await expect.poll(async () => (await volumeLabel.boundingBox())!.y - (await open.boundingBox())!.y).toBeGreaterThan(0);
+  await expect.poll(async () => (await float.boundingBox())!.y - (await volumeLabel.boundingBox())!.y).toBeGreaterThan(0);
+  await expect(chartHost.getByText(/AMDLONGTICKER · 1m/)).toHaveCount(0);
   const showFloat = page.getByRole("checkbox", { name: "Show Float" });
   const openChartSettings = first.getByRole("button", { name: "chart settings" });
   await expect(float).toBeVisible();

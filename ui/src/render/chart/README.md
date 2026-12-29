@@ -38,9 +38,11 @@ removed. A delayed real bar replaces a No-Trade Bar at the same timestamp.
 
 ## Chart legend
 
-Use **Chart settings → Show Float** to show or hide the entire Float row.
-Float is visible by default. Click **OK** to save the choice for that chart
-in its workspace and layout exports.
+Stock and perpetual legends start with OHLC and candle change. The panel header
+shows the ticker and timeframe. On stock charts, Float follows Volume and
+Turnover. Use **Chart settings → Show Float** to toggle the row. Float is
+visible by default. Click **OK** to save the choice for that chart in its
+workspace and layout exports.
 
 The stock chart legend shows the hovered bar's Dollar Turnover, or the latest
 displayed bar when the crosshair clears. Turnover sits beside Vol and wraps
