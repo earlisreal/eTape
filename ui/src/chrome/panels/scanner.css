@@ -100,7 +100,7 @@
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   border: 0; background: transparent; color: inherit; font: inherit;
   letter-spacing: inherit; text-transform: inherit; text-align: inherit;
-  cursor: grab; touch-action: none; user-select: none;
+  cursor: default; touch-action: none; user-select: none;
 }
 .scanner-history-column-label:focus-visible { outline-offset: -2px; }
 .scanner-history-panel th[data-insert="before"] { box-shadow: inset 2px 0 var(--accent); }

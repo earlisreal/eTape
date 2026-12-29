@@ -169,6 +169,9 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
   await expect(first).toBeVisible();
   const time = headers.getByRole("button", { name: "Time (ET)", exact: true });
   const timeHandle = headers.getByRole("separator", { name: "Resize Time (ET) column" });
+  await time.hover();
+  await expect(time).toHaveCSS("cursor", "default");
+  await expect(timeHandle).toHaveCSS("cursor", "col-resize");
   const timeWidth = async () => Number(await timeHandle.getAttribute("aria-valuenow"));
   const defaultWidth = await timeWidth();
   await timeHandle.press("ArrowRight");

@@ -152,7 +152,8 @@ selects the History row. A fresh hit can highlight the symbol again.
 
 **Time (ET)** displays hours and minutes. Hover over a hit time for the exact
 time including seconds. Drag a column header to move it, or use **Alt + Left**
-and **Alt + Right** while its label has focus. Drag the right edge to resize,
+and **Alt + Right** while its label has focus. The header uses the arrow
+cursor on hover. Drag the right edge to resize,
 use the arrow keys while the edge has focus, or double-click the edge to
 auto-fit. Hold a header drag near either side of the table to scroll to
 off-screen columns. The workspace saves the layout for each History panel.
