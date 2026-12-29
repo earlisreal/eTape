@@ -1,4 +1,5 @@
 import { test, expect, type Locator } from "@playwright/test";
+import type { SerializedDockview } from "dockview";
 import { WORKSPACE_LAYOUT_VERSION, type Workspace } from "../src/chrome/workspace";
 import { TIMEFRAMES } from "../src/render/chart/barBucket";
 import type { ClientMessage, ServerMessage } from "../src/wire/contract";
@@ -14,6 +15,10 @@ test("timeframe controls fit independently as the chart divider moves", async ({
       { id: "resize-chart", panelId: "chart", group: null, settings: { symbol: "US.AMDLONGTICKER", timeframe: "1m", drawingToolsVisible: false } },
       { id: "wide-chart", panelId: "chart", group: null, settings: { symbol: "US.MSFT", timeframe: "5m" } },
     ],
+  };
+  const savedFirstWidth = () => {
+    const root = (saved.layout as SerializedDockview | null)?.grid.root;
+    return root?.type === "branch" ? Math.round(root.data[0].size) : undefined;
   };
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -58,6 +63,36 @@ test("timeframe controls fit independently as the chart divider moves", async ({
   const turnover = chartHost.getByTestId("legend-turnover");
   await expect(turnover).not.toBeEmpty();
   await expect.poll(async () => Math.abs((await volumeLabel.boundingBox())!.y - (await turnoverLabel.boundingBox())!.y)).toBeLessThan(2);
+
+  const volume = chartHost.getByTestId("legend-vol");
+  const volumeEye = chartHost.getByRole("button", { name: "hide resize-chart:VOLUME" });
+  await expect(volume).not.toBeEmpty();
+  await expect(volume).toHaveCSS("color", await turnover.evaluate(el => getComputedStyle(el).color));
+  await volumeLabel.hover();
+  await volumeEye.click();
+  await expect(volume).toBeEmpty();
+  await expect(turnoverLabel).toHaveCount(0);
+  await volumeLabel.hover();
+  await volumeEye.click();
+  await expect(volume).not.toBeEmpty();
+  await expect(turnover).not.toBeEmpty();
+
+  const float = chartHost.getByTestId("legend-float");
+  const showFloat = page.getByRole("checkbox", { name: "Show Float" });
+  const openChartSettings = first.getByRole("button", { name: "chart settings" });
+  await expect(float).toBeVisible();
+  await openChartSettings.click();
+  await expect(showFloat).toBeChecked();
+  await showFloat.uncheck();
+  await page.getByRole("button", { name: "OK" }).click();
+  await expect(float).toHaveCount(0);
+  await expect(page.getByTestId("chart-host").nth(1).getByTestId("legend-float")).toBeVisible();
+  await expect.poll(() => saved.panels[0].settings.chartSettings).toMatchObject({ showFloat: false });
+  await openChartSettings.click();
+  await expect(showFloat).not.toBeChecked();
+  await showFloat.check();
+  await page.getByRole("button", { name: "OK" }).click();
+  await expect(float).toBeVisible();
 
   const resizeChart = async (width: number) => {
     const left = (await first.boundingBox())!;
@@ -157,12 +192,12 @@ test("timeframe controls fit independently as the chart divider moves", async ({
   await expect(daily).toBeFocused();
 
   await expect.poll(() => saved.panels.find(panel => panel.id === "resize-chart")?.settings.timeframe).toBe("D");
+  await expect.poll(savedFirstWidth).toBe(firstWidthWithFullRow + 12);
   await page.reload();
   await expect(daily).toHaveAttribute("aria-pressed", "true");
 
-  const wideLayout = JSON.stringify(saved.layout);
   await resizeChart(100);
-  await expect.poll(() => JSON.stringify(saved.layout)).not.toBe(wideLayout);
+  await expect.poll(savedFirstWidth).toBe(100);
   await page.reload();
   await expect.poll(async () => Math.round((await first.boundingBox())?.width ?? 0)).toBe(100);
   await expect(dropdown).toHaveValue("D");

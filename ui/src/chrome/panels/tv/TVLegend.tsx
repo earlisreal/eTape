@@ -1,7 +1,7 @@
 // ui/src/chrome/panels/tv/TVLegend.tsx
 import { useEffect, useRef, useState } from "react";
 import { TV_FONT, TV_GEOM, type TvChrome } from "../../../render/chart/tvTheme";
-import { INDICATOR_CATALOG, type IndicatorInstance } from "../../../render/chart/indicatorSeries";
+import { INDICATOR_CATALOG, volumeIsVisible, type IndicatorInstance } from "../../../render/chart/indicatorSeries";
 import { formatStockChartPrice } from "../../../render/format";
 import type { LegendView } from "./legendView";
 import { IconEye, IconEyeOff, IconGear, IconClose, IconChevronDown } from "./tvIcons";
@@ -12,6 +12,7 @@ export interface TVLegendHandle { update(view: LegendView): void }
 export interface TVLegendProps {
   chrome: TvChrome; symbol: string; timeframe: string; instances: IndicatorInstance[]; floatShares: number | null; borrowStatus: string | null; paneOffsets: number[];
   rightAxisWidth: number;
+  showFloat?: boolean;
   showTurnover?: boolean;
   onToggleHidden: (id: string) => void; onEditIndicator: (id: string) => void; onRemoveIndicator: (id: string) => void;
   onClosePane: (paneIndex: number) => void; onToggleCollapsePane: (paneIndex: number) => void;
@@ -38,10 +39,12 @@ const formatBorrowStatus = (value: string | null): string => {
   }
 };
 
-export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, borrowStatus, paneOffsets, rightAxisWidth, showTurnover = true, onToggleHidden, onEditIndicator, onRemoveIndicator, onClosePane, onToggleCollapsePane, legendRef }: TVLegendProps): JSX.Element {
+export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, borrowStatus, paneOffsets, rightAxisWidth, showFloat = true, showTurnover = true, onToggleHidden, onEditIndicator, onRemoveIndicator, onClosePane, onToggleCollapsePane, legendRef }: TVLegendProps): JSX.Element {
   const cells = useRef(new Map<string, HTMLElement>());
   const [hovered, setHovered] = useState<string | null>(null);
   const bare = symbol.replace(/^US\./, "");
+  const volumeInstance = instances.find((i) => i.type === "VOLUME");
+  const turnoverVisible = showTurnover && symbol.startsWith("US.") && (!volumeInstance || volumeIsVisible(volumeInstance));
 
   const setCell = (key: string) => (el: HTMLElement | null) => { if (el) cells.current.set(key, el); };
   const write = (key: string, text: string, color?: string) => {
@@ -61,11 +64,11 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
         write("o", fmtPrice(v.o, stock), tint); write("h", fmtPrice(v.h, stock), tint);
         write("l", fmtPrice(v.l, stock), tint); write("c", fmtPrice(v.c, stock), tint);
         write("chg", v.changePct === null ? "" : `${v.changePct >= 0 ? "+" : ""}${v.changePct.toFixed(2)}%`, tint);
-        if (stock && showTurnover) {
+        if (turnoverVisible) {
           const subCent = v.turnover !== null && v.turnover > 0 && v.turnover < 0.01;
           write("turnover", subCent ? "<0.01" : formatDollarTurnover(v.turnover));
         }
-        write("vol", v.volumeHidden ? "" : fmtVol(v.volume), tint);
+        write("vol", v.volumeHidden ? "" : fmtVol(v.volume));
         for (const row of v.indicators) {
           if (row.profile) {
             const { status, result, detail } = row.profile;
@@ -89,10 +92,8 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
       },
     };
     return () => { legendRef.current = null; };
-  }, [legendRef, chrome, symbol, showTurnover]);
+  }, [legendRef, chrome, symbol, turnoverVisible]);
 
-  const volumeInstance = instances.find((i) => i.type === "VOLUME");
-  const turnoverVisible = showTurnover && symbol.startsWith("US.");
   const overlayInstances = instances.filter((i) => i.type !== "VOLUME" && INDICATOR_CATALOG[i.type].slots[0].paneIndex === 0);
   const paneInstances = (pane: number) => instances.filter((i) => INDICATOR_CATALOG[i.type].slots[0].paneIndex === pane);
   const panes = Array.from(new Set(instances.map((i) => INDICATOR_CATALOG[i.type].slots[0].paneIndex))).filter((p) => p > 0);
@@ -109,7 +110,7 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
         style={{ display: "flex", alignItems: "center", alignSelf: "flex-start", gap: 6, pointerEvents: "auto" }}>
         <span style={{ color: hidden ? chrome.muted : chrome.text }}>{compactLabel ?? legendLabel(inst)}</span>
         {inst.type === "VOLUME_PROFILE" ? val(`profile-${inst.instanceId}`) : descs.map((s, idx) => <span key={s.slot} data-testid={volume ? "legend-vol" : `legend-ind-${inst.instanceId}-${idx}`}
-          ref={setCell(volume ? "vol" : `ind-${inst.instanceId}-${idx}`)} />)}
+          ref={setCell(volume ? "vol" : `ind-${inst.instanceId}-${idx}`)} style={volume ? { color: chrome.text } : undefined} />)}
         {inst.type === "MACD" && (
           <span data-testid={`legend-sig-${inst.instanceId}`} ref={setCell(`sig-${inst.instanceId}`)} style={{ fontWeight: 600 }} />
         )}
@@ -140,7 +141,9 @@ export function TVLegend({ chrome, symbol, timeframe, instances, floatShares, bo
           <span style={{ color: chrome.text }}>C</span>{val("c")}
           {val("chg")}
         </div>
-        <div style={{ display: "flex", gap: 6 }}><span style={{ color: chrome.text }}>Float</span><span data-testid="legend-float" style={{ color: chrome.text }}>{formatCompactShares(floatShares)}</span></div>
+        {showFloat && <div style={{ display: "flex", gap: 6 }}>
+          <span style={{ color: chrome.text }}>Float</span><span data-testid="legend-float" style={{ color: chrome.text }}>{formatCompactShares(floatShares)}</span>
+        </div>}
         {(volumeInstance || turnoverVisible) && (
           <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "2px 10px", whiteSpace: "nowrap",
             maxWidth: turnoverVisible ? `calc(100% - ${rightAxisWidth + 6}px)` : undefined }}>

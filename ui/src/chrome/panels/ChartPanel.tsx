@@ -1511,7 +1511,7 @@ export function ChartPanel({ config, stores, scheduler, width, height, linkGroup
             onClearAll={clearAllDrawings}
             initialPos={drawingRailPos} onPosChange={(p) => { setDrawingRailPos(p); persist({ drawingRailPos: p }); }} />}
           <TVLegend chrome={chrome} symbol={chartSymbol} timeframe={timeframe} instances={instances} floatShares={floatShares} borrowStatus={borrowStatus} paneOffsets={paneOffsets}
-            rightAxisWidth={rightAxisWidth} showTurnover={chartSettings.showTurnover}
+            rightAxisWidth={rightAxisWidth} showFloat={chartSettings.showFloat} showTurnover={chartSettings.showTurnover}
             onToggleHidden={toggleIndicatorHidden} onEditIndicator={setSettingsInstanceId} onRemoveIndicator={removeIndicator}
             onClosePane={closePane} onToggleCollapsePane={togglePaneCollapsed}
             legendRef={legendRef} />

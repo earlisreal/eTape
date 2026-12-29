@@ -79,23 +79,24 @@ describe("TVLegend", () => {
     expect(float.compareDocumentPosition(volume) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("renders the canonical Volume value with the OHLC direction color", () => {
+  it.each([true, false])("matches the Turnover value color when the bar is up: %s", (up) => {
     const hRef: { current: TVLegendHandle | null } = { current: null };
     render(<Harness onToggle={() => {}} hRef={hRef} />);
-    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, turnover: null, volume: 1_240_000,
+    hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up, turnover: 12_500_000, volume: 1_240_000,
       barState: null, indicators: [] });
     expect(screen.getByTestId("legend-row-v1").textContent).toContain("Vol");
     expect(screen.getByTestId("legend-vol").textContent).toBe("1.24M");
-    expect(screen.getByTestId("legend-vol").style.color).toBe(cssColor(chrome.up));
+    expect(screen.getByTestId("legend-vol").style.color).toBe(cssColor(chrome.text));
+    expect(screen.getByTestId("legend-vol").style.color).toBe(screen.getByTestId("legend-turnover").style.color);
   });
 
-  it("mutes a hidden Volume row and suppresses its value", () => {
+  it.each([{ hidden: true }, { styles: { hist: { hidden: true } } }])("hides both values with Volume hidden by %j", (visibility) => {
     const hRef: { current: TVLegendHandle | null } = { current: null };
-    render(<Harness onToggle={() => {}} hRef={hRef} instances={[{ ...volume, hidden: true }]} />);
+    render(<Harness onToggle={() => {}} hRef={hRef} instances={[{ ...volume, ...visibility }]} />);
     hRef.current!.update({ o: 10, h: 12, l: 9.5, c: 11.5, changePct: 1.2, up: true, turnover: 12_500_000, volume: 1_240_000,
       volumeHidden: true, barState: null, indicators: [] });
     expect(screen.getByTestId("legend-vol").textContent).toBe("");
-    expect(screen.getByTestId("legend-turnover").textContent).toBe("12.5M");
+    expect(screen.queryByText("Turnover")).toBeNull();
     expect((screen.getByTestId("legend-row-v1").firstElementChild as HTMLElement).style.color).toBe(cssColor(chrome.muted));
   });
 

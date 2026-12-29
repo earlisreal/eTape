@@ -36,12 +36,18 @@ bar marked `gap` confirms a Data Gap since the previous trustworthy real bar;
 the interval remains visually empty and any provisional No-Trade Bars in it are
 removed. A delayed real bar replaces a No-Trade Bar at the same timestamp.
 
-## Stock bar turnover
+## Chart legend
+
+Use **Chart settings → Show Float** to show or hide the entire Float row.
+Float is visible by default. Click **OK** to save the choice for that chart
+in its workspace and layout exports.
 
 The stock chart legend shows the hovered bar's Dollar Turnover, or the latest
 displayed bar when the crosshair clears. Turnover sits beside Vol and wraps
-as a label and value on narrow charts. When enabled it stays visible if Volume
-is hidden and appears directly below Float if Volume is removed. All stock
+as a label and value on narrow charts. The Volume eye hides both values and
+the histogram, and shows Turnover again if **Show turnover** is checked.
+Removing Volume leaves enabled Turnover visible on its own. Both values use
+the chart theme's primary text color. All stock
 timeframes show compact dollar amounts such as `12.5M`, with `0` for a
 confirmed No-Trade Bar and an em dash for missing or incomplete totals.
 

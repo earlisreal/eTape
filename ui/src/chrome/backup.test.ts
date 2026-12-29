@@ -109,17 +109,17 @@ describe("backup: buildExport selection matrix", () => {
 });
 
 describe("backup: structural layout export", () => {
-  it("carries each chart’s Turnover choice through layout export and import", () => {
+  it("carries each chart’s Turnover and Float choices through layout export and import", () => {
     const workspace = makeWorkspace("source", ["p1", "p2"]);
-    workspace.panels[0].settings.chartSettings = { grid: false, showTurnover: false };
-    workspace.panels[1].settings.chartSettings = { showTurnover: true };
+    workspace.panels[0].settings.chartSettings = { grid: false, showTurnover: false, showFloat: true };
+    workspace.panels[1].settings.chartSettings = { showTurnover: true, showFloat: false };
     const exported = buildExport({ layout: true, hotkeys: false }, { workspace, orderConfig: makeOrderConfig([]) });
     const parsed = parseImport(JSON.stringify(exported));
     if (!parsed.ok || !parsed.data.layout) throw new Error("layout missing");
     const imported = prepareImportedWorkspace(parsed.data.layout, "destination");
     expect(imported.panels.map((panel) => panel.settings.chartSettings)).toEqual([
-      { grid: false, showTurnover: false },
-      { showTurnover: true },
+      { grid: false, showTurnover: false, showFloat: true },
+      { showTurnover: true, showFloat: false },
     ]);
   });
 
