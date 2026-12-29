@@ -634,6 +634,11 @@ func (m *subManager) pass(ctx context.Context) {
 	}
 }
 
+func (m *subManager) activateSubscriptionLocked(key subKey, subscribedAt time.Time) {
+	m.coverageRevision++
+	m.active[key] = &subState{subscribedAt: subscribedAt, revision: m.coverageRevision}
+}
+
 // trySubscribe issues Qot_Sub for symbols (all sharing subs, the subtype
 // set). On a business rejection (subBizError) it binary-splits the batch to
 // isolate the offending symbol(s) — mirroring scan.go's snapshotBatch "one
@@ -671,8 +676,7 @@ func (m *subManager) trySubscribe(ctx context.Context, symbols []string, subs []
 			for _, s := range symbols {
 				for _, sub := range subs {
 					k := subKey{Symbol: s, Sub: sub}
-					m.coverageRevision++
-					m.active[k] = &subState{subscribedAt: subscriptionStart, revision: m.coverageRevision}
+					m.activateSubscriptionLocked(k, subscriptionStart)
 					m.recordCoverageLocked(k, "admitted", "ordinary")
 					delete(m.subFail, k)
 				}

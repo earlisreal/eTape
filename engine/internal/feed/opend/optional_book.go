@@ -193,7 +193,7 @@ func (m *subManager) optionalBookPass(ctx context.Context) {
 		m.optionalCancel = nil
 		admitted := err == nil && generation == m.connectionGeneration
 		if admitted {
-			m.active[key] = &subState{subscribedAt: m.clk.Now()}
+			m.activateSubscriptionLocked(key, m.clk.Now())
 			m.optional[key] = true
 			delete(m.optionalFailed, key)
 			m.bookCoverageLocked(candidate, "active")

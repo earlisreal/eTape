@@ -117,6 +117,39 @@ func TestOptionalBookFailureLeavesOrdinaryTickerAdmitted(t *testing.T) {
 	}
 }
 
+func TestRecorderBookKeepsExecutionCoverageWhenShared(t *testing.T) {
+	clk := clock.NewFake(time.Unix(1782000000, 0))
+	rpc := &fakeRPC{}
+	m := newSubManager(rpc, clk, subOptions{Budget: 8, OptionalBook: true})
+	f := OpenDFeed{sub: m}
+	ctx := context.Background()
+	const symbol = "US.TQQQ"
+
+	m.Ensure(feed.Demand{ID: "tape", Symbol: symbol, Subs: []feed.SubType{feed.SubTicker}})
+	m.pass(ctx)
+	m.optionalBookPass(ctx)
+	revision := f.TrailBookCoverage(symbol)
+	if revision == 0 || m.bookCoverage[symbol] != "active" {
+		t.Fatalf("recorder BOOK state=%q, execution revision=%d", m.bookCoverage[symbol], revision)
+	}
+	requests := len(rpc.snapshot())
+
+	m.Ensure(feed.Demand{ID: "risk-book", Symbol: symbol, Subs: []feed.SubType{feed.SubBook}, Focused: true})
+	m.optionalBookPass(ctx)
+	m.pass(ctx)
+	if got := f.TrailBookCoverage(symbol); got != revision || m.bookCoverage[symbol] != "shared" {
+		t.Fatalf("shared BOOK state=%q, execution revision=%d, want %d", m.bookCoverage[symbol], got, revision)
+	}
+	if got := len(rpc.snapshot()); got != requests {
+		t.Fatalf("sharing the active book sent %d extra subscription requests", got-requests)
+	}
+
+	m.ConnectionDown()
+	if got := f.TrailBookCoverage(symbol); got != 0 {
+		t.Fatalf("disconnected BOOK still has execution revision %d", got)
+	}
+}
+
 func TestOptionalBookQuotaPressureRespectsHoldAndSharedOwnership(t *testing.T) {
 	clk := clock.NewFake(time.Unix(1782000000, 0))
 	rpc := &fakeRPC{}

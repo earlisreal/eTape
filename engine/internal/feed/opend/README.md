@@ -16,6 +16,10 @@ Recorder-only BOOK uses a separate admission worker, bounded snapshot queue
 and snapshot worker. It reuses ordinary BOOK ownership, never enlarges ordinary
 profiles, and admits only existing US TICKER symbols when fresh account quota
 exceeds headroom and local budget allows. Ordinary pending work has priority.
+An acknowledged recorder BOOK gets an execution coverage revision. When an
+ordinary demand shares that subscription, the revision stays valid for the same
+subscription, and Immediate Chart Risk Entry can use bids and asks that pass its
+freshness checks.
 BOOK-only rejection has its own retry/quarantine accounting. Minimum hold still
 applies; acknowledged releases request authoritative quota refresh instead of
 inventing free slots. Coverage records expose active/shared/unavailable,
