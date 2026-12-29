@@ -70,6 +70,8 @@ The existing weekday-only clock schedule remains the source of these cues.
 
 Dockview owns tabs, activation, native drag-and-drop, merge/split, floating/popout, overflow, and close behavior. A multi-panel group uses Dockview's default tabs above the active Panel Header; a singleton group uses `PanelHeaderTab` as a full-width host for the live `.ledger-header`. `PanelFrame` remains the sole header owner. The host registry is scoped to each Dockview instance, and the inline header fallback exists for standalone panel tests.
 
+Panel header tickers and their type-to-load drafts use the bundled IBM Plex Mono Bold face at weight 700. The Latin-1 WOFF2 comes from [IBM Plex Mono 2.5.0](https://www.npmjs.com/package/@ibm/plex-mono/v/2.5.0) and ships with its [Open Font License](../../public/licenses/ibm-plex-mono-OFL.txt).
+
 Persisted workspaces require `layoutVersion: 8`. `WorkspaceStore` replaces an unmarked or older saved workspace with a blank version-8 workspace and writes that reset immediately. Built-in presets are trusted version-8 layouts. Imported layout payloads must declare version 8 after envelope and shape checks; older or missing versions are rejected as `Invalid layout` and never applied. Hotkey-only imports remain independent.
 
 `monitoring` is a reserved workspace identity, not a replaceable preset. The catalog and New Window modal open it through the named popup target `etape-workspace-monitoring`; rename/delete controls are omitted. A missing Monitoring document is seeded once with four pinned, unassigned charts, a Scanner, and unassigned Stock Info. Existing Monitoring data is kept, and unassigned Monitoring charts show `Waiting for Following` without creating a chart or symbol demand until a symbol is typed or linked.

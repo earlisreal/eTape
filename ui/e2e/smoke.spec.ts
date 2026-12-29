@@ -96,6 +96,19 @@ test.describe("monitoring workspace", () => {
   });
 });
 
+test("panel header tickers use the bundled bold face", async ({ page }) => {
+  await gotoAndApplyPreset(page, "e2e-ticker-bold", "Trading");
+  const ticker = page.locator(".ledger-header", { hasText: "Time & Sales" }).getByTestId("panel-symbol");
+  await expect(ticker).toHaveText(/^[A-Z][A-Z0-9.]*$/);
+  await expect(ticker).toHaveCSS("font-family", /IBM Plex Mono/);
+  await expect(ticker).toHaveCSS("font-weight", "700");
+  const loadedWeights = await ticker.evaluate(async (element) => {
+    const faces = await document.fonts.load('700 12px "IBM Plex Mono"', element.textContent ?? "");
+    return faces.map((face) => face.weight);
+  });
+  expect(loadedWeights).toContain("700");
+});
+
 test.describe("link groups", () => {
   // Task 9/13 removed the old top-bar symbol-box-per-group link controls in
   // favor of type-to-load: click a symbol-bearing panel to make it dockview's
