@@ -406,7 +406,7 @@ function StatsStrip({
   const bp = account?.buyingPower ?? null;
   const dayPnl = account?.dayPnl ?? null;
   const paper = account?.paper;
-  const realized = paper?.realized ?? account?.realized ?? null;
+  const realized = account?.realizedUnknown ? null : account?.realized ?? null;
   const stale = !paper && !!account && (account.tsMs <= 0 || Date.now() - account.tsMs > 5000);
   const unrealized = stores.exec.positions()
     .filter((p) => p.venue === venue && p.qty !== 0)
@@ -450,7 +450,6 @@ function StatsStrip({
       {cell(perpetual ? "Available margin" : "Cash", "acct-cash", value(cash))}
       {cell(perpetual ? "Margin used" : "Buying Power", "acct-bp", value(perpetual ? account.marginUsed ?? 0 : displayBp))}
       {cell(perpetual ? "Since-start P&L" : "Day P&L", "acct-daypnl", value(estimatedPnL ? null : dayPnl), dayPnl ?? 0)}
-      {paper && cell("Total P&L", "acct-since-reset", value(paper.total), paper.total, "Profit and loss since the last simulator reset")}
       {cell("Unrealized", "acct-unrealized", value(paper?.unrealized ?? unrealized), paper?.unrealized ?? unrealized)}
       {cell("Realized", "acct-realized", value(!paper && estimatedPnL ? null : realized), realized ?? 0)}
       {paper?.valuation && <span style={{ color: palette.warn, fontSize: 10 }}>{paper.valuation === "storage-error" ? "Simulator storage unavailable" : paper.valuation === "stale" ? "Stale valuation" : "Incomplete valuation"}</span>}

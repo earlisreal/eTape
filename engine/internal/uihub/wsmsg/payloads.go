@@ -461,6 +461,7 @@ type AccountRow struct {
 	AvailableCash     float64       `json:"availableCash"`
 	SodEquity         float64       `json:"sodEquity"`
 	Realized          float64       `json:"realized"`
+	RealizedUnknown   bool          `json:"realizedUnknown,omitempty"`
 	DayPnl            float64       `json:"dayPnl"`
 	DayPnlSource      string        `json:"dayPnlSource,omitempty"`
 	DayPnlProvisional bool          `json:"dayPnlProvisional,omitempty"`

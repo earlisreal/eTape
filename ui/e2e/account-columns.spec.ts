@@ -23,6 +23,8 @@ async function addAccountPanel(page: Page, waitForLatency = true): Promise<void>
 test("paper history follows reset across streaming account updates", async ({ page }) => {
   const now = Date.now();
   let active = "period-1";
+  let rolled = false;
+  let unavailable = false;
   let publishAccount: (() => void) | undefined;
   const trade: ClosedTradeRow = { venue: "sim-paper", symbol: "US.AAPL", isLong: true, qty: 2,
     entryPrice: 10, exitPrice: 11, realized: 2, openMs: now - 2000, closeMs: now - 1000, seq: 10,
@@ -33,7 +35,9 @@ test("paper history follows reset across streaming account updates", async ({ pa
       const total = active === "period-1" ? 2 : 0;
       socket.send(JSON.stringify({ kind: "delta", topic: "exec.account", key: "sim-paper", payload: {
         venue: "sim-paper", equity: 100_000 + total, availableCash: 100_000 + total, buyingPower: 100_000 + total,
-        dayPnl: total, realized: total, tsMs: now, paper: { period: active, startedMs: now, funding: 100_000, total, realized: total, unrealized: 0 },
+        dayPnl: rolled ? 0 : total * 2, realized: rolled ? 0 : total, tsMs: now,
+        dayPnlProvisional: unavailable, realizedUnknown: unavailable,
+        paper: { period: active, startedMs: now, funding: 100_000, total: total * 5, realized: total * 4, unrealized: total * 3 },
       } }));
     };
     server.onMessage((message) => {
@@ -54,17 +58,32 @@ test("paper history follows reset across streaming account updates", async ({ pa
   await page.getByRole("button", { name: "link group", exact: true }).click();
   await page.getByRole("button", { name: "Blue group", exact: true }).click();
   await page.getByTestId("acct-venue").selectOption("sim-paper");
-  await expect(page.getByText("Total P&L", { exact: true })).toHaveAttribute("title", "Profit and loss since the last simulator reset");
+  await expect(page.getByText("Total P&L", { exact: true })).toHaveCount(0);
   for (const label of ["Day P&L", "Unrealized", "Realized"]) {
     await expect(page.getByText(label, { exact: true })).toBeVisible();
   }
-  await expect(page.getByTestId("acct-since-reset")).toHaveText("$2.00");
+  await expect(page.getByTestId("acct-daypnl")).toHaveText("$4.00");
+  await expect(page.getByTestId("acct-unrealized")).toHaveText("$6.00");
+  await expect(page.getByTestId("acct-realized")).toHaveText("$2.00");
   await page.getByRole("button", { name: "Trade History", exact: true }).click();
   await expect(page.getByTestId("trade-10").getByRole("cell", { name: "$20.00", exact: true })).toBeVisible();
 
-  active = "period-2";
+  rolled = true;
   publishAccount?.();
-  await expect(page.getByTestId("acct-since-reset")).toHaveText("$0.00");
+  await expect(page.getByTestId("acct-daypnl")).toHaveText("$0.00");
+  await expect(page.getByTestId("acct-realized")).toHaveText("$0.00");
+  await expect(page.getByTestId("acct-unrealized")).toHaveText("$6.00");
+  await expect(page.getByTestId("trade-10")).toBeVisible();
+
+  unavailable = true;
+  publishAccount?.();
+  await expect(page.getByTestId("acct-daypnl")).toHaveText("—");
+  await expect(page.getByTestId("acct-realized")).toHaveText("—");
+
+  active = "period-2";
+  unavailable = false;
+  publishAccount?.();
+  await expect(page.getByTestId("acct-unrealized")).toHaveText("$0.00");
   await expect(page.getByTestId("trade-10")).toHaveCount(0);
   await expect(page.getByText("0 closed trades", { exact: true })).toBeVisible();
 });

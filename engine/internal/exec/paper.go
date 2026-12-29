@@ -36,14 +36,17 @@ type PaperRisk struct {
 }
 
 type PaperAccount struct {
-	Restored   []string
-	Period     string
-	StartedMs  int64
-	Funding    float64
-	Total      float64
-	Realized   float64
-	Unrealized float64
-	Valuation  string
+	Restored        []string
+	Period          string
+	StartedMs       int64
+	Funding         float64
+	Total           float64
+	Realized        float64
+	Unrealized      float64
+	Valuation       string
+	CycleStartMs    int64   `json:",omitempty"`
+	CycleRealized   float64 `json:",omitempty"`
+	RealizedUnknown bool    `json:",omitempty"`
 }
 
 type PaperMark struct {
@@ -61,10 +64,49 @@ type PaperCheckpoint struct {
 	CycleMs    int64
 	DayEquity  float64
 	DayUnknown bool
+	DayCycle   *CycleCheckpoint `json:",omitempty"`
 	Account    AccountSnapshot
 	Positions  []Position
 	Orders     []Order
 	Marks      map[string]PaperMark
+}
+
+// RecoverPaperDay reconstructs legacy cycle positions by reversing the signed
+// fills from the current holdings, then replaying them from the close.
+func RecoverPaperDay(cp PaperCheckpoint, rows []FillRow) *CycleCheckpoint {
+	day := &CycleCheckpoint{Venue: cp.Account.Venue, StartMs: cp.CycleMs, Positions: map[string]CyclePosition{}}
+	quantities := make(map[string]float64, len(cp.Positions))
+	for _, p := range cp.Positions {
+		quantities[p.Symbol] = p.Qty
+	}
+	fills := make([]Fill, 0, len(rows))
+	for _, row := range rows {
+		if row.Paper == nil || row.Paper.Period != cp.Period {
+			continue
+		}
+		side, ok := sideFromString(row.Side)
+		if !ok {
+			day.RealizedUnknown = true
+			continue
+		}
+		if longward(side) {
+			quantities[row.Symbol] -= row.Qty
+		} else {
+			quantities[row.Symbol] += row.Qty
+		}
+		fills = append(fills, Fill{Symbol: row.Symbol, Side: side, Qty: row.Qty, Price: row.Price})
+	}
+	for symbol, qty := range quantities {
+		if qty = normalizedStockQuantity(symbol, qty); qty != 0 {
+			mark := cp.Marks[symbol]
+			known := !cp.DayUnknown && mark.Price > 0 && mark.TsMs >= cp.CycleMs-120_000 && mark.TsMs < cp.CycleMs
+			day.Positions[symbol] = CyclePosition{Qty: qty, Basis: mark.Price, BasisUnknown: !known}
+		}
+	}
+	for _, fill := range fills {
+		day.ApplyFill(fill)
+	}
+	return day
 }
 
 // PaperCommit bundles backend-confirmed events with the authoritative account

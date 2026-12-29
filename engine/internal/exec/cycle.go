@@ -5,17 +5,19 @@ import "math"
 // CycleCheckpoint is the small durable projection needed to recover the
 // account panel's close-to-close P&L without changing broker risk values.
 type CycleCheckpoint struct {
-	Venue     VenueID                  `json:"venue"`
-	StartMs   int64                    `json:"startMs"`
-	Realized  float64                  `json:"realized"`
-	Positions map[string]CyclePosition `json:"positions"`
+	Venue           VenueID                  `json:"venue"`
+	StartMs         int64                    `json:"startMs"`
+	Realized        float64                  `json:"realized"`
+	RealizedUnknown bool                     `json:"realizedUnknown,omitempty"`
+	Positions       map[string]CyclePosition `json:"positions"`
 }
 
 type CyclePosition struct {
-	Qty      float64 `json:"qty"`
-	Basis    float64 `json:"basis"`
-	Realized float64 `json:"realized"`
-	Carried  float64 `json:"carried"`
+	Qty          float64 `json:"qty"`
+	Basis        float64 `json:"basis"`
+	Realized     float64 `json:"realized"`
+	Carried      float64 `json:"carried"`
+	BasisUnknown bool    `json:"basisUnknown,omitempty"`
 }
 
 type cycleProjection struct {
@@ -50,9 +52,12 @@ func (c *cycleProjection) restore(cp CycleCheckpoint) {
 
 func (c *cycleProjection) applyFill(f Fill) {
 	cp := c.byVenue[f.Venue]
-	if cp == nil {
-		return
+	if cp != nil {
+		cp.ApplyFill(f)
 	}
+}
+
+func (cp *CycleCheckpoint) ApplyFill(f Fill) {
 	p := cp.Positions[f.Symbol]
 	delta := f.Qty
 	if !longward(f.Side) {
@@ -63,7 +68,9 @@ func (c *cycleProjection) applyFill(f Fill) {
 		return
 	}
 	if (p.Qty > 0) == (delta > 0) {
-		p.Basis = (p.Basis*math.Abs(p.Qty) + f.Price*f.Qty) / (math.Abs(p.Qty) + f.Qty)
+		if !p.BasisUnknown {
+			p.Basis = (p.Basis*math.Abs(p.Qty) + f.Price*f.Qty) / (math.Abs(p.Qty) + f.Qty)
+		}
 		p.Qty = normalizedStockQuantity(f.Symbol, p.Qty+delta)
 		cp.Positions[f.Symbol] = p
 		return
@@ -73,8 +80,12 @@ func (c *cycleProjection) applyFill(f Fill) {
 	if p.Qty < 0 {
 		realized = -realized
 	}
-	cp.Realized += realized
-	p.Realized += realized
+	if p.BasisUnknown {
+		cp.RealizedUnknown = true
+	} else {
+		cp.Realized += realized
+		p.Realized += realized
+	}
 	next := normalizedStockQuantity(f.Symbol, p.Qty+delta)
 	if next == 0 {
 		delete(cp.Positions, f.Symbol)

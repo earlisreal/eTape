@@ -187,7 +187,7 @@ func (s *Stock) processBook(symbol string) {
 		return
 	}
 	before := s.before()
-	rolled := s.refreshDay(false)
+	rolled := s.refreshDay(s.b.clk.Now(), false)
 	if events := s.matchBook(symbol); len(events) > 0 || rolled {
 		_ = s.commit(before, events)
 	}
@@ -336,6 +336,8 @@ func (s *Stock) reducingLeaves(o *exec.Order) float64 {
 
 func (s *Stock) fill(o *exec.Order, qty, price float64, evidence exec.PaperExecution) exec.OrderFilled {
 	b := s.b
+	now := b.clk.Now()
+	s.refreshDay(now, false)
 	pos := b.pos[o.Symbol]
 	var entry float64
 	opening := pos == nil || pos.Qty == 0
@@ -344,7 +346,8 @@ func (s *Stock) fill(o *exec.Order, qty, price float64, evidence exec.PaperExecu
 		entry = pos.AvgPrice
 		flip = qty > math.Abs(pos.Qty)
 	}
-	event := b.fillLocked(o, qty, price)[0].(exec.OrderFilled)
+	event := b.fillLockedAt(o, qty, price, now.UnixMilli())[0].(exec.OrderFilled)
+	s.dayCycle.ApplyFill(event.F)
 	if p := b.pos[o.Symbol]; math.Abs(p.Qty) < 1e-9 {
 		delete(b.pos, o.Symbol)
 		delete(s.restored, o.Symbol)
@@ -403,9 +406,9 @@ func (s *Stock) LivePrint(t feed.Tick) {
 	if t.TsMs < prev.ts || (prev.day == day && t.Seq <= prev.seq) {
 		return
 	}
-	s.tape[t.Symbol] = paperPrint{seq: t.Seq, ts: t.TsMs, day: day}
 	before := s.before()
-	rolled := s.refreshDay(false)
+	rolled := s.refreshDay(b.clk.Now(), false)
+	s.tape[t.Symbol] = paperPrint{seq: t.Seq, ts: t.TsMs, day: day}
 	s.savedMarks[t.Symbol] = exec.PaperMark{Price: t.Price, TsMs: t.TsMs}
 	b.marks[t.Symbol] = t.Price
 	if p := b.pos[t.Symbol]; p != nil && p.Qty != 0 {
@@ -524,7 +527,7 @@ func (s *Stock) advance() {
 		}
 		return
 	}
-	rolled := s.refreshDay(false)
+	rolled := s.refreshDay(b.clk.Now(), false)
 	var events []exec.Event
 	symbols := map[string]bool{}
 	for _, o := range before.Orders {

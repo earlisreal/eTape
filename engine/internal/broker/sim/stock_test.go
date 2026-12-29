@@ -61,6 +61,115 @@ func TestStockPaperRestingFillSurvivesRestart(t *testing.T) {
 	}
 }
 
+func TestStockPaperCycleRealizedAcrossCloseAndRestart(t *testing.T) {
+	for _, scenario := range []struct {
+		name        string
+		close       time.Time
+		missedClose bool
+		legacy      bool
+		feedGap     bool
+	}{
+		{name: "regular close", close: time.Date(2026, 12, 18, 21, 0, 0, 0, time.UTC)},
+		{name: "early close", close: time.Date(2026, 11, 27, 18, 0, 0, 0, time.UTC)},
+		{name: "offline close", close: time.Date(2026, 12, 18, 21, 0, 0, 0, time.UTC), missedClose: true},
+		{name: "feed gap at close", close: time.Date(2026, 12, 18, 21, 0, 0, 0, time.UTC), feedGap: true},
+		{name: "legacy boundary print", close: time.Date(2026, 12, 18, 21, 0, 0, 0, time.UTC), legacy: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			clk := clock.NewFake(scenario.close.Add(-time.Minute))
+			db, err := store.Open(store.Options{Path: filepath.ToSlash(filepath.Join(t.TempDir(), "paper.db"))})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			const venue, symbol = "paper", "US.TEST"
+			open := func() *sim.Stock {
+				t.Helper()
+				paper, err := sim.OpenStock(venue, clk, 10_000, sim.Options{}, false, db)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return paper
+			}
+			paper := open()
+			book := func(bid, ask float64, size int64) {
+				paper.LiveBook(feed.Book{Symbol: symbol, Source: feed.SourceRef{ReceiptMs: clk.Now().UnixMilli()},
+					Bids: []feed.BookLevel{{Price: bid, Volume: size}}, Asks: []feed.BookLevel{{Price: ask, Volume: 100}}})
+			}
+			mark := func(seq int64, price float64) {
+				paper.LivePrint(feed.Tick{Symbol: symbol, Seq: seq, TsMs: clk.Now().UnixMilli(), RecvTsMs: clk.Now().UnixMilli(),
+					Price: price, Delivery: feed.DeliveryRealtime, LastEligible: true})
+			}
+			account := func() exec.AccountSnapshot {
+				t.Helper()
+				acct, _, _, err := paper.Snapshot(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return acct
+			}
+			book(9.99, 10, 100)
+			_, err = paper.SubmitOrder(t.Context(), exec.OrderRequest{Venue: venue, ClientOrderID: "buy", Symbol: symbol,
+				Side: exec.SideBuy, Type: exec.TypeLimit, LimitPrice: 10, Qty: 100})
+			if err != nil {
+				t.Fatal(err)
+			}
+			mark(1, 12)
+			if scenario.feedGap {
+				paper.LiveGap()
+			}
+			clk.Advance(time.Minute)
+			if scenario.missedClose {
+				paper = open()
+			}
+			mark(2, 13)
+			acct := account()
+			unknownClose := scenario.missedClose || scenario.feedGap
+			if acct.Paper.CycleStartMs != scenario.close.UnixMilli() || acct.Paper.CycleRealized != 0 || acct.Paper.RealizedUnknown ||
+				acct.Paper.Unrealized != 300 || acct.DayPnLProvisional != unknownClose || (!unknownClose && acct.DayPnL != 100) {
+				t.Fatalf("account after close: %+v, paper: %+v", acct, acct.Paper)
+			}
+			book(13, 13.01, 60)
+			if err := paper.Flatten(t.Context()); !errors.Is(err, exec.ErrFlattenRejected) {
+				t.Fatalf("partial flatten: %v", err)
+			}
+			if scenario.legacy {
+				cp, err := db.LoadPaper(venue)
+				if err != nil {
+					t.Fatal(err)
+				}
+				cp.DayCycle = nil
+				if _, err := db.CommitPaper(cp, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			paper = open()
+			acct = account()
+			unknownRealized := unknownClose || scenario.legacy
+			if acct.Paper.RealizedUnknown != unknownRealized || (!unknownRealized && acct.Paper.CycleRealized != 60) || acct.Paper.Realized != 180 {
+				t.Fatalf("account after restart: %+v", acct.Paper)
+			}
+			book(13, 13.01, 100)
+			if err := paper.Flatten(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			acct = account()
+			if acct.Paper.RealizedUnknown != unknownRealized || (!unknownRealized && acct.Paper.CycleRealized != 100) ||
+				acct.Paper.Realized != 300 || acct.Paper.Unrealized != 0 {
+				t.Fatalf("flat account: %+v", acct.Paper)
+			}
+			if err := paper.ResetBalance(t.Context(), 20_000); err != nil {
+				t.Fatal(err)
+			}
+			paper = open()
+			acct = account()
+			if acct.Paper.CycleRealized != 0 || acct.Paper.RealizedUnknown || acct.DayPnL != 0 || acct.DayPnLProvisional {
+				t.Fatalf("funded account: %+v, paper: %+v", acct, acct.Paper)
+			}
+		})
+	}
+}
+
 func TestStockPaperBookOnlySharesDepthAndResetClearsHistory(t *testing.T) {
 	ctx := t.Context()
 	clk := clock.NewFake(time.Date(2026, 12, 18, 15, 0, 0, 0, time.UTC))

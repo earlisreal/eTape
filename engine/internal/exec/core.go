@@ -931,6 +931,10 @@ func (c *Core) emitProjectedAccount(v VenueID) {
 func (c *Core) projectedAccount(v VenueID) AccountUpdate {
 	acct := c.state.Venue(v).Account
 	start, open, realized, day := c.cycles.account(v)
+	if paper := acct.Paper; paper != nil && paper.CycleStartMs != 0 {
+		return AccountUpdate{Account: acct, MasterArmed: c.state.MasterArmed,
+			CycleStartMs: paper.CycleStartMs, CycleRealized: paper.CycleRealized, DisplayDayPnL: acct.DayPnL}
+	}
 	if acct.Currency == "USDT" || acct.Currency == "VST" {
 		open, realized, day = acct.Realized, acct.Realized, acct.DayPnL
 	}

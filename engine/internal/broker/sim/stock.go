@@ -20,6 +20,7 @@ import (
 
 type StockStore interface {
 	LoadPaper(exec.VenueID) (exec.PaperCheckpoint, error)
+	QueryVenueFillsSince(context.Context, string, int64) ([]exec.FillRow, error)
 	CommitPaper(exec.PaperCheckpoint, []exec.Event) ([]int64, error)
 	ResetPaper(string, exec.PaperCheckpoint) error
 }
@@ -27,34 +28,35 @@ type StockStore interface {
 // Stock is the live-data paper broker. Its book and queue are observations
 // within the current market-data lease. Its account and fills are durable.
 type Stock struct {
-	committedPeriod          atomic.Pointer[string]
-	b                        *Broker
-	store                    StockStore
-	realistic                bool
-	period                   string
-	started, sequence, cycle int64
-	dayEquity                float64
-	dayUnknown               bool
-	savedMarks               map[string]exec.PaperMark
-	sides                    map[string]paperBook
-	working                  map[string]paperWorking
-	tape                     map[string]paperPrint
-	suspended                map[string]bool
-	pending                  []exec.BrokerEvent
-	wake                     chan struct{}
-	demand                   func(string, bool, bool)
-	coverage                 func(string) uint64
-	bookLoss                 func() uint64
-	demanded                 map[string]uint8
-	lastMarkSave             int64
-	trips                    map[string]exec.PaperTrip
-	closed                   []exec.ClosedTrade
-	marketHealthy            func() bool
-	restored                 map[string]bool
-	lastAccountPublish       int64
-	storageFailed            bool
-	lastStorageAttempt       int64
-	marksDirty               bool
+	committedPeriod    atomic.Pointer[string]
+	b                  *Broker
+	store              StockStore
+	realistic          bool
+	period             string
+	started, sequence  int64
+	dayEquity          float64
+	dayUnknown         bool
+	dayCycle           exec.CycleCheckpoint
+	savedMarks         map[string]exec.PaperMark
+	sides              map[string]paperBook
+	working            map[string]paperWorking
+	tape               map[string]paperPrint
+	suspended          map[string]bool
+	pending            []exec.BrokerEvent
+	wake               chan struct{}
+	demand             func(string, bool, bool)
+	coverage           func(string) uint64
+	bookLoss           func() uint64
+	demanded           map[string]uint8
+	lastMarkSave       int64
+	trips              map[string]exec.PaperTrip
+	closed             []exec.ClosedTrade
+	marketHealthy      func() bool
+	restored           map[string]bool
+	lastAccountPublish int64
+	storageFailed      bool
+	lastStorageAttempt int64
+	marksDirty         bool
 }
 
 type paperWorking struct {
@@ -112,7 +114,15 @@ func OpenStock(venue exec.VenueID, clk clock.Clock, cash float64, opts Options, 
 			canceled = append(canceled, exec.OrderCanceled{V: venue, OID: order.ID, Ts: s.b.now(), Reason: "simulator engine restarted"})
 		}
 		clear(s.b.orders)
-		s.refreshDay(true)
+		now := s.b.clk.Now()
+		if cp.DayCycle == nil && cp.CycleMs == session.TradingCycleStart(now).UnixMilli() {
+			fills, err := store.QueryVenueFillsSince(context.Background(), string(venue), max(cp.CycleMs, cp.StartedMs))
+			if err != nil {
+				return nil, err
+			}
+			s.dayCycle = *exec.RecoverPaperDay(cp, fills)
+		}
+		s.refreshDay(now, true)
 	}
 	s.revalue()
 	_, err = store.CommitPaper(s.checkpoint(), canceled)
@@ -127,18 +137,22 @@ func OpenStock(venue exec.VenueID, clk clock.Clock, cash float64, opts Options, 
 func (s *Stock) newPeriod(cash float64) exec.PaperCheckpoint {
 	b := s.b
 	period, now := rand.Text(), b.now()
+	cycle := session.TradingCycleStart(time.UnixMilli(now)).UnixMilli()
 	return exec.PaperCheckpoint{
 		Period: period, StartedMs: now,
-		CycleMs: session.TradingCycleStart(b.clk.Now()).UnixMilli(), DayEquity: cash,
+		CycleMs: cycle, DayEquity: cash,
+		DayCycle: &exec.CycleCheckpoint{Venue: b.venue, StartMs: cycle, Positions: map[string]exec.CyclePosition{}},
 		Account: exec.AccountSnapshot{Venue: b.venue, AvailableCash: cash, SodEquity: cash, Equity: cash,
 			BuyingPower: cash, TsMs: now, DayPnLSource: "simulator",
-			Paper: &exec.PaperAccount{Period: period, StartedMs: now, Funding: cash}},
+			Paper: &exec.PaperAccount{Period: period, StartedMs: now, Funding: cash, CycleStartMs: cycle}},
 	}
 }
 
 func (s *Stock) checkpoint() exec.PaperCheckpoint {
+	day := s.dayCycle
+	day.Positions = maps.Clone(day.Positions)
 	cp := exec.PaperCheckpoint{Period: s.period, StartedMs: s.started, Sequence: s.sequence,
-		CycleMs: s.cycle, DayEquity: s.dayEquity, DayUnknown: s.dayUnknown,
+		CycleMs: day.StartMs, DayEquity: s.dayEquity, DayUnknown: s.dayUnknown, DayCycle: &day,
 		Trips: maps.Clone(s.trips), Account: s.b.acct, Positions: s.b.positionsLocked(), Marks: maps.Clone(s.savedMarks)}
 	for _, order := range s.b.orders {
 		cp.Orders = append(cp.Orders, *order)
@@ -150,7 +164,10 @@ func (s *Stock) checkpoint() exec.PaperCheckpoint {
 func (s *Stock) restore(cp exec.PaperCheckpoint) {
 	b := s.b
 	s.period, s.started, s.sequence = cp.Period, cp.StartedMs, cp.Sequence
-	s.cycle, s.dayEquity, s.dayUnknown = cp.CycleMs, cp.DayEquity, cp.DayUnknown
+	s.dayEquity, s.dayUnknown = cp.DayEquity, cp.DayUnknown
+	if cp.DayCycle != nil {
+		s.dayCycle = *cp.DayCycle
+	}
 	b.acct = cp.Account
 	s.trips = cp.Trips
 	if s.trips == nil {
@@ -174,17 +191,21 @@ func (s *Stock) restore(cp exec.PaperCheckpoint) {
 	}
 }
 
-func (s *Stock) refreshDay(recovering bool) bool {
-	start := session.TradingCycleStart(s.b.clk.Now()).UnixMilli()
-	if s.cycle == start {
+func (s *Stock) refreshDay(now time.Time, recovering bool) bool {
+	start := session.TradingCycleStart(now).UnixMilli()
+	if s.dayCycle.StartMs == start {
 		return false
 	}
-	s.cycle, s.dayEquity, s.dayUnknown = start, s.b.acct.Equity, false
+	s.dayEquity, s.dayUnknown = s.b.acct.Equity, false
+	s.dayCycle = exec.CycleCheckpoint{Venue: s.b.venue, StartMs: start, Positions: map[string]exec.CyclePosition{}}
 	for symbol, p := range s.b.pos {
-		if p.Qty != 0 && (recovering || s.savedMarks[symbol].TsMs < start-120_000 || s.savedMarks[symbol].TsMs > start || s.tape[symbol].ts == 0) {
-			s.dayUnknown = true
-			break
+		if p.Qty == 0 {
+			continue
 		}
+		mark := s.savedMarks[symbol]
+		unknown := recovering || mark.Price <= 0 || mark.TsMs < start-120_000 || mark.TsMs > start || s.tape[symbol].ts == 0
+		s.dayUnknown = s.dayUnknown || unknown
+		s.dayCycle.Positions[symbol] = exec.CyclePosition{Qty: p.Qty, Basis: mark.Price, BasisUnknown: unknown}
 	}
 	return true
 }
@@ -214,7 +235,8 @@ func (s *Stock) revalue() {
 	slices.Sort(restored)
 	b.acct.Paper = &exec.PaperAccount{Restored: restored, Period: s.period, StartedMs: s.started, Funding: b.acct.SodEquity,
 		Total: b.acct.Equity - b.acct.SodEquity, Realized: b.acct.Realized,
-		Unrealized: b.acct.Equity - b.acct.SodEquity - b.acct.Realized, Valuation: valuation}
+		Unrealized: b.acct.Equity - b.acct.SodEquity - b.acct.Realized, Valuation: valuation,
+		CycleStartMs: s.dayCycle.StartMs, CycleRealized: s.dayCycle.Realized, RealizedUnknown: s.dayCycle.RealizedUnknown}
 	b.acct.DayPnL = b.acct.Equity - s.dayEquity
 	b.acct.DayPnLSource, b.acct.DayPnLProvisional = "simulator", s.dayUnknown
 }
@@ -396,7 +418,7 @@ func (s *Stock) SubmitOrder(ctx context.Context, req exec.OrderRequest) (exec.Or
 		return exec.OrderAck{}, errors.New("invalid simulator order")
 	}
 	before := s.before()
-	s.refreshDay(false)
+	s.refreshDay(b.clk.Now(), false)
 	o := &exec.Order{Venue: b.venue, ID: req.ClientOrderID, BrokerOrderID: req.ClientOrderID,
 		Symbol: req.Symbol, Side: req.Side, Type: req.Type, TIF: req.TIF, Session: orderSession(req.Session, b.clk.Now()),
 		Qty: req.Qty, LeavesQty: req.Qty, LimitPrice: req.LimitPrice, StopPrice: req.StopPrice,

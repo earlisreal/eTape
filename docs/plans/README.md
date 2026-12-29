@@ -9,6 +9,8 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Match stock Simulator Account P&L to stock brokers](2026-12-29-stock-simulator-account-pnl.md)
+
 - [Compact chart legends and Stock Info](2026-12-29-compact-chart-legends-and-stock-info.md)
 
 - [Compact stock Chart Risk Entry preview](2026-12-29-compact-chart-risk-entry-preview.md)

@@ -284,6 +284,9 @@ func mapAccountUpdate(u exec.AccountUpdate) wsmsg.AccountRow {
 	// Realized is eTape's close-to-close cycle ledger, retained after the
 	// position returns flat. Broker Day P&L remains the single account P&L field.
 	w.Realized, w.DayPnl, w.CycleStartMs, w.CycleRealized = u.CycleRealized, u.DisplayDayPnL, u.CycleStartMs, u.CycleRealized
+	if paper := u.Account.Paper; paper != nil {
+		w.RealizedUnknown = paper.RealizedUnknown
+	}
 	return w
 }
 

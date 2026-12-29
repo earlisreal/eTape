@@ -571,6 +571,7 @@ export interface AccountRow {
   availableCash: number /* float64 */;
   sodEquity: number /* float64 */;
   realized: number /* float64 */;
+  realizedUnknown?: boolean;
   dayPnl: number /* float64 */;
   dayPnlSource?: string;
   dayPnlProvisional?: boolean;

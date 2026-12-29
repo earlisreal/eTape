@@ -201,7 +201,11 @@ eligibility and deadlines. Timing and liquidity can produce partial fills.
 
 The SQLite writer commits the execution events, positions, trade records and
 account checkpoint together. The execution core folds confirmed events in
-transaction order. Account heartbeat updates stay in memory. A balance reset
+transaction order. The stock Simulator also checkpoints the close-to-close
+Realized ledger in that transaction. The scheduled NYSE close rebases carried
+shares to eligible Simulator marks for this ledger. An exit from an unknown
+basis makes that cycle's Realized unavailable, while Unrealized continues to
+use original average cost. Account heartbeat updates stay in memory. A balance reset
 clears the selected Simulator’s exposure and history in the transaction that
 funds a new account. The core rejects queued execution results for the former
 period and publishes the new account to connected windows. See the

@@ -421,6 +421,10 @@ func (b *Broker) SubmitOrder(_ context.Context, req exec.OrderRequest) (exec.Ord
 // later fill attempt (from another SetBook, etc.) can complete it. Caller
 // holds mu.
 func (b *Broker) fillLocked(o *exec.Order, qty, px float64) []exec.BrokerEvent {
+	return b.fillLockedAt(o, qty, px, b.now())
+}
+
+func (b *Broker) fillLockedAt(o *exec.Order, qty, px float64, at int64) []exec.BrokerEvent {
 	// AvgFillPrice is a running size-weighted average across every fill this
 	// order has received so far, not just this one — an order can now fill
 	// in multiple partial installments as the book changes.
@@ -428,7 +432,7 @@ func (b *Broker) fillLocked(o *exec.Order, qty, px float64) []exec.BrokerEvent {
 	o.AvgFillPrice = (o.AvgFillPrice*prevQty + px*qty) / (prevQty + qty)
 	o.ExecutedQty += qty
 	o.LeavesQty -= qty
-	o.UpdatedMs = b.now()
+	o.UpdatedMs = at
 	if o.LeavesQty <= 0 {
 		o.LeavesQty = 0
 		o.Status = exec.StatusFilled
@@ -485,7 +489,7 @@ func (b *Broker) fillLocked(o *exec.Order, qty, px float64) []exec.BrokerEvent {
 	b.acct.AvailableCash += cashSign(o.Side) * qty * px
 	b.recomputeAccountLocked()
 
-	fill := exec.Fill{Venue: b.venue, OrderID: o.ID, Symbol: o.Symbol, Side: o.Side, Qty: qty, Price: px, TsMs: b.now()}
+	fill := exec.Fill{Venue: b.venue, OrderID: o.ID, Symbol: o.Symbol, Side: o.Side, Qty: qty, Price: px, TsMs: at}
 	return []exec.BrokerEvent{
 		exec.OrderFilled{F: fill, CumQty: o.ExecutedQty, LeavesQty: o.LeavesQty, AvgPrice: o.AvgFillPrice},
 		exec.BrokerPositions{V: b.venue, Positions: b.positionsLocked()},

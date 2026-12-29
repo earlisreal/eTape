@@ -415,7 +415,9 @@ uses eligible Time & Sales prints to estimate how much volume trades ahead of
 resting limits. The estimate uses aggregate depth and can differ from a broker
 fill. Open Orders shows the estimated shares ahead and data waits.
 
-The Account panel shows **Total P&L** since funding or reset and **Day P&L**.
+The Account panel shows **Day P&L**, **Unrealized**, and **Realized**.
+Day P&L and Realized start a new cycle at the scheduled regular-session close.
+Unrealized tracks open positions from their average entry price.
 Cash, positions, average cost, and executions survive restart. Working Simulator
 orders are canceled at startup, so review protection on any restored position.
 **Trade History**, **Fills**, and **Export** show activity since funding or
