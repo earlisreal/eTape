@@ -124,6 +124,7 @@ export function useResizableColumns(
   tableRef: RefCallback<HTMLTableElement>;
   widths: ColumnWidths;
   totalWidth: number;
+  resetWidths: () => void;
   startResize: (column: string, event: MouseEvent<HTMLSpanElement>) => void;
   autoFit: (column: string) => void;
   onKeyDown: (column: string, event: KeyboardEvent<HTMLSpanElement>) => void;
@@ -234,6 +235,13 @@ export function useResizableColumns(
     tableRef,
     widths,
     totalWidth: Math.round(columns.reduce((sum, column) => sum + (widths[column.col] ?? column.defaultWidth), 0)),
+    resetWidths: () => {
+      cleanupRef.current?.(false);
+      const defaults = readWidths({}, settingsKey, allColumns);
+      baseWidthsRef.current = defaults;
+      setBaseWidths(defaults);
+      setPreserveOverflow(false);
+    },
     startResize,
     autoFit,
     onKeyDown,

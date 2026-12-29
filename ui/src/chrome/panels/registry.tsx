@@ -183,6 +183,7 @@ export const PANELS: Record<string, PanelDef> = {
     glyph: "%",
     description: "Browse recorded stock Scanner hits",
     symbolBearing: false,
+    headerActions: true,
   },
   "crypto-scanner": {
     component: CryptoListPanel,

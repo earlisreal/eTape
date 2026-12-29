@@ -41,6 +41,23 @@ function makeOrderConfig(templates: ActionTemplate[], activeVenue = "alpaca"): O
 }
 
 describe("backup: buildExport / parseImport round-trip", () => {
+  it("carries each Scanner History column layout with its panel", () => {
+    const workspace = makeWorkspace("main", ["chart", "custom-history", "default-history"]);
+    workspace.panels[0].settings.timeframe = "5m";
+    const custom = {
+      scannerHistoryColumnOrder: ["symbol", "time"],
+      scannerHistoryColumnWidths: { symbol: 112, time: 80 },
+    };
+    workspace.panels[1] = { id: "custom-history", panelId: "scanner-history", group: null,
+      settings: { ...custom, scannerHistoryPanelId: "local-scanner" } };
+    workspace.panels[2] = { id: "default-history", panelId: "scanner-history", group: null, settings: {} };
+    const exported = buildExport({ layout: true, hotkeys: false }, { workspace, orderConfig: makeOrderConfig([]) });
+    const parsed = parseImport(JSON.stringify(exported));
+    if (!parsed.ok || !parsed.data.layout) throw new Error("Expected the exported layout");
+    const imported = prepareImportedWorkspace(parsed.data.layout, "destination");
+    expect(imported.panels.map((panel) => panel.settings)).toEqual([{ timeframe: "5m" }, custom, {}]);
+  });
+
   it("round-trips through JSON.stringify + parseImport", () => {
     const workspace = makeWorkspace("main");
     const orderConfig = makeOrderConfig([makeTemplate("t1", "Ctrl+1")]);

@@ -70,6 +70,9 @@ const ASSET_SIZE_FMT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 8
 const ET_TIME_FMT = new Intl.DateTimeFormat("en-US", {
   hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "America/New_York",
 });
+const ET_MINUTE_FMT = new Intl.DateTimeFormat("en-US", {
+  hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/New_York",
+});
 const ET_DATE_TIME_FMT = new Intl.DateTimeFormat("en-US", {
   year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit",
   hourCycle: "h23", timeZone: "America/New_York",
@@ -92,8 +95,8 @@ export function formatMarketSize(size: number, symbol: string): string {
 // occasionally malformed/missing publish timestamp, which used to degrade to
 // literal "Invalid Date" text and now crashed the panel). formatTime
 // preserves the old, non-throwing fallback for both callers below.
-function formatTime(d: Date): string {
-  return Number.isNaN(d.getTime()) ? "Invalid Date" : ET_TIME_FMT.format(d);
+function formatTime(d: Date, formatter = ET_TIME_FMT): string {
+  return Number.isNaN(d.getTime()) ? "Invalid Date" : formatter.format(d);
 }
 
 /** Exchange timestamp (ISO string) → ET wall-clock HH:MM:SS for tape rows. */
@@ -105,6 +108,10 @@ export function formatTapeTime(ts: string): string {
  * numbers (unlike formatTapeTime's ISO-string tape timestamps). */
 export function formatClock(ms: number): string {
   return formatTime(new Date(ms));
+}
+
+export function formatClockMinute(ms: number): string {
+  return formatTime(new Date(ms), ET_MINUTE_FMT);
 }
 
 /** ET MM/DD HH:MM:SS; supplying todayMs omits the date on that ET calendar day. */

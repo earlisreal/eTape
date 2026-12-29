@@ -149,6 +149,16 @@ row or press Enter on it to load its symbol into the panel's Link Group and
 clear the symbol's current amber highlight in the selected Scanner. Opening
 a row from an earlier date also clears the current highlight. Single-click
 selects the History row. A fresh hit can highlight the symbol again.
+
+**Time (ET)** displays hours and minutes. Hover over a hit time for the exact
+time including seconds. Drag a column header to move it, or use **Alt + Left**
+and **Alt + Right** while its label has focus. Drag the right edge to resize,
+use the arrow keys while the edge has focus, or double-click the edge to
+auto-fit. Hold a header drag near either side of the table to scroll to
+off-screen columns. The workspace saves the layout for each History panel.
+Open the panel's settings gear and choose **Reset columns** to restore its
+default order and widths.
+
 Active Scanners record independently of this panel and sound settings.
 Startup and filter changes seed the board silently. Local history covers
 30 trading days and includes removed Scanners until their hits expire.
