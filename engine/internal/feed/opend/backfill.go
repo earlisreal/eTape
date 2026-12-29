@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/earlisreal/eTape/engine/internal/feed"
+	"github.com/earlisreal/eTape/engine/internal/feed/opend/pb/common"
 	"github.com/earlisreal/eTape/engine/internal/feed/opend/pb/qotcommon"
 	"github.com/earlisreal/eTape/engine/internal/feed/opend/pb/qotgetbasicqot"
 	"github.com/earlisreal/eTape/engine/internal/feed/opend/pb/qotgetkl"
@@ -41,7 +43,8 @@ const maxHistoryPages = 40
 // get_rt_ticker ~30 ms, get_order_book ~2.5 ms — all quota-free local-cache
 // reads — plus the quota-spending Qot_RequestHistoryKL.
 type backfill struct {
-	rpc rpc
+	rpc           rpc
+	overnightData bool
 }
 
 func newBackfill(r rpc) *backfill { return &backfill{rpc: r} }
@@ -270,6 +273,13 @@ func (b *backfill) historyBars(ctx context.Context, symbol string, res feed.Reso
 		}
 		if extended {
 			c2s.ExtendedTime = proto.Bool(true)
+			if b.overnightData && supportsAllQuoteSessions(b.rpc) && sec.GetMarket() == int32(qotcommon.QotMarket_QotMarket_US_Security) {
+				c2s.Session = proto.Int32(int32(common.Session_Session_ALL))
+				// ALL returns calendar-date pages. Callers clip to the requested
+				// interval after normalizing OpenD's minute-end timestamps.
+				c2s.BeginTime = proto.String(from.In(session.Loc()).Format(time.DateOnly))
+				c2s.EndTime = proto.String(to.In(session.Loc()).Format(time.DateOnly))
+			}
 		}
 		if nextKey != nil {
 			c2s.NextReqKey = nextKey
@@ -285,11 +295,23 @@ func (b *backfill) historyBars(ctx context.Context, symbol string, res feed.Reso
 		if resp.GetRetType() != 0 {
 			return nil, retErr(ProtoQotRequestHistoryKL, resp.GetRetType(), resp.GetRetMsg())
 		}
-		pageBars, err := decodeKLines(symbol, resp.GetS2C().GetKlList(), res)
+		lines := resp.GetS2C().GetKlList()
+		if c2s.Session != nil {
+			lines = slices.DeleteFunc(lines, func(line *qotcommon.KLine) bool { return line.GetIsBlank() })
+		}
+		pageBars, err := decodeKLines(symbol, lines, res)
 		if err != nil {
 			return nil, err
 		}
-		bars = append(bars, pageBars...)
+		if c2s.Session == nil {
+			bars = append(bars, pageBars...)
+		} else {
+			for _, bar := range pageBars {
+				if bar.BucketMs >= from.UnixMilli() && bar.BucketMs <= to.UnixMilli() {
+					bars = append(bars, bar)
+				}
+			}
+		}
 		nextKey = resp.GetS2C().GetNextReqKey()
 		if len(nextKey) == 0 {
 			return bars, nil

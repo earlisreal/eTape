@@ -227,7 +227,12 @@ func (p *Poller) checkRefreshCandidate(symbol string, candidate refreshCandidate
 	}
 	rankLast, rankChange := item.Last, item.ChangePct
 	item = applyScannerSnapshot(item, snap, phase, poolDay)
-	if at := snapshotObservationTime(snap.basic); !at.IsZero() && (at.After(snap.at) || session.PhaseAt(at) != phase || session.PoolDay(at) != poolDay) {
+	at := snapshotObservationTime(snap.basic)
+	stale := !at.IsZero() && (at.After(snap.at) || session.PhaseAt(at) != phase || session.PoolDay(at) != poolDay)
+	if phase == session.Overnight {
+		stale = !overnightSnapshotCurrent(snap.basic, snap.at, poolDay)
+	}
+	if stale {
 		if phase != session.RTH {
 			item.Last, item.ChangePct = rankLast, rankChange
 		}

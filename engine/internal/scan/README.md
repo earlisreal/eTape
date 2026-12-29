@@ -47,6 +47,12 @@ Scanner price filters use the same session-aware provider price published in the
 
 Session Volume is published as a nullable sortable row field and remains independent of the Scanner Panel's per-panel column visibility/order settings. Hidden columns do not disable their filters.
 
+OpenD updates the overnight block while the base snapshot can still carry the
+preceding regular close's timestamp. Overnight Session Volume and turnover
+use the nested fields when the snapshot was received in the active overnight
+cycle and the base timestamp belongs to that cycle or its preceding regular
+session. An absent or stale block can use the current overnight rank fallback.
+
 **TPM** (trades per minute) counts distinct timely execution reports during the
 last 60 completed seconds, sampled each second from existing US ticker
 subscriptions. Trades stamped up to 10 seconds ahead of the engine's current

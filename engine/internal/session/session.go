@@ -90,25 +90,29 @@ func (p Phase) String() string {
 	return "closed"
 }
 
-// PhaseAt classifies t against the offline NYSE calendar.
+// PhaseAt classifies the stock/ATS schedule around the NYSE calendar.
+// The exchange/SIP night session opens an hour after the ATS session.
 func PhaseAt(t time.Time) Phase {
 	et := t.In(loc)
+	s := wallSecs(et)
+	if s >= 20*3600 && IsTradingDay(et.AddDate(0, 0, 1)) {
+		return Overnight
+	}
 	sched := Schedule(et)
 	if !sched.TradingDay {
 		return Closed
 	}
-	s := wallSecs(et)
 	closeSecs := wallSecs(sched.Close)
 	dataCloseSecs := wallSecs(sched.DataClose)
 	switch {
+	case s < 4*3600:
+		return Overnight
 	case s >= 4*3600 && s < AnchorSecsDefault:
 		return PreMarket
 	case s >= AnchorSecsDefault && s < closeSecs:
 		return RTH
 	case s >= closeSecs && s < dataCloseSecs:
 		return PostMarket
-	case s >= dataCloseSecs || s < 4*3600:
-		return Overnight
 	}
 	return Closed
 }

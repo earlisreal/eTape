@@ -44,6 +44,8 @@ import (
 var (
 	errFlattenUnsupported      = errors.New("moomoo: flatten unsupported (no native close-all)")
 	errResetBalanceUnsupported = errors.New("moomoo: reset balance unsupported")
+	errOvernightPaper          = errors.New("moomoo paper does not support overnight orders")
+	errOvernightOrder          = errors.New("moomoo overnight orders require a DAY limit")
 )
 
 // Config configures a moomoo Adapter. Addr is the SAME OpenD host:port the feed
@@ -245,7 +247,7 @@ func (a *Adapter) VenueInstrumentEligibility(ctx context.Context, symbol string)
 // session) support, but no native flatten-all (FlattenAll false: moomoo has no
 // close-all-positions primitive, unlike Alpaca's DELETE /v2/positions).
 func (a *Adapter) Capabilities() exec.Capabilities {
-	return exec.Capabilities{NativeReplace: true, FlattenAll: false, OvernightSession: true, CalculatedDayPnL: true}
+	return exec.Capabilities{NativeReplace: true, FlattenAll: false, OvernightSession: a.tc.env == "live", CalculatedDayPnL: true}
 }
 
 // ProbeRTT times a lightweight, read-only, side-effect-free round trip
@@ -275,6 +277,10 @@ func (a *Adapter) SubmitOrder(ctx context.Context, req exec.OrderRequest) (exec.
 		return exec.OrderAck{}, err
 	}
 	orderID, err := a.tc.placeOrder(ctx, req, req.ClientOrderID)
+	if errors.Is(err, errOvernightPaper) || errors.Is(err, errOvernightOrder) {
+		a.emit(exec.OrderRejected{V: a.venue, OID: req.ClientOrderID, Reason: err.Error(), Ts: a.now()})
+		return exec.OrderAck{OrderID: req.ClientOrderID, Accepted: false, Message: err.Error()}, nil
+	}
 	if err != nil {
 		ord, found, probeErr := a.tc.orderByRemark(ctx, req.ClientOrderID, true)
 		switch {

@@ -138,7 +138,7 @@ describe("latestEligibleCountdownBar", () => {
   it("rejects previous-day, closed-session, malformed, and non-finite price bars", () => {
     const bars = [
       bar("2026-07-08T19:59:50.000Z", 98),
-      bar("2026-07-09T03:00:00.000Z", 99),
+      bar("2026-07-08T23:00:00.000Z", 99),
       { ...bar("invalid", 100), bucketStart: "invalid" },
       { ...bar("2026-07-09T13:31:00.000Z", 101), c: Number.NaN },
     ];

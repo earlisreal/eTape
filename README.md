@@ -91,7 +91,7 @@ and the broker of your choice for execution, and everything else is free and ope
 - Drawing tools — horizontal line, trend line, extended line, rectangle — with
   per-tool color/width/style memory
 - Live fill markers (buy/sell diamonds) and fill sounds
-- Extended-hours (pre-market / after-hours) data support
+- Pre-market, after-hours, and overnight U.S. stock data
 
 **Order flow**
 - Level 2 DOM ladder with full order-book depth
@@ -214,6 +214,17 @@ See the [order book depth plan](docs/plans/2026-12-01-order-book-depth-pricing.m
 for trigger-time pricing and fallback behavior.
 
 ## Live market data: moomoo OpenD
+
+During an eligible U.S. stock overnight session, the top bar shows **OVERNIGHT**.
+Open a symbol such as AAPL in Chart, Time & Sales, and the DOM to see live
+trades, candles, and book updates from OpenD. The stock calendar opens overnight
+at 8 p.m. ET when the following date is a trading day. Exchange and SIP coverage
+opens at 9 p.m. ET. Use a current OpenD with U.S. overnight quote permission.
+
+All-session trades and minute bars are enabled by default when `[feed].extended_time`
+is enabled. To keep the pre/post-only OpenD feed, set `overnight_data = false`
+in `[feed]` in `~/.eTape/config.toml` and restart eTape. The startup log reports
+an unsupported OpenD version or a provider rejection followed by fallback.
 
 eTape's live market data comes from **moomoo OpenD**, the local gateway that ships with
 moomoo's [OpenAPI](https://openapi.moomoo.com/) program. One-time setup:

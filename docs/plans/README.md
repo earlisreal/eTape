@@ -6,9 +6,10 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 - [One-second U.S. stock charts](2026-12-26-one-second-stock-charts.md)
 - [Move a protective stop with a modifier and chart click](2026-12-16-chart-protective-stop-move.md)
-- [U.S. stock overnight trading](2026-12-05-us-stock-overnight-trading.md)
 
 Implemented:
+
+- [U.S. stock overnight trading](2026-12-05-us-stock-overnight-trading.md)
 
 - [Put Turnover beside Volume in stock chart legends](2026-12-29-chart-legend-turnover-layout.md)
 

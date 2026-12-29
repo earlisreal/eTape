@@ -12,6 +12,7 @@ import (
 
 	"github.com/earlisreal/eTape/engine/internal/clock"
 	"github.com/earlisreal/eTape/engine/internal/feed"
+	"github.com/earlisreal/eTape/engine/internal/feed/opend/pb/common"
 	"github.com/earlisreal/eTape/engine/internal/feed/opend/pb/qotsub"
 )
 
@@ -26,14 +27,15 @@ func testBarDemand(id, symbol string) feed.Demand {
 // one of the named bare codes — modeling a real batch where only some
 // symbols (e.g. OTC codes) are rejected.
 type fakeRPC struct {
-	mu       sync.Mutex
-	calls    []*qotsub.C2S
-	failNext int   // remaining calls to fail with a transport error
-	retType  int32 // non-zero RetType to return instead of success
-	retMsg   string
-	failSyms map[string]bool // bare codes (no "US." prefix) that force retType!=0
-	entered  chan struct{}
-	release  <-chan struct{}
+	mu              sync.Mutex
+	calls           []*qotsub.C2S
+	failNext        int   // remaining calls to fail with a transport error
+	retType         int32 // non-zero RetType to return instead of success
+	retMsg          string
+	rejectOvernight bool
+	failSyms        map[string]bool // bare codes (no "US." prefix) that force retType!=0
+	entered         chan struct{}
+	release         <-chan struct{}
 }
 
 func (f *fakeRPC) Request(_ context.Context, protoID uint32, req proto.Message) (Frame, error) {
@@ -49,6 +51,9 @@ func (f *fakeRPC) Request(_ context.Context, protoID uint32, req proto.Message) 
 	}
 	retType := f.retType
 	retMsg := f.retMsg
+	if f.rejectOvernight && c2s.Session != nil {
+		retType, retMsg = 1, "no permission for overnight quotes"
+	}
 	for _, sec := range c2s.GetSecurityList() {
 		if f.failSyms[sec.GetCode()] && retType == 0 {
 			retType = 1
@@ -67,6 +72,35 @@ func (f *fakeRPC) Request(_ context.Context, protoID uint32, req proto.Message) 
 	}
 	body, _ := proto.Marshal(&qotsub.Response{RetType: proto.Int32(retType), RetMsg: proto.String(retMsg), S2C: &qotsub.S2C{}})
 	return Frame{ProtoID: ProtoQotSub, Body: body}, nil
+}
+
+func TestOvernightSubscriptionsAreScopedAndFallBack(t *testing.T) {
+	for _, rejected := range []bool{false, true} {
+		rpc := &fakeRPC{rejectOvernight: rejected}
+		manager := newSubManager(rpc, clock.NewFake(time.Now()), subOptions{ExtendedTime: true, OvernightData: true})
+		groups := manager.subscriptionGroups([]subKey{
+			{Symbol: "US.AAPL", Sub: feed.SubTicker}, {Symbol: "US.AAPL", Sub: feed.SubKL1m},
+			{Symbol: "US.AAPL", Sub: feed.SubKLDay}, {Symbol: "US.AAPL", Sub: feed.SubBook},
+			{Symbol: "HK.00700", Sub: feed.SubTicker},
+		})
+		for _, group := range groups {
+			if err := manager.qotSub(context.Background(), group.symbols, group.subs, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := 3
+		if rejected {
+			want++
+		}
+		if len(rpc.calls) != want || rpc.calls[0].GetSession() != int32(common.Session_Session_ALL) || len(rpc.calls[0].GetSubTypeList()) != 2 {
+			t.Fatalf("unexpected subscription calls: %v", rpc.calls)
+		}
+		for _, call := range rpc.calls[1:] {
+			if call.Session != nil || !call.GetExtendedTime() {
+				t.Fatalf("unexpected session on standard request: %v", call)
+			}
+		}
+	}
 }
 
 func TestQuotaRefreshWaitsForReservedSubscriptions(t *testing.T) {

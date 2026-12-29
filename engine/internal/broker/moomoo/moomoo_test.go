@@ -204,7 +204,7 @@ func installStdResponders(m *mockTrdOpenD, env string, mo *mutableOrders) {
 // ---- Capabilities / unsupported ---------------------------------------------
 
 func TestAdapter_Capabilities(t *testing.T) {
-	a, err := New(Config{Venue: testVenue, Addr: "127.0.0.1:0"})
+	a, err := New(Config{Venue: testVenue, Addr: "127.0.0.1:0", Env: "live"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +226,23 @@ func TestNew_MissingVenue(t *testing.T) {
 	}
 }
 
+func TestAdapterRejectsOvernightOnPaperWithoutSendingAnOrder(t *testing.T) {
+	a, err := New(Config{Venue: testVenue, Env: "paper"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Capabilities().OvernightSession {
+		t.Fatal("paper venue advertised overnight")
+	}
+	ack, err := a.SubmitOrder(context.Background(), exec.OrderRequest{
+		Venue: testVenue, Symbol: "US.AAPL", Side: exec.SideBuy, Type: exec.TypeLimit,
+		TIF: exec.TIFDay, Qty: 1, LimitPrice: 100, ClientOrderID: "overnight-paper", Session: exec.SessionOvernight,
+	})
+	if err != nil || ack.Accepted || ack.Message != errOvernightPaper.Error() {
+		t.Fatalf("overnight paper submit = %+v, %v", ack, err)
+	}
+}
+
 // ---- SubmitOrder ------------------------------------------------------------
 
 func TestAdapter_SubmitOrder_Success(t *testing.T) {
@@ -235,7 +252,7 @@ func TestAdapter_SubmitOrder_Success(t *testing.T) {
 
 	req := exec.OrderRequest{
 		Venue: testVenue, Symbol: "US.AAPL", Side: exec.SideBuy, Type: exec.TypeLimit,
-		TIF: exec.TIFDay, Qty: 10, LimitPrice: 123.45, ClientOrderID: "clientOrder-1",
+		TIF: exec.TIFDay, Qty: 10, LimitPrice: 123.45, Session: exec.SessionRTH, ClientOrderID: "clientOrder-1",
 	}
 	ack, err := a.SubmitOrder(context.Background(), req)
 	if err != nil {
@@ -274,7 +291,7 @@ func TestAdapter_SubmitOrder_AmbiguityProbeLandsAnyway(t *testing.T) {
 	})
 	a := dialAdapter(t, m, "paper")
 
-	req := exec.OrderRequest{Venue: testVenue, Symbol: "US.AAPL", Side: exec.SideBuy, Type: exec.TypeMarket, TIF: exec.TIFDay, Qty: 10, ClientOrderID: "amb-oid"}
+	req := exec.OrderRequest{Venue: testVenue, Symbol: "US.AAPL", Side: exec.SideBuy, Type: exec.TypeMarket, TIF: exec.TIFDay, Qty: 10, ClientOrderID: "amb-oid", Session: exec.SessionRTH}
 	ack, err := a.SubmitOrder(context.Background(), req)
 	if err != nil {
 		t.Fatalf("SubmitOrder (ambiguity-lands): %v", err)
@@ -305,7 +322,7 @@ func TestAdapter_SubmitOrder_ConfirmedReject(t *testing.T) {
 	})
 	a := dialAdapter(t, m, "paper")
 
-	req := exec.OrderRequest{Venue: testVenue, Symbol: "US.AAPL", Side: exec.SideBuy, Type: exec.TypeMarket, TIF: exec.TIFDay, Qty: 10, ClientOrderID: "rej-oid"}
+	req := exec.OrderRequest{Venue: testVenue, Symbol: "US.AAPL", Side: exec.SideBuy, Type: exec.TypeMarket, TIF: exec.TIFDay, Qty: 10, ClientOrderID: "rej-oid", Session: exec.SessionRTH}
 	ack, err := a.SubmitOrder(context.Background(), req)
 	if err != nil {
 		t.Fatalf("SubmitOrder (reject) returned transport error, want nil with Accepted=false: %v", err)

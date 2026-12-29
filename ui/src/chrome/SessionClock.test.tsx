@@ -39,17 +39,17 @@ describe("SessionClock", () => {
 
   it("counts to PRE before the trading day", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-09T06:00:00Z")); // 02:00 EDT -> before pre-market, closed
+    vi.setSystemTime(new Date("2026-07-09T06:00:00Z")); // 02:00 EDT -> overnight
     render(<ThemeProvider><SessionClock /></ThemeProvider>);
-    expect(screen.getByTestId("session-clock").textContent).toContain("PRE in 02:00:00");
+    expect(screen.getByTestId("session-clock").textContent).toContain("OVERNIGHT · PRE in 02:00:00");
     vi.useRealTimers();
   });
 
   it("uses day formatting for a weekend wait", () => {
     vi.useFakeTimers();
-    vi.setSystemTime(new Date("2026-07-11T01:00:00Z")); // Friday 21:00 EDT -> Monday PRE
+    vi.setSystemTime(new Date("2026-07-11T01:00:00Z")); // Friday 21:00 EDT -> Sunday overnight
     render(<ThemeProvider><SessionClock /></ThemeProvider>);
-    expect(screen.getByTestId("session-clock").textContent).toContain("PRE in 2d 07:00:00");
+    expect(screen.getByTestId("session-clock").textContent).toContain("OVERNIGHT in 1d 23:00:00");
     vi.useRealTimers();
   });
 

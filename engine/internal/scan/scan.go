@@ -767,11 +767,41 @@ func mergeRankItems(items []rankItem, all map[string]rankItem) {
 	}
 }
 
-func snapshotTurnover(basic *snappb.SnapshotBasicData, phase session.Phase, poolDay int64) *float64 {
+// OpenD leaves the base snapshot at the last regular close while the nested
+// overnight fields update. The block has no timestamp of its own. Require
+// a response received in the active overnight cycle and evidence that its
+// base belongs to that cycle's preceding regular session.
+func overnightSnapshotCurrent(basic *snappb.SnapshotBasicData, received time.Time, poolDay int64) bool {
+	if basic.GetOvernight() == nil || session.PhaseAt(received) != session.Overnight || session.PoolDay(received) != poolDay {
+		return false
+	}
+	observed := snapshotObservationTime(basic)
+	if observed.IsZero() || observed.After(received) {
+		return false
+	}
+	if session.PhaseAt(observed) == session.Overnight && session.PoolDay(observed) == poolDay {
+		return true
+	}
+	base := session.Schedule(time.Unix(poolDay, 0))
+	if !base.TradingDay {
+		base = session.Schedule(session.PreviousTradingDay(base.Date))
+	}
+	return !observed.Before(base.Close) && !observed.After(base.DataClose)
+}
+
+func snapshotMetricObserved(basic *snappb.SnapshotBasicData, phase session.Phase, poolDay int64, received time.Time) bool {
+	if phase == session.Overnight {
+		return overnightSnapshotCurrent(basic, received, poolDay)
+	}
+	observed := snapshotTimestamp(basic)
+	return observed.IsZero() || (session.PhaseAt(observed) == phase && session.PoolDay(observed) == poolDay)
+}
+
+func snapshotTurnover(basic *snappb.SnapshotBasicData, phase session.Phase, poolDay int64, received time.Time) *float64 {
 	if basic == nil {
 		return nil
 	}
-	if observed := snapshotTimestamp(basic); !observed.IsZero() && (session.PhaseAt(observed) != phase || session.PoolDay(observed) != poolDay) {
+	if !snapshotMetricObserved(basic, phase, poolDay, received) {
 		return nil
 	}
 	var value *float64
@@ -794,11 +824,11 @@ func snapshotTurnover(basic *snappb.SnapshotBasicData, phase session.Phase, pool
 	return validTurnover(value)
 }
 
-func snapshotSessionVolume(basic *snappb.SnapshotBasicData, phase session.Phase, poolDay int64) *int64 {
+func snapshotSessionVolume(basic *snappb.SnapshotBasicData, phase session.Phase, poolDay int64, received time.Time) *int64 {
 	if basic == nil {
 		return nil
 	}
-	if observed := snapshotTimestamp(basic); !observed.IsZero() && (session.PhaseAt(observed) != phase || session.PoolDay(observed) != poolDay) {
+	if !snapshotMetricObserved(basic, phase, poolDay, received) {
 		return nil
 	}
 	var value *int64
@@ -1793,7 +1823,9 @@ func applyScannerSnapshot(it rankItem, snapshot scannerSnapshot, phase session.P
 		case session.PostMarket:
 			extended = basic.GetAfterMarket()
 		case session.Overnight:
-			extended = basic.GetOvernight()
+			if overnightSnapshotCurrent(basic, snapshotAt, poolDay) {
+				extended = basic.GetOvernight()
+			}
 		default:
 			extended = basic.GetPreMarket()
 		}
@@ -1803,12 +1835,12 @@ func applyScannerSnapshot(it rankItem, snapshot scannerSnapshot, phase session.P
 			it.ChangePct = extended.GetChangeRate()
 		}
 	}
-	if turnover := snapshotTurnover(basic, phase, poolDay); turnover != nil {
+	if turnover := snapshotTurnover(basic, phase, poolDay, snapshotAt); turnover != nil {
 		it.Turnover = turnover
 		it.turnoverPhase = phase
 		it.turnoverPoolDay = poolDay
 	}
-	if sessionVolume := snapshotSessionVolume(basic, phase, poolDay); sessionVolume != nil {
+	if sessionVolume := snapshotSessionVolume(basic, phase, poolDay, snapshotAt); sessionVolume != nil {
 		it.sessionVolume = sessionVolume
 		it.sessionVolumePhase = phase
 		it.sessionVolumePoolDay = poolDay

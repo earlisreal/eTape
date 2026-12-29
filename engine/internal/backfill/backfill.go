@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -114,10 +115,11 @@ func seedUnlessCanceled(ctx context.Context, bars []feed.Bar, seed func([]feed.B
 
 // Config sizes the orchestrator. Zero fields get defaults in New.
 type Config struct {
-	TenSecondDays int
-	IntradayDays  int
-	DailyYears    int
-	Concurrency   int
+	OvernightHistory HistFetcher // focused overnight minutes from OpenD
+	TenSecondDays    int
+	IntradayDays     int
+	DailyYears       int
+	Concurrency      int
 }
 
 // Orchestrator runs the per-symbol backfill sequence over ordered provider
@@ -260,6 +262,7 @@ func (o *Orchestrator) PrepareChart(ctx context.Context, symbol string) (bool, e
 		return false, ctx.Err()
 	}
 	savedDaily, savedMinutes, savedSeconds := len(daily), len(bars1m), len(bars10s)
+	savedMinuteBars := bars1m
 	coreStarted := time.Now()
 	publishedSaved := o.tail != nil && savedDaily+savedMinutes+savedSeconds != 0
 	if publishedSaved {
@@ -309,6 +312,10 @@ func (o *Orchestrator) PrepareChart(ctx context.Context, symbol string) (bool, e
 	} else if len(daily)+len(bars1m) != 0 {
 		o.seeder.RefreshChartHistory(symbol, daily, bars1m)
 	}
+	if repair := o.repairOvernightMinutes(ctx, symbol, now, savedMinuteBars, cached1m.bars); len(repair) != 0 && ctx.Err() == nil {
+		o.archiveChartCache(symbol, "1m", repair)
+		o.seeder.RefreshChartHistory(symbol, nil, repair)
+	}
 	coreSeedDuration += time.Since(coreStarted)
 	total := time.Since(started)
 	slog.Debug("chart history prepared", "symbol", symbol,
@@ -330,6 +337,51 @@ func (o *Orchestrator) PrepareChart(ctx context.Context, symbol string) (bool, e
 			"total", total.Round(time.Millisecond))
 	}
 	return cached1m.err != nil && len(o.intraday) > 0 || cachedDaily.err != nil && len(o.daily) > 0, nil
+}
+
+// The existing archive coverage can describe a SIP-only or pre/post-only
+// range. Inspect the recent overnight buckets separately and fill only gaps.
+func (o *Orchestrator) repairOvernightMinutes(ctx context.Context, symbol string, now time.Time, saved, cached []feed.Bar) []feed.Bar {
+	if o.cfg.OvernightHistory == nil || !strings.HasPrefix(symbol, "US.") {
+		return nil
+	}
+	start, end := session.RecentOvernight(now)
+	if floor := intradayFrom(now, o.cfg.IntradayDays); floor.After(start) {
+		start = floor
+	}
+	if end.After(now) {
+		end = now.Truncate(time.Minute)
+	}
+	if !start.Before(end) {
+		return nil
+	}
+	fromMs, toMs := start.UnixMilli(), end.UnixMilli()-1
+	seen := make(map[int64]bool)
+	for _, list := range [][]feed.Bar{saved, cached} {
+		for _, bar := range list {
+			if bar.BucketMs >= fromMs && bar.BucketMs <= toMs {
+				seen[bar.BucketMs] = true
+			}
+		}
+	}
+	if len(seen) >= int(end.Sub(start)/time.Minute) {
+		return nil
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, focusedCacheTimeout)
+	defer cancel()
+	bars, err := o.cfg.OvernightHistory.Intraday1m(fetchCtx, symbol, start, end)
+	if err != nil {
+		slog.Debug("OpenD overnight history unavailable", "symbol", symbol, "err", err)
+		return nil
+	}
+	var repair []feed.Bar
+	for _, bar := range bars {
+		if bar.BucketMs >= fromMs && bar.BucketMs <= toMs && !seen[bar.BucketMs] && bar.C > 0 {
+			repair = append(repair, bar)
+			seen[bar.BucketMs] = true
+		}
+	}
+	return repair
 }
 
 func (o *Orchestrator) archiveChartCache(symbol, timeframe string, bars []feed.Bar) {

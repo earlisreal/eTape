@@ -31,6 +31,7 @@ func (o OpenD) Addr() string { return net.JoinHostPort(o.Host, strconv.Itoa(o.Po
 // Feed configures the market-data feed adapter.
 type Feed struct {
 	ExtendedTime        bool `toml:"extended_time"`
+	OvernightData       bool `toml:"overnight_data"`
 	UnsubHysteresisSecs int  `toml:"unsub_hysteresis_secs"`
 	// QuotaSlots is the local admission cap; keep it at or below OpenD entitlement.
 	QuotaSlots int `toml:"quota_slots"`
@@ -244,7 +245,7 @@ func Default() Config {
 	return Config{
 		TickRecording: TickRecording{Enabled: true, RetentionDays: 30, MaxBytes: 10 << 30, MinFreeBytes: 2 << 30},
 		OpenD:         OpenD{Host: "127.0.0.1", Port: 11111},
-		Feed: Feed{ExtendedTime: true, UnsubHysteresisSecs: 300, QuotaSlots: 300,
+		Feed: Feed{ExtendedTime: true, OvernightData: true, UnsubHysteresisSecs: 300, QuotaSlots: 300,
 			QuotaWarnHeadroom: 12, HistQuotaWarnRemain: 10},
 		MD:    MD{TapeRing: 65536, SessionAnchor: "09:30"},
 		Store: Store{DBPath: "", RetentionDays: 30, FlushMs: 250},

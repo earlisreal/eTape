@@ -2,6 +2,13 @@
 
 Approved December 5, 2026
 
+Implemented December 29, 2026. All-session OpenD market data defaults on for
+extended-hours users and can be disabled with `[feed].overnight_data = false`.
+The stock clock, chart sessions, and Scanner use the corrected ATS calendar
+and overnight snapshot evidence. Alpaca paper accepted and canceled a one-share
+overnight DAY limit with zero fills. Moomoo's paper API excludes overnight
+orders. [Moomoo paper trading rules](https://openapi.moomoo.com/moomoo-api-doc/en/qa/trade.html)
+
 ## Goal
 
 Give eTape reliable overnight U.S. stock charts, Time & Sales, and quotes for symbols covered by OpenD. Keep the stock session clock consistent with the data it displays. Verify that standard limits route through Alpaca and moomoo according to each broker's own overnight rules.
@@ -17,7 +24,7 @@ Nasdaq, NYSE Arca, Cboe EDGX, MEMX, and 24X are scheduled to add a 9 p.m.–4 a.
 | moomoo trading | U.S. support documents 8 p.m.–4 a.m. ET for eligible symbols. The standalone Overnight route uses a DAY limit and expires at session end. OpenAPI also exposes `ALL` for orders across sessions, with different carryover behavior. [Overnight orders](https://www.moomoo.com/us/support/topic4_663) · [All Sessions orders](https://www.moomoo.com/us/support/topic4_664) · [OpenAPI order fields](https://openapi.moomoo.com/moomoo-api-doc/en/trade/place-order.html) |
 | moomoo OpenD market data | `extendedTime` requests pre- and after-hours. OpenD documents `session=ALL` for overnight real-time TICKER, intraday K-line, and time-frame subscriptions, and for historical intraday K-lines. It requires OpenD 9.2.4207 or newer and US Level 1 or better for overnight quotes. BOOK has its own subscription behavior and the API documents one overnight level. The changelog and docs reviewed provide no December 6 coverage details for exchange prints, books, snapshots, or rankings. [Subscriptions](https://openapi.moomoo.com/moomoo-api-doc/en/quote/sub.html) · [History](https://openapi.moomoo.com/moomoo-api-doc/en/quote/request-history-kline.html) · [Book depth](https://open.moomoo.com/api/quote/push/subscribe) · [Changelog](https://openapi.moomoo.com/moomoo-api-doc/en/changelog/changelog.html) |
 
-## What eTape supports today
+## Pre-implementation baseline
 
 | Area | Current behavior |
 | --- | --- |

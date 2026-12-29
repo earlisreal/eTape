@@ -13,7 +13,7 @@ const ET_CLOCK = new Intl.DateTimeFormat("en-US", {
   hour: "2-digit", minute: "2-digit", second: "2-digit",
 });
 
-const SESSION_LABEL: Record<Session, string> = { pre: "PRE", rth: "RTH", post: "POST", closed: "CLOSED" };
+const SESSION_LABEL: Record<Session, string> = { pre: "PRE", rth: "RTH", post: "POST", overnight: "OVERNIGHT", closed: "CLOSED" };
 const SESSION_VOICE_LOCK = "etape.session-voice";
 const SESSION_VOICE_STORAGE_KEY = "etape.sessionVoice";
 
@@ -57,7 +57,7 @@ function formatSessionCountdown(ms: number): string {
 // (sessionRth is "usually transparent") — not visible as a status dot, so this
 // maps to the same visible status tokens LatencyReadout uses.
 const sessionColor = (s: Session, p: Palette): string =>
-  s === "rth" ? p.ok : s === "pre" ? p.accent : s === "post" ? p.warn : p.textMuted;
+  s === "rth" ? p.ok : s === "pre" || s === "overnight" ? p.accent : s === "post" ? p.warn : p.textMuted;
 
 // A 1Hz React projection of the wall clock. Interval (not rAF) keeps this
 // deterministic under fake timers, matching the rule in exec/useThrottledQuote.ts.
@@ -70,10 +70,7 @@ function useEtClock(): number {
   return now;
 }
 
-// Left-side ET clock + next-session countdown. Client-derived — no store, no props.
-// sessionAt() is a client-side wall-clock classifier only (no holiday awareness);
-// acceptable here since this is a glance indicator, not the order-gate source of
-// truth (preChecks.ts has its own sessionAt call for that).
+// The stock clock uses the same holiday calendar and ATS boundaries as Go.
 export function SessionClock(): JSX.Element {
   const { palette } = useTheme();
   const now = useEtClock();
@@ -90,7 +87,7 @@ export function SessionClock(): JSX.Element {
     <div
       data-testid="session-clock"
       style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
-      title={`Current time (US/Eastern); ${SESSION_LABEL[session]}; ${nextLabel} in ${countdown}`}
+      title={`Current time (US/Eastern) · ${SESSION_LABEL[session]} · ${nextLabel} in ${countdown}${session === "overnight" ? " · Exchange and SIP overnight coverage starts at 9 p.m. ET" : ""}`}
     >
       <span
         style={{ width: 7, height: 7, borderRadius: "50%", background: sessionColor(session, palette) }}
@@ -102,7 +99,7 @@ export function SessionClock(): JSX.Element {
         className="serif top-bar-session-countdown"
         style={{ fontSize: 9, letterSpacing: ".06em", textTransform: "uppercase", color: palette.textMuted }}
       >
-        ET · {nextLabel} in {countdown}
+        ET · {session === "overnight" && "OVERNIGHT · "}{nextLabel} in {countdown}
       </span>
     </div>
   );

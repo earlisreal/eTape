@@ -27,6 +27,11 @@ is introduced.
 ## Runtime dependencies
 
 - **moomoo OpenD:** primary US quote, ticker, order-book, K-line, scanner, news, stock-info, quota, and moomoo execution gateway. Engine uses raw TCP framing plus protobuf at `127.0.0.1:11111`; `InitConnect` and keepalive establish session. Trade unlock stays in OpenD GUI. See [OpenD package](../engine/internal/feed/opend/README.md).
+- OpenD overnight uses `Session.ALL` for US TICKER and K_1M subscription and
+  minute history requests. BOOK and daily candles have independent requests.
+  OpenD reports independent bid and ask receive times. Its snapshot base
+  update time can remain at the preceding regular close while the nested
+  overnight data updates. [OpenD subscriptions](https://openapi.moomoo.com/moomoo-api-doc/en/quote/sub.html)
 - **Alpaca:** paper/live REST and trade-update WebSocket execution, plus
   read-only asset eligibility/borrow metadata used by Stock Info. Each
   configured Alpaca adapter loads its active asset directory concurrently at engine

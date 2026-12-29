@@ -488,7 +488,7 @@ func TestResetIfNewDayClearsFloatCacheAndSeen(t *testing.T) {
 }
 
 func TestResetIfNewDayKeepsRelativeVolumeForSameMetricDate(t *testing.T) {
-	friday := et(2026, 7, 10, 21, 0)
+	friday := et(2026, 7, 10, 19, 0)
 	day, ok := relativeVolumeCacheDay(friday)
 	if !ok {
 		t.Fatal("after-hours should have a metric date")
@@ -1539,6 +1539,10 @@ func TestSnapshotRefreshUsesActiveSessionData(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			now := et(2026, 7, 8, 8, 0)
 			snapshot := tc.makeSn()
+			if tc.phase == session.Overnight {
+				now = et(2026, 7, 8, 21, 0)
+				snapshot.Basic.UpdateTimestamp = proto.Float64(float64(et(2026, 7, 8, 16, 0).Unix()))
+			}
 			if tc.phase == session.RTH {
 				now = et(2026, 7, 8, 10, 0)
 				snapshot.Basic.UpdateTimestamp = proto.Float64(float64(now.Unix()))
@@ -1593,7 +1597,12 @@ func TestSnapshotTurnoverRejectsInvalidValues(t *testing.T) {
 			basic := snapshotBasic("A")
 			basic.Turnover = nil
 			tc.make(basic)
-			got := snapshotTurnover(basic, tc.phase, session.PoolDay(et(2026, 7, 8, 10, 0)))
+			now := et(2026, 7, 8, 10, 0)
+			if tc.phase == session.Overnight {
+				now = et(2026, 7, 8, 21, 0)
+				basic.UpdateTimestamp = proto.Float64(float64(et(2026, 7, 8, 16, 0).Unix()))
+			}
+			got := snapshotTurnover(basic, tc.phase, session.PoolDay(now), now)
 			if (got == nil) != (tc.want == nil) || got != nil && *got != *tc.want {
 				t.Fatalf("got %v, want %v", got, tc.want)
 			}
@@ -1606,12 +1615,12 @@ func TestSnapshotTurnoverRejectsStaleTimestamp(t *testing.T) {
 	basic := snapshotBasic("A")
 	basic.Turnover = proto.Float64(42)
 	basic.UpdateTimestamp = proto.Float64(float64(et(2026, 7, 7, 10, 0).Unix()))
-	if got := snapshotTurnover(basic, session.RTH, session.PoolDay(now)); got != nil {
+	if got := snapshotTurnover(basic, session.RTH, session.PoolDay(now), now); got != nil {
 		t.Fatalf("stale snapshot timestamp accepted: %v", *got)
 	}
 	basic.UpdateTimestamp = nil
 	basic.UpdateTime = nil
-	if got := snapshotTurnover(basic, session.RTH, session.PoolDay(now)); got == nil || *got != 42 {
+	if got := snapshotTurnover(basic, session.RTH, session.PoolDay(now), now); got == nil || *got != 42 {
 		t.Fatalf("missing timestamp should remain usable, got %v", got)
 	}
 }
@@ -1621,20 +1630,39 @@ func TestSnapshotSessionVolumeRejectsStaleTimestamp(t *testing.T) {
 	basic := snapshotBasic("A")
 	basic.Volume = proto.Int64(42)
 	basic.UpdateTimestamp = proto.Float64(float64(et(2026, 7, 7, 10, 0).Unix()))
-	if got := snapshotSessionVolume(basic, session.RTH, session.PoolDay(now)); got != nil {
+	if got := snapshotSessionVolume(basic, session.RTH, session.PoolDay(now), now); got != nil {
 		t.Fatalf("stale session volume accepted: %v", *got)
 	}
 	basic.UpdateTimestamp = nil
-	if got := snapshotSessionVolume(basic, session.RTH, session.PoolDay(now)); got == nil || *got != 42 {
+	if got := snapshotSessionVolume(basic, session.RTH, session.PoolDay(now), now); got == nil || *got != 42 {
 		t.Fatalf("missing timestamp should remain usable, got %v", got)
 	}
 	basic.Volume = proto.Int64(-1)
-	if got := snapshotSessionVolume(basic, session.RTH, session.PoolDay(now)); got != nil {
+	if got := snapshotSessionVolume(basic, session.RTH, session.PoolDay(now), now); got != nil {
 		t.Fatalf("negative session volume accepted: %v", *got)
 	}
 	basic.Volume = proto.Int64(0)
-	if got := snapshotSessionVolume(basic, session.RTH, session.PoolDay(now)); got == nil || *got != 0 {
+	if got := snapshotSessionVolume(basic, session.RTH, session.PoolDay(now), now); got == nil || *got != 0 {
 		t.Fatalf("zero session volume should remain usable, got %v", got)
+	}
+}
+
+func TestOvernightSnapshotUsesRegularCloseAndActiveReceiptCycle(t *testing.T) {
+	basic := snapshotBasic("A")
+	basic.UpdateTimestamp = proto.Float64(float64(et(2026, 7, 10, 16, 0).Unix()))
+	basic.Overnight = &qotcommon.PreAfterMarketData{Volume: proto.Int64(42), Turnover: proto.Float64(84)}
+	for _, now := range []time.Time{et(2026, 7, 12, 20, 0), et(2026, 7, 13, 1, 0)} {
+		day := session.PoolDay(now)
+		if vol := snapshotSessionVolume(basic, session.Overnight, day, now); vol == nil || *vol != 42 {
+			t.Fatalf("missing overnight volume at %v: %v", now, vol)
+		}
+		if turnover := snapshotTurnover(basic, session.Overnight, day, now); turnover == nil || *turnover != 84 {
+			t.Fatalf("missing overnight turnover at %v: %v", now, turnover)
+		}
+	}
+	now := et(2026, 7, 13, 21, 0)
+	if vol := snapshotSessionVolume(basic, session.Overnight, session.PoolDay(now), now); vol != nil {
+		t.Fatalf("prior night's overnight volume was reused: %v", *vol)
 	}
 }
 

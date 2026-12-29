@@ -30,11 +30,12 @@ run:
 	go run ./cmd/etape
 gen-ts:
 	go tool tygo generate
+	go run ./cmd/gen-session-calendar
 gen-ts-check: gen-ts
-	git ls-files --error-unmatch -- ../ui/src/gen/wsmsg.ts > /dev/null 2>&1 || \
-	  (echo "wsmsg contract drift: ui/src/gen/wsmsg.ts is not tracked by git" && exit 1)
-	git diff --exit-code -- ../ui/src/gen/wsmsg.ts || \
-	  (echo "wsmsg contract drift: ui/src/gen/wsmsg.ts is stale — run 'make gen-ts' and commit" && exit 1)
+	git ls-files --error-unmatch -- ../ui/src/gen/wsmsg.ts ../ui/src/gen/sessionCalendar.ts > /dev/null 2>&1 || \
+	  (echo "generated UI contract or stock calendar is not tracked by git" && exit 1)
+	git diff --exit-code -- ../ui/src/gen/wsmsg.ts ../ui/src/gen/sessionCalendar.ts || \
+	  (echo "generated UI contract or stock calendar is stale — run 'make gen-ts' and commit" && exit 1)
 
 # release-windows/release-macos build the real UI, bake it into the binary via
 # the embed_ui build tag (internal/webui/embed.go), and cross-compile with

@@ -29,6 +29,24 @@ func TestIntradayFromUsesCalendarDays(t *testing.T) {
 	}
 }
 
+func TestPrepareChartRepairsCompletedOvernightGapsWithoutReplacingSavedBars(t *testing.T) {
+	start := time.Date(2026, 12, 27, 20, 0, 0, 0, session.Loc())
+	minute := func(offset int, price float64) feed.Bar {
+		return feed.Bar{Symbol: "US.AAPL", BucketMs: start.Add(time.Duration(offset) * time.Minute).UnixMilli(), C: price}
+	}
+	archive := &fakeArchive{m1: []feed.Bar{minute(0, 100)}}
+	cache := &fakeTail{bars: []feed.Bar{minute(2, 102)}}
+	history := &fakeFetcher{m1: []feed.Bar{minute(-1, 999), minute(0, 999), minute(1, 101), minute(2, 999), minute(3, 999)}}
+	seeder := &fakeSeeder{}
+	o := New(nil, nil, cache, seeder, archive, clock.NewFake(start.Add(3*time.Minute)), Config{OvernightHistory: history})
+	if _, err := o.PrepareChart(context.Background(), "US.AAPL"); err != nil {
+		t.Fatal(err)
+	}
+	if want := []feed.Bar{minute(0, 100), minute(2, 102), minute(1, 101)}; !reflect.DeepEqual(seeder.hist, want) {
+		t.Fatalf("chart seeds = %+v, want %+v", seeder.hist, want)
+	}
+}
+
 func TestTenSecondFromUsesTradingCycleOrCalendarDays(t *testing.T) {
 	now := time.Date(2026, 7, 8, 12, 0, 0, 0, session.Loc())
 	if got, want := tenSecondFrom(now, 0), time.Date(2026, 7, 7, 16, 0, 0, 0, session.Loc()); !got.Equal(want) {

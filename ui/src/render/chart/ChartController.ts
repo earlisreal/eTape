@@ -889,7 +889,7 @@ export class ChartController {
         this.daySeg = buildDaySegment(ms);
         this.daySegmentBuildsThisSync++;
       }
-      const session = stockDay ? stockSecondPhase(ms, stockDay) : classify(ms, this.daySeg);
+      const session = stockDay && (ms < stockDay.startMs || ms >= stockDay.endMs) ? "closed" : classify(ms, this.daySeg);
       const cur = this.bandsCache[this.bandsCache.length - 1];
       if (!cur || cur.session !== session) {
         if (cur) cur.endMs = ms; // close the previous run at this bar
@@ -1473,16 +1473,15 @@ export function fillEmptyTenSecondSlots(bars: Bar[], nowMs: number, openDDown = 
   return fillSecondsSlots(bars, nowMs, openDDown, 10_000);
 }
 
-function stockSecondPhase(at: number, day: StockSecondDay) {
-  if (at < day.startMs || at >= day.endMs) return "closed";
-  if (at < day.openMs) return "pre";
-  return at < day.closeMs ? "rth" : "post";
-}
-
 export function fillSecondsSlots(bars: Bar[], nowMs: number, openDDown: boolean, step: number, day?: StockSecondDay): DisplayBar[] {
   if (bars.length === 0 || !Number.isFinite(nowMs)) return bars;
   const current = Math.floor(Math.min(nowMs, day?.endMs ?? nowMs) / step) * step;
-  const phase = (at: number) => day ? stockSecondPhase(at, day) : sessionAt(at);
+  let segment = buildDaySegment(nowMs);
+  const phase = (at: number) => {
+    if (day && (at < day.startMs || at >= day.endMs)) return "closed";
+    if (at < segment.dayStartMs || at >= segment.dayEndMs) segment = buildDaySegment(at);
+    return classify(at, segment);
+  };
   const out: DisplayBar[] = [];
   const valid = bars.filter((bar) => Number.isFinite(Date.parse(bar.bucketStart)));
   let previous: Bar | undefined;

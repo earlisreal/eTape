@@ -40,6 +40,7 @@ export interface Palette {
   sessionRth: string;  // usually transparent
   sessionPost: string;
   sessionClosed: string;
+  sessionOvernight: string;
   // indicator default colors
   indVwap: string;
   indProfileValueArea: string;
@@ -78,7 +79,7 @@ export const LIGHT: Palette = {
   orderMark: "#9A6A1B",
   heldOrderMark: "#00657D",
   sessionPre: "rgba(154,106,27,0.05)", sessionRth: "rgba(0,0,0,0)",
-  sessionPost: "rgba(106,114,128,0.06)", sessionClosed: "rgba(106,114,128,0.10)",
+  sessionPost: "rgba(106,114,128,0.06)", sessionClosed: "rgba(106,114,128,0.10)", sessionOvernight: "rgba(85,101,169,0.07)",
   indVwap: "#089981", indProfileValueArea: "#9A6A1B", indEma: "#3E7CB1", indSma: "#7A5CA6",
   indMacdLine: "#3E7CB1", indMacdSignal: "#C2334D", indMacdHist: "rgba(106,114,128,0.5)",
   linkRed: "#DB4C56", linkGreen: "#1FA97F", linkBlue: "#3E7CB1", linkYellow: "#CF9A2B",
@@ -99,7 +100,7 @@ export const DARK: Palette = {
   orderMark: "#C79A4B",
   heldOrderMark: "#5CDCF0",
   sessionPre: "rgba(199,154,75,0.07)", sessionRth: "rgba(0,0,0,0)",
-  sessionPost: "rgba(154,147,133,0.07)", sessionClosed: "rgba(154,147,133,0.12)",
+  sessionPost: "rgba(154,147,133,0.07)", sessionClosed: "rgba(154,147,133,0.12)", sessionOvernight: "rgba(143,159,231,0.10)",
   indVwap: "#089981", indProfileValueArea: "#C79A4B", indEma: "#6BA6D8", indSma: "#A98BD0",
   indMacdLine: "#6BA6D8", indMacdSignal: "#E5637A", indMacdHist: "rgba(154,147,133,0.5)",
   linkRed: "#E5636D", linkGreen: "#35B88F", linkBlue: "#6BA6D8", linkYellow: "#D9AE52",

@@ -72,6 +72,12 @@ func TestPhaseAt(t *testing.T) {
 		{"2026-07-06T07:59:59Z", Overnight},  // 03:59:59 ET (was Closed)
 		{"2026-07-04T15:00:00Z", Closed},     // Saturday
 		{"2026-07-05T15:00:00Z", Closed},     // Sunday
+		{"2026-07-06T00:00:00Z", Overnight},  // Sunday 20:00 ET
+		{"2026-07-11T00:00:00Z", Closed},     // Friday 20:00 ET
+		{"2026-12-24T22:00:00Z", Closed},     // Early-close data ends at 17:00 ET
+		{"2026-12-25T01:00:00Z", Closed},     // No overnight into Christmas Day
+		{"2026-12-29T01:00:00Z", Overnight},  // ATS starts at 20:00 ET
+		{"2026-12-29T02:00:00Z", Overnight},  // Exchange/SIP joins at 21:00 ET
 		{"2026-01-06T14:30:00Z", RTH},        // EST regime
 	}
 	for _, c := range cases {

@@ -4,7 +4,7 @@ import { sessionBands, sessionAt, nextSessionTransition, buildDaySegment, classi
 const at = (iso: string) => Date.parse(iso);
 
 describe("sessionBands", () => {
-  it("segments one ET trading day into pre / rth / post / closed", () => {
+  it("segments one ET trading day into overnight / pre / rth / post", () => {
     // 2026-07-06 (EDT): pre 04:00–09:30 ET = 08:00–13:30Z; rth 09:30–16:00 = 13:30–20:00Z;
     // post 16:00–20:00 = 20:00–24:00Z.
     const bands = sessionBands(at("2026-07-06T04:00:00Z"), at("2026-07-07T04:00:00Z"));
@@ -30,13 +30,13 @@ describe("nextSessionTransition", () => {
   it("returns the next phase boundary for each weekday session", () => {
     expect(nextSessionTransition(at("2026-07-06T13:00:00Z"))).toEqual({ session: "rth", atMs: at("2026-07-06T13:30:00Z") });
     expect(nextSessionTransition(at("2026-07-06T14:30:00Z"))).toEqual({ session: "post", atMs: at("2026-07-06T20:00:00Z") });
-    expect(nextSessionTransition(at("2026-07-06T21:00:00Z"))).toEqual({ session: "closed", atMs: at("2026-07-07T00:00:00Z") });
+    expect(nextSessionTransition(at("2026-07-06T21:00:00Z"))).toEqual({ session: "overnight", atMs: at("2026-07-07T00:00:00Z") });
     expect(nextSessionTransition(at("2026-07-07T01:00:00Z"))).toEqual({ session: "pre", atMs: at("2026-07-07T08:00:00Z") });
   });
 
-  it("skips weekend boundaries until Monday PRE", () => {
+  it("skips weekend boundaries until Sunday overnight", () => {
     expect(nextSessionTransition(at("2026-07-10T23:00:00Z"))).toEqual({ session: "closed", atMs: at("2026-07-11T00:00:00Z") });
-    expect(nextSessionTransition(at("2026-07-11T01:00:00Z"))).toEqual({ session: "pre", atMs: at("2026-07-13T08:00:00Z") });
+    expect(nextSessionTransition(at("2026-07-11T01:00:00Z"))).toEqual({ session: "overnight", atMs: at("2026-07-13T00:00:00Z") });
   });
 });
 
@@ -144,35 +144,21 @@ describe("buildDaySegment — DST dayEndMs precision", () => {
     expect(seg.dayEndMs).toBe(at("2026-03-10T04:00:00Z")); // true Tuesday midnight ET (EDT)
   });
 
-  it("Sunday's dayEndMs is 1h LATE across the spring-forward transition, but classify() still says closed in the gap", () => {
-    // Sample Sunday from BEFORE its own 2am jump (still EST): dayStartMs lands on the
-    // true pre-transition midnight (00:00 EST = 05:00Z), so +24h overshoots the real
-    // next midnight by 1h. (Sampling from after the jump gives a different, exact,
-    // result instead — see the "same-day vs different-day" describe block above.)
-    const seg = buildDaySegment(at("2026-03-08T06:30:00Z")); // 01:30 EST, before the jump
-    const trueMondayMidnight = at("2026-03-09T04:00:00Z");
-    expect(seg.dayEndMs - trueMondayMidnight).toBe(60 * 60 * 1000);
-    // A timestamp in the imprecise gap [trueMondayMidnight, seg.dayEndMs) is, by wall
-    // clock, early Monday morning (00:00-01:00 ET, before the 04:00 PRE threshold).
-    // sessionAt says closed on its own merits; classify() using the (stale, if reused)
-    // Sunday segment also says closed, because seg.weekend short-circuits first.
-    const inGap = trueMondayMidnight + 30 * 60_000; // 00:30 ET Monday
-    expect(inGap).toBeLessThan(seg.dayEndMs);
-    expect(sessionAt(inGap)).toBe("closed");
-    expect(classify(inGap, seg)).toBe("closed");
+  it.each([
+    ["2026-03-08T06:30:00Z", "2026-03-09T00:00:00Z", "2026-03-09T04:00:00Z"],
+    ["2026-11-01T05:00:00Z", "2026-11-02T01:00:00Z", "2026-11-02T05:00:00Z"],
+  ])("opens at the correct Sunday evening boundary after DST", (before, open, midnight) => {
+    const seg = buildDaySegment(at(before));
+    expect(seg.dayEndMs).toBe(at(midnight));
+    expect(nextSessionTransition(at(before))).toEqual({ session: "overnight", atMs: at(open) });
+    expect(classify(at(open), seg)).toBe("overnight");
   });
 
-  it("Sunday's dayEndMs is 1h EARLY across the fall-back transition, same no-misclassification property", () => {
-    // Sample Sunday from BEFORE its own 2am jump (still EDT), for the same reason.
-    const seg = buildDaySegment(at("2026-11-01T05:00:00Z")); // 01:00 EDT, before the jump
-    const trueMondayMidnight = at("2026-11-02T05:00:00Z");
-    expect(trueMondayMidnight - seg.dayEndMs).toBe(60 * 60 * 1000);
-    // A timestamp in [seg.dayEndMs, trueMondayMidnight) is, by wall clock, still the
-    // last hour of Sunday (23:00-24:00 ET) — both functions independently agree closed.
-    const inGap = seg.dayEndMs + 30 * 60_000;
-    expect(inGap).toBeLessThan(trueMondayMidnight);
-    expect(sessionAt(inGap)).toBe("closed");
-    expect(classify(inGap, seg)).toBe("closed");
+  it("honors the Christmas Eve early close and holiday overnight closure", () => {
+    expect(sessionAt(at("2026-12-24T18:00:00Z"))).toBe("post");
+    expect(sessionAt(at("2026-12-24T22:00:00Z"))).toBe("closed");
+    expect(sessionAt(at("2026-12-25T01:00:00Z"))).toBe("closed");
+    expect(nextSessionTransition(at("2026-12-25T01:00:00Z"))).toEqual({ session: "overnight", atMs: at("2026-12-28T01:00:00Z") });
   });
 });
 
@@ -220,8 +206,8 @@ describe("buildDaySegment — same-day vs different-day segments (self-correctio
     // count (h=11) under the post-jump offset lands before the true (pre-jump-offset) midnight.
     expect(beforeJump.dayStartMs - afterJump.dayStartMs).toBe(60 * 60 * 1000);
     // Both are still correctly flagged as the same weekend day, so classify() agrees "closed".
-    expect(beforeJump.weekend).toBe(true);
-    expect(afterJump.weekend).toBe(true);
+    expect(beforeJump.tradingDay).toBe(false);
+    expect(afterJump.tradingDay).toBe(false);
   });
 });
 

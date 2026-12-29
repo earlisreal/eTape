@@ -254,10 +254,7 @@ func nextSignificanceTransition(at time.Time) time.Time {
 	}
 	for offset := 0; offset < 14; offset++ {
 		day := start.AddDate(0, 0, offset)
-		// Overnight changes to Closed at midnight when the new calendar date is
-		// a weekend or holiday.
-		consider(day)
-		// PoolDay resets at 20:00 even on weekends and holidays.
+		// The overnight phase and PoolDay can change at 20:00, including Sunday.
 		consider(time.Date(day.Year(), day.Month(), day.Day(), 20, 0, 0, 0, session.Loc()))
 		sched := session.Schedule(day)
 		if !sched.TradingDay {

@@ -124,19 +124,19 @@ func TestMirrorSignificanceUsesIndependentPoolsAndStampsHistory(t *testing.T) {
 
 func TestMirrorSignificanceClosedStatusPreservesThresholdsAndRolloverWarms(t *testing.T) {
 	m := testMirror()
-	rth := time.Date(2026, time.November, 25, 21, 0, 0, 0, session.Loc())
+	extended := time.Date(2026, time.November, 27, 16, 0, 0, 0, session.Loc())
 	for seq := int64(1); seq <= 200; seq++ {
-		significanceTapeAndStatus(m, significanceTestTick(seq, 100, rth.Add(time.Duration(seq)*time.Millisecond), feed.TransactionRegular))
+		significanceTapeAndStatus(m, significanceTestTick(seq, 100, extended.Add(time.Duration(seq)*time.Millisecond), feed.TransactionRegular))
 	}
-	closed := m.advanceSignificance(time.Date(2026, time.November, 26, 10, 0, 0, 0, session.Loc()))
+	closed := m.advanceSignificance(time.Date(2026, time.November, 27, 17, 0, 0, 0, session.Loc()))
 	if len(closed) != 1 {
 		t.Fatalf("closed transition emitted %d statuses, want 1", len(closed))
 	}
 	if got := closed[0].Payload.(wsmsg.SignificanceStatus); got.State != wsmsg.SignificanceStateClosed || got.BaselineCount != 200 || !got.LargeAvailable {
-		t.Fatalf("closed status = %+v, want retained RTH thresholds", got)
+		t.Fatalf("closed status = %+v, want retained extended thresholds", got)
 	}
 
-	rollover := m.advanceSignificance(time.Date(2026, time.November, 27, 20, 0, 0, 0, session.Loc()))
+	rollover := m.advanceSignificance(time.Date(2026, time.November, 29, 20, 0, 0, 0, session.Loc()))
 	if len(rollover) != 1 {
 		t.Fatalf("rollover emitted %d statuses, want 1", len(rollover))
 	}

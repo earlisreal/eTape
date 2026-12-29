@@ -14,6 +14,7 @@ import (
 
 	"github.com/earlisreal/eTape/engine/internal/clock"
 	"github.com/earlisreal/eTape/engine/internal/feed"
+	"github.com/earlisreal/eTape/engine/internal/feed/opend/pb/common"
 	"github.com/earlisreal/eTape/engine/internal/feed/opend/pb/qotcommon"
 	"github.com/earlisreal/eTape/engine/internal/feed/opend/pb/qotsub"
 )
@@ -72,6 +73,7 @@ type subOptions struct {
 	MinHold       time.Duration // default 60s  (moomoo rule)
 	Hysteresis    time.Duration // default 5m   (release delay)
 	ExtendedTime  bool          // default true (US pre/post)
+	OvernightData bool
 }
 
 // subQuarantineThreshold is the number of consecutive hard (business-level)
@@ -597,7 +599,7 @@ func (m *subManager) pass(ctx context.Context) {
 		}
 		m.mu.Unlock()
 	}
-	for _, group := range groupBySubTypeSet(adds) {
+	for _, group := range m.subscriptionGroups(adds) {
 		m.mu.Lock()
 		room := !m.opt.RequireQuota || len(m.active)+len(group.keys) <= m.opt.Budget
 		m.mu.Unlock()
@@ -786,6 +788,21 @@ func (m *subManager) qotSub(ctx context.Context, symbols []string, subs []feed.S
 		ExtendedTime:         proto.Bool(m.opt.ExtendedTime),
 		RegPushRehabTypeList: []int32{int32(qotcommon.RehabType_RehabType_None)},
 	}}
+	if subscribe && m.opt.OvernightData && supportsAllQuoteSessions(m.rpc) && len(secs) > 0 && len(subs) > 0 &&
+		secs[0].GetMarket() == int32(qotcommon.QotMarket_QotMarket_US_Security) && overnightSubtype(subs[0]) {
+		req.C2S.Session = proto.Int32(int32(common.Session_Session_ALL))
+	}
+	err := m.requestSubscription(ctx, req)
+	var biz *subBizError
+	if req.C2S.Session != nil && errors.As(err, &biz) && overnightSetupRejected(biz.msg) {
+		slog.Warn("OpenD overnight subscription unavailable; retrying pre/post", "symbols", symbols, "reason", biz.msg)
+		req.C2S.Session = nil
+		return m.requestSubscription(ctx, req)
+	}
+	return err
+}
+
+func (m *subManager) requestSubscription(ctx context.Context, req *qotsub.Request) error {
 	f, err := m.rpc.Request(ctx, ProtoQotSub, req)
 	if err != nil {
 		return err
@@ -798,6 +815,25 @@ func (m *subManager) qotSub(ctx context.Context, symbols []string, subs []feed.S
 		return &subBizError{retType: resp.GetRetType(), msg: resp.GetRetMsg()}
 	}
 	return nil
+}
+
+func overnightSubtype(sub feed.SubType) bool { return sub == feed.SubTicker || sub == feed.SubKL1m }
+
+// Keep overnight quote modes separate from BOOK, BASIC, and K_DAY. An
+// acknowledgement accounts for exactly the keys in that request.
+func (m *subManager) subscriptionGroups(keys []subKey) []subGroup {
+	if !m.opt.OvernightData || !supportsAllQuoteSessions(m.rpc) {
+		return groupBySubTypeSet(keys)
+	}
+	var overnight, standard []subKey
+	for _, key := range keys {
+		if strings.HasPrefix(key.Symbol, "US.") && overnightSubtype(key.Sub) {
+			overnight = append(overnight, key)
+		} else {
+			standard = append(standard, key)
+		}
+	}
+	return append(groupBySubTypeSet(overnight), groupBySubTypeSet(standard)...)
 }
 
 // ResubscribeAll waits for a post-reconnect account-wide quota reading, then
@@ -864,7 +900,7 @@ func (m *subManager) ResubscribeAll(ctx context.Context) error {
 			m.mu.Unlock()
 
 			now := m.clk.Now()
-			for _, group := range groupBySubTypeSet(keys) {
+			for _, group := range m.subscriptionGroups(keys) {
 				m.trySubscribe(ctx, group.symbols, group.subs, now, generation)
 				m.finishQuotaAdmissions(group.keys)
 			}

@@ -99,6 +99,15 @@ func retErr(op string, retType int32, retMsg string) error {
 // any rate-limit token is spent or any request sent -- never a malformed
 // request on the wire.
 func (tc *trdClient) placeOrder(ctx context.Context, req exec.OrderRequest, remark string) (uint64, error) {
+	wireSession := sessionWire(req.Session, tc.clk)
+	if wireSession == common.Session_Session_OVERNIGHT {
+		if tc.env != "live" {
+			return 0, errOvernightPaper
+		}
+		if req.Type != exec.TypeLimit || req.TIF != exec.TIFDay {
+			return 0, errOvernightOrder
+		}
+	}
 	ot, err := orderTypeWire(req.Type)
 	if err != nil {
 		return 0, err
@@ -118,7 +127,7 @@ func (tc *trdClient) placeOrder(ctx context.Context, req exec.OrderRequest, rema
 		SecMarket:   proto.Int32(int32(secMarket())),
 		Remark:      proto.String(remark),
 		TimeInForce: proto.Int32(int32(tif)),
-		Session:     proto.Int32(int32(sessionWire(req.Session, tc.clk))),
+		Session:     proto.Int32(int32(wireSession)),
 	}
 	if req.Type == exec.TypeLimit || req.Type == exec.TypeStopLimit {
 		c2s.Price = proto.Float64(req.LimitPrice)

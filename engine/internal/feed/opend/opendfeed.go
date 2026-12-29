@@ -22,6 +22,7 @@ type FeedOptions struct {
 	HistoryQuotaHeadroom int
 	Hysteresis           time.Duration
 	DisableExtendedTime  bool
+	OvernightData        bool
 	EventBuf             int
 	Clock                clock.Clock
 }
@@ -113,8 +114,9 @@ func NewOpenDFeed(cli *Client, opt FeedOptions) *OpenDFeed {
 		cli: cli,
 		sub: newSubManager(cli, opt.Clock, subOptions{
 			Budget: opt.Budget, QuotaHeadroom: opt.QuotaHeadroom, RequireQuota: opt.RequireQuota,
-			Hysteresis:   opt.Hysteresis,
-			ExtendedTime: !opt.DisableExtendedTime,
+			Hysteresis:    opt.Hysteresis,
+			ExtendedTime:  !opt.DisableExtendedTime,
+			OvernightData: opt.OvernightData && !opt.DisableExtendedTime,
 		}),
 		bf:                newBackfill(cli),
 		clk:               opt.Clock,
@@ -130,6 +132,7 @@ func NewOpenDFeed(cli *Client, opt FeedOptions) *OpenDFeed {
 		tickerGated:       make(map[string]bool),
 		tickerLive:        make(map[string][]feed.TicksEvent),
 	}
+	f.bf.overnightData = opt.OvernightData && !opt.DisableExtendedTime
 	f.sub.activated = f.enqueueAdmittedSeed
 	if cli != nil {
 		f.sub.opt.OptionalBook = cli.opt.Recorder != nil
@@ -472,6 +475,9 @@ func (f *OpenDFeed) stateLoop(ctx context.Context) {
 				f.sub.ConnectionDown()
 				f.emit(ctx, feed.ConnDownEvent{})
 			case ConnUp:
+				if f.sub.opt.OvernightData && !supportsAllQuoteSessions(f.cli) {
+					slog.Warn("OpenD version does not support overnight stock data; using pre/post", "serverVersion", f.cli.ServerVer())
+				}
 				reconnect := hadConnection
 				hadConnection = true
 				started := f.clk.Now()
@@ -733,12 +739,11 @@ func (f *OpenDFeed) CachedDaily(ctx context.Context, symbol string) ([]feed.Bar,
 
 // HistoryBars spends history quota; guard new symbols against exhaustion and
 // the configured history reserve. Symbols fetched within seven days are free.
-// Concurrent calls for the same symbol+resolution (e.g. scanner-pool
-// admission and a UI chart-open demand racing on the same symbol) coalesce
+// Concurrent calls for the same symbol, resolution and window coalesce
 // into a single fetch via hbGroup, so quota is spent at most once per
 // distinct request rather than once per caller.
 func (f *OpenDFeed) HistoryBars(ctx context.Context, symbol string, res feed.Resolution, from, to time.Time) ([]feed.Bar, error) {
-	key := fmt.Sprintf("%s|%d", symbol, res)
+	key := fmt.Sprintf("%s|%d|%d|%d", symbol, res, from.UnixMilli(), to.UnixMilli())
 	v, err, _ := f.hbGroup.Do(key, func() (any, error) {
 		select {
 		case <-ctx.Done():

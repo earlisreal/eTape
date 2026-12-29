@@ -31,6 +31,9 @@ Flow: OpenD/broker/history inputs enter `internal`; `cmd/etape` composes service
 From `engine/`, build with `go build ./cmd/etape`, run the suite with
 `go test ./...`, and check the generated WebSocket contract with
 `mingw32-make gen-ts-check` on Windows or `make gen-ts-check` elsewhere.
+The same target checks the UI's generated stock calendar against Go's holiday
+and early-close rules. Focused charts fill missing minutes in the most recent
+overnight session with quota-aware OpenD history within their retained range.
 
 | Area | Guides |
 | --- | --- |

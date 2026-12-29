@@ -83,7 +83,7 @@ func TestTrdClient_PlaceOrder_Success(t *testing.T) {
 
 	req := exec.OrderRequest{
 		Symbol: "US.AAPL", Side: exec.SideBuy, Type: exec.TypeLimit, TIF: exec.TIFDay,
-		Qty: 10, LimitPrice: 123.45,
+		Qty: 10, LimitPrice: 123.45, Session: exec.SessionRTH,
 	}
 	oid, err := tc.placeOrder(context.Background(), req, "clientOrder-1")
 	if err != nil {
@@ -166,7 +166,7 @@ func TestTrdClient_PlaceOrder_StopLimit_SetsPriceAndAuxPrice(t *testing.T) {
 
 	req := exec.OrderRequest{
 		Symbol: "US.AAPL", Side: exec.SideSell, Type: exec.TypeStopLimit, TIF: exec.TIFGTC,
-		Qty: 5, LimitPrice: 100, StopPrice: 101,
+		Qty: 5, LimitPrice: 100, StopPrice: 101, Session: exec.SessionRTH,
 	}
 	if _, err := tc.placeOrder(context.Background(), req, "clientOrder-4"); err != nil {
 		t.Fatalf("placeOrder: %v", err)

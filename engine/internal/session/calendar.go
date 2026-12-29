@@ -32,6 +32,21 @@ func Schedule(t time.Time) DaySchedule {
 
 func IsTradingDay(t time.Time) bool { return Schedule(t).TradingDay }
 
+// RecentOvernight returns the most recent ATS session that has opened by now.
+// The following regular trading date owns the evening and early-morning legs.
+func RecentOvernight(now time.Time) (start, end time.Time) {
+	day := midnightET(now)
+	evening := time.Date(day.Year(), day.Month(), day.Day(), 20, 0, 0, 0, loc)
+	if tomorrow := day.AddDate(0, 0, 1); !now.Before(evening) && IsTradingDay(tomorrow) {
+		return evening, tomorrow.Add(4 * time.Hour)
+	}
+	if !IsTradingDay(day) {
+		day = PreviousTradingDay(day)
+	}
+	prior := day.AddDate(0, 0, -1)
+	return time.Date(prior.Year(), prior.Month(), prior.Day(), 20, 0, 0, 0, loc), day.Add(4 * time.Hour)
+}
+
 // StockChartDay returns the trading date whose premarket most recently
 // opened and the beginning of the next chart day.
 func StockChartDay(now time.Time) (DaySchedule, time.Time, time.Time) {

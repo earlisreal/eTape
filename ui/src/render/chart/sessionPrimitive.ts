@@ -20,6 +20,7 @@ export class SessionShadingPrimitive implements IPanePrimitive<Time> {
   private color(s: Session): string {
     return s === "pre" ? this.palette.sessionPre
       : s === "post" ? this.palette.sessionPost
+      : s === "overnight" ? this.palette.sessionOvernight
       : s === "closed" ? this.palette.sessionClosed
       : this.palette.sessionRth;
   }

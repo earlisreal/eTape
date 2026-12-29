@@ -824,6 +824,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 	var demand demandFeeder
 	var tail backfill.TailFetcher
 	var dailyChain, intradayChain []backfill.Source
+	var overnightHistory backfill.HistFetcher
 	var scannerHistoryFetch func(context.Context, string, time.Time, time.Time) ([]feed.Bar, error)
 
 	wl, err := watchlist.NewList(st)
@@ -874,6 +875,7 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 			HistoryQuotaHeadroom: cfg.Feed.HistQuotaWarnRemain,
 			Hysteresis:           time.Duration(cfg.Feed.UnsubHysteresisSecs) * time.Second,
 			DisableExtendedTime:  !cfg.Feed.ExtendedTime,
+			OvernightData:        cfg.Feed.OvernightData,
 		})
 		rateFeed.live.Store(fd)
 		recordingProducers.Go(func() { _ = client.Run(ctx) })
@@ -902,6 +904,9 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 			scannerHistoryFetch = scannerRELVolFetcher(alpacaSrc, cfg.Backfill.Alpaca.Feed, false)
 		}
 		if cfg.Backfill.Enabled {
+			if cfg.Feed.ExtendedTime && cfg.Feed.OvernightData {
+				overnightHistory = backfill.MoomooFetcher(fd)
+			}
 			if alpacaSrc != nil {
 				dailyChain = append(dailyChain, backfill.Source{Name: "alpaca", HistFetcher: alpacaSrc})
 				intradayChain = append(intradayChain, backfill.Source{Name: "alpaca", HistFetcher: alpacaSrc})
@@ -987,10 +992,11 @@ func boot(ctx context.Context, onListening func(addr string), onShutdownSummary 
 			st,
 			clock.System{},
 			backfill.Config{
-				TenSecondDays: cfg.Backfill.TenSecondDays,
-				IntradayDays:  cfg.Backfill.IntradayDays,
-				DailyYears:    cfg.Backfill.DailyYears,
-				Concurrency:   cfg.Backfill.Concurrency,
+				TenSecondDays:    cfg.Backfill.TenSecondDays,
+				OvernightHistory: overnightHistory,
+				IntradayDays:     cfg.Backfill.IntradayDays,
+				DailyYears:       cfg.Backfill.DailyYears,
+				Concurrency:      cfg.Backfill.Concurrency,
 			},
 		)
 		if len(dailyChain) > 0 || len(intradayChain) > 0 {

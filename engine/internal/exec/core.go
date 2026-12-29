@@ -1335,6 +1335,9 @@ func (c *Core) handleSubmit(ctx context.Context, cm SubmitOrder) CmdAck {
 	if b == nil {
 		return CmdAck{Accepted: false, Reason: "unknown venue", OrderID: req.ClientOrderID}
 	}
+	if req.Session == SessionOvernight && (req.Type != TypeLimit || (req.TIF != TIFDay && req.TIF != TIFGTC)) {
+		return CmdAck{Reason: "overnight orders require a DAY or GTC limit", OrderID: req.ClientOrderID}
+	}
 	// An explicit Overnight session requires the venue's broker to support it
 	// natively (Alpaca's Blue Ocean ATS); TradeZero/sim do not. Block here rather
 	// than let the adapter silently fall back to a different session than the
