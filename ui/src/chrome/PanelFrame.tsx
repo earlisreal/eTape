@@ -477,8 +477,9 @@ export function PanelFrame(
   };
 
   const isChart = config.panelId === "chart";
+  const isWatchlist = config.panelId === "watchlist";
   const header = (
-    <div className={`ledger-header${isChart ? " ledger-header--chart" : ""}${active ? " panel-focused-header" : ""}`} style={{ position: "relative" }}>
+    <div className={`ledger-header${isChart ? " ledger-header--chart" : ""}${isWatchlist ? " ledger-header--watchlist" : ""}${active ? " panel-focused-header" : ""}`} style={{ position: "relative" }}>
         <HoverButton ref={groupPickerAnchor} type="button" aria-label="link group" onClick={() => setShowPicker((v) => !v)}
           style={{ width: 12, height: 12, padding: 0, border: pinned ? `1.5px solid ${palette.textMuted}` : "1px solid transparent",
             borderRadius: 2, background: swatch(group, palette), cursor: "pointer", flex: "0 0 auto" }}
@@ -538,7 +539,7 @@ export function PanelFrame(
             style={{ display: "inline-flex", alignItems: "center", gap: 2, flex: "0 1 auto", minWidth: 0 }} />
         )}
         <HoverButton type="button" aria-label="close panel" onClick={onClose}
-          style={{ border: "none", background: "transparent", color: palette.textMuted, cursor: "pointer", fontSize: 13, padding: "0 2px", lineHeight: 1, flexShrink: isChart || isStockInfo ? 0 : undefined }}>
+          style={{ border: "none", background: "transparent", color: palette.textMuted, cursor: "pointer", fontSize: 13, padding: "0 2px", lineHeight: 1, flexShrink: isChart || isStockInfo || isWatchlist ? 0 : undefined }}>
           ✕
         </HoverButton>
     </div>

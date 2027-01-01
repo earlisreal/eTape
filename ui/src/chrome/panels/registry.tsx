@@ -202,6 +202,7 @@ export const PANELS: Record<string, PanelDef> = {
     glyph: "★",
     description: "Your pinned symbols, quote snapshots",
     symbolBearing: false,
+    headerControls: true,
     headerActions: true,
   },
   "stock-info": stockInfoPanel,

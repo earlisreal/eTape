@@ -9,6 +9,8 @@ Create one focused Markdown file per approved change. Name `YYYY-MM-DD-short-fea
 
 Implemented:
 
+- [Move Add symbol into the Watchlist header](2027-01-01-watchlist-add-symbol-header.md)
+
 - [Customize Workspace table columns](2027-01-01-workspace-table-columns.md)
 
 - [Remove Volume Profile](2026-12-29-remove-volume-profile.md)

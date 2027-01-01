@@ -2,10 +2,10 @@ import { TableColumnHeaders, TableSettingsGear, columnTableStyle, useTableWidths
 import { tableColumnLayout, usePanelTableSettings } from "./tableColumnLayout";
 import { ColumnGroup } from "./ResizableColumns";
 import { createPortal } from "react-dom";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type MouseEvent } from "react";
 import type { PanelProps } from "./registry";
 import { ScannerSyncControl } from "./ScannerControls";
-import { PanelHeaderActionsSlotContext } from "./headerSlot";
+import { PanelHeaderActionsSlotContext, PanelHeaderSlotContext } from "./headerSlot";
 import type { WatchlistMoveArgs, WatchlistRow } from "../../gen/wsmsg";
 import { useTheme } from "../ThemeProvider";
 import { FONTS } from "../../render/palette";
@@ -15,6 +15,7 @@ import { toggleSort, sortRows, type SortState } from "../sortColumns";
 import { bareSymbol } from "../exec/orderStatus";
 import { TVContextMenu, type MenuEntry } from "./tv/TVContextMenu";
 import { menuChrome } from "../menuChrome";
+import { useDismissibleLayer } from "../controls/useDismissibleLayer";
 import { useToasts } from "../Toast";
 import { EMPTY_SCANNER_RATES } from "../../data/ScannerTradeRateStore";
 import { TradeRateCell } from "./TradeRateCell";
@@ -48,6 +49,25 @@ const COLUMNS = [
   ...column, defaultWidth: column.col === "sym" ? 84 : 82, minWidth: column.col === "last" ? 62 : 53,
   settingsLabel: column.name, headerLabel: column.name, fixed: column.col === "sym" ? "first" as const : undefined,
 }));
+const ADD_FIELD_MIN_WIDTH = 90;
+const ADD_POPOVER_WIDTH = 184;
+
+function selectAddFieldText(event: MouseEvent<HTMLInputElement>) {
+  event.stopPropagation();
+  if (event.button !== 0) return;
+  const tab = event.currentTarget.closest<HTMLElement>('.dv-tab[draggable="true"]');
+  const view = tab?.ownerDocument.defaultView;
+  if (!tab || !view) return;
+  // HTML drag on the tab otherwise takes over mouse selection inside the input.
+  tab.draggable = false;
+  const restore = () => {
+    tab.draggable = true;
+    view.removeEventListener("mouseup", restore, true);
+    view.removeEventListener("blur", restore);
+  };
+  view.addEventListener("mouseup", restore, true);
+  view.addEventListener("blur", restore);
+}
 const SESSION_LABELS = { pre: "Pre-market", rth: "Regular", post: "After-hours", overnight: "Overnight", closed: "Closed" };
 
 const SORT_ACCESSORS: Record<string, (r: WatchlistRowView) => number | string | null> = {
@@ -90,11 +110,61 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
     id: "watchlist", label: "Watchlist", columns: COLUMNS, legacy: { hidden: config.settings.watchlistHiddenColumns },
   });
   const resize = useTableWidths(layout);
-  const { hidden, visible } = layout;
+  const { visible } = layout;
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
   const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ clientX: number; clientY: number; symbol: string } | null>(null);
   const [addValue, setAddValue] = useState("");
+  const headerSlot = useContext(PanelHeaderSlotContext);
+  const [compactAdd, setCompactAdd] = useState(false);
+  const [addAnchor, setAddAnchor] = useState<HTMLButtonElement | null>(null);
+  const addFieldRef = useRef<HTMLInputElement>(null);
+  const addPopoverRef = useRef<HTMLDivElement>(null);
+  const [addPopoverPosition, setAddPopoverPosition] = useState({ left: 0, top: 0 });
+  useDismissibleLayer(addPopoverRef, () => setAddAnchor(null), {
+    enabled: compactAdd && !!addAnchor,
+    anchor: addAnchor,
+  });
+
+  useLayoutEffect(() => {
+    if (!headerSlot || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const width = headerSlot.getBoundingClientRect().width;
+      if (width > 0) setCompactAdd(width < ADD_FIELD_MIN_WIDTH);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(headerSlot);
+    measure();
+    return () => observer.disconnect();
+  }, [headerSlot]);
+
+  useLayoutEffect(() => {
+    if (!addAnchor) return;
+    addFieldRef.current?.focus({ preventScroll: true });
+    if (!compactAdd || !headerSlot?.contains(addAnchor)) {
+      setAddAnchor(null);
+      return;
+    }
+    const view = addAnchor.ownerDocument.defaultView;
+    if (!view) return;
+    const place = () => {
+      const bounds = addAnchor.getBoundingClientRect();
+      const width = Math.min(ADD_POPOVER_WIDTH, view.innerWidth - 24);
+      const height = addPopoverRef.current?.offsetHeight ?? 0;
+      setAddPopoverPosition({
+        left: Math.max(12, Math.min(bounds.left, view.innerWidth - width - 12)),
+        top: bounds.bottom + 4 + height <= view.innerHeight
+          ? bounds.bottom + 4 : Math.max(4, bounds.top - height - 4),
+      });
+    };
+    place();
+    view.addEventListener("resize", place);
+    view.addEventListener("scroll", place, true);
+    return () => {
+      view.removeEventListener("resize", place);
+      view.removeEventListener("scroll", place, true);
+    };
+  }, [addAnchor, compactAdd, headerSlot]);
   // Staleness is a function of wall-clock time vs. refreshedAt, not of the
   // snapshot's own identity — without a ticking clock the dimming would only
   // ever re-evaluate on the next store push (which may never come once the
@@ -108,8 +178,7 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
   const stale = snap.refreshedAt != null && now - Date.parse(snap.refreshedAt) > STALE_MS;
   const session = snap.received ? snap.session : null;
   const showSession = session !== null && session !== "closed";
-  const sessionLabel = session && (!hidden.includes("sessionChangePct") || !hidden.includes("sessionVolume"))
-    ? SESSION_LABELS[session] : null;
+  const sessionLabel = session ? SESSION_LABELS[session] : null;
 
   const rateStore = stores.scannerTradeRate;
   const sortByRate = sort?.col === "tradeRate";
@@ -149,7 +218,7 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
     if (!symbol) return;
     void commands.sendCommand("WatchlistAdd", { symbol }).then((ack) => {
       if (ack.status === "accepted") {
-        setAddValue("");
+        setAddValue((current) => current === addValue ? "" : current);
       } else {
         toast.push({ level: "warn", text: ack.reason ?? "rejected" });
       }
@@ -167,13 +236,34 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
 
   const addInput = (
     <input
+      ref={addFieldRef}
       aria-label="add symbol to watchlist"
       placeholder="Add symbol…"
       value={addValue}
       onChange={(e) => setAddValue(e.target.value)}
-      onKeyDown={(e) => { if (e.key === "Enter") submitAdd(); }}
-      style={{ padding: "3px 6px", fontFamily: FONTS.mono }}
+      onPointerDown={(event) => event.stopPropagation()}
+      onMouseDown={selectAddFieldText}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" && event.key !== "Tab") event.stopPropagation();
+        if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        submitAdd();
+      }}
+      className="watchlist-add-input mono"
     />
+  );
+  const addControl = compactAdd ? (
+    <button type="button" className="watchlist-header-button" title="Add symbol to watchlist"
+      aria-label="Add symbol to watchlist" aria-haspopup="dialog" aria-expanded={!!addAnchor}
+      onClick={(event) => setAddAnchor(addAnchor ? null : event.currentTarget)}>+</button>
+  ) : addInput;
+  const addEditor = headerSlot === undefined ? addInput : headerSlot && createPortal(addControl, headerSlot);
+  const addPopover = headerSlot && compactAdd && addAnchor && createPortal(
+    <div ref={addPopoverRef} role="dialog" aria-label="Add a watchlist symbol" className="popover"
+      style={{ position: "fixed", width: ADD_POPOVER_WIDTH, zIndex: 10001, ...addPopoverPosition }}>
+      {addInput}
+    </div>,
+    addAnchor.ownerDocument.body,
   );
 
   const headerActions = useContext(PanelHeaderActionsSlotContext);
@@ -185,14 +275,19 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
   const controls = headerActions === undefined ? actions : headerActions && createPortal(actions, headerActions);
   const panelStyle = { position: "relative" as const, height: "100%", overflow: "auto", background: palette.bg, color: palette.text, fontSize: 12 };
 
+  const header = <>
+    {addEditor}
+    {addPopover}
+    {controls}
+  </>;
+
   if (snap.symbols.length === 0) {
     return (
       <div style={panelStyle}>
-        {controls}
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, padding: 16 }}>
+        {header}
+        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, padding: 16 }}>
           <span style={{ color: palette.textMuted }}>Add a symbol to start your watchlist</span>
           {!group && <span>Choose a Link Group color to load symbols.</span>}
-          {addInput}
         </div>
       </div>
     );
@@ -200,11 +295,7 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
 
   return (
     <div style={{ ...panelStyle, display: "flex", flexDirection: "column" }}>
-      {controls}
-      <div style={{ display: "flex", flexWrap: "wrap", flexShrink: 0, alignItems: "center", gap: 8, padding: "6px 8px", borderBottom: `1px solid ${palette.border}` }}>
-        {addInput}
-        {sessionLabel && <span style={{ color: palette.textMuted }}>{sessionLabel}</span>}
-      </div>
+      {header}
       {!group && <p style={{ padding: "0 8px" }}>Choose a Link Group color to load symbols.</p>}
       <div className="table-column-viewport" style={{ flex: 1 }}>
         <table ref={resize.tableRef} style={{ ...columnTableStyle, minWidth: resize.totalWidth }}>
@@ -212,6 +303,7 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
           <thead>
             <tr style={{ color: palette.textMuted, textAlign: "right" }}>
               <TableColumnHeaders layout={layout} resize={resize} sort={sort} onSort={clickSort} sortableClass
+                description={column => column.col === "sessionChangePct" || column.col === "sessionVolume" ? sessionLabel : null}
                 style={column => ({ ...th, padding: 0, textAlign: column.col === "sym" ? "left" : "right", cursor: "pointer" })} />
             </tr>
           </thead>

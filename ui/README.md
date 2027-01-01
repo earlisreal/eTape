@@ -101,6 +101,10 @@ Alerts or History to load the panel's selected Link Group. Choose a color first;
 ungrouped Alerts and Watchlist panels cannot navigate. Watchlist retains its
 double-click row navigation and single-click selection.
 
+Enter a ticker in **Add symbol…** in the Watchlist header and press **Enter**.
+In a narrow panel, click **+** to open the field. It stays open after a successful
+add so you can enter another symbol. Press **Escape** or click outside to close it.
+
 Drag from any cell in a Watchlist row and drop on another row's upper or lower
 half to save the move above or below it. With a row focused, use **Alt+Up** or
 **Alt+Down** to move it one place. Clicking a column header cycles through
@@ -109,8 +113,8 @@ descending, ascending, and saved order. Return to saved order to move rows.
 **Session %** and **Session Vol** show Scanner’s current US-stock session
 change and share volume. Regular trading compares price with the prior regular
 close. Pre-market, after-hours, and overnight use moomoo’s matching session
-figures. The label above the table identifies the session, and dashes mark
-closed or unavailable values. Some extended-hours quotes need another trade
+figures. The **Session %** and **Session Vol** column tooltips identify the
+session. Dashes mark closed or unavailable values. Some extended-hours quotes need another trade
 to confirm that the figures belong to the active session. In the Watchlist
 gear, use **Return to saved order** if the active sort column is hidden and
 you want to move rows.

@@ -41,7 +41,7 @@ test("Watchlist columns show streamed TPM and survive layout export and import",
 
   await page.setViewportSize({ width: 480, height: 600 });
   await addWatchlist("e2e-watchlist-columns");
-  await expect(page.getByText("After-hours", { exact: true })).toBeVisible();
+  await expect(page.getByRole("columnheader", { name: "Session Volume" })).toHaveAttribute("title", "Session Volume · After-hours");
   await expect(page.getByRole("cell", { name: "−1.2%", exact: true })).toBeVisible();
   await expect(page.getByRole("cell", { name: "4K", exact: true })).toBeVisible();
   const tpm = page.getByRole("columnheader", { name: "Trades per minute" });

@@ -57,7 +57,9 @@ export function ScannerSyncControl({ sync, sourceLabel = "Monitoring source", so
     const label = `Use this ${sourceName}`;
     return (
       <button type="button" className="mono scanner-sync-source"
-        aria-pressed={sync.selected} disabled={sync.enabled} onClick={sync.onSelect}>{label}</button>
+        aria-label={label} title={label} aria-pressed={sync.selected} disabled={sync.enabled} onClick={sync.onSelect}>
+        <span>{label}</span>
+      </button>
     );
   }
   const { status } = sync;
@@ -78,7 +80,7 @@ export function ScannerSyncControl({ sync, sourceLabel = "Monitoring source", so
         <span className="mono scanner-truncate">{sourceLabel}</span>
         <span className="scanner-spacer" />
         <button type="button" className="mono scanner-sync-source" aria-label={`Use this ${sourceName} as Monitoring Source`}
-          title={`Use this ${sourceName} as the Monitoring Source`} onClick={sync.onSelect}>Use this {sourceName}</button>
+          title={`Use this ${sourceName} as the Monitoring Source`} onClick={sync.onSelect}><span>Use this {sourceName}</span></button>
       </>}
       {statusText && <span className="mono scanner-sync-status" aria-live="polite"
         title={waitingForWatchlist ? "Waiting for Watchlist" : scannerSyncStatusText(status)}>{statusText}</span>}

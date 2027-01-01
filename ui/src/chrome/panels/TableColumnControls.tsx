@@ -16,12 +16,13 @@ export function useTableWidths(layout: ColumnLayout, availableWidth?: number) {
   return useResizableColumns(layout.widths, layout.visible, layout.resize, availableWidth);
 }
 
-export function TableColumnHeaders({ layout, resize, sort, onSort, style, resizeId, indicator, sortableClass, highlightSort = true }: {
+export function TableColumnHeaders({ layout, resize, sort, onSort, style, description, resizeId, indicator, sortableClass, highlightSort = true }: {
   layout: ColumnLayout;
   resize: ReturnType<typeof useTableWidths>;
   sort?: SortState;
   onSort?: (col: string) => void;
   style?: (column: TableColumn) => CSSProperties;
+  description?: (column: TableColumn) => string | null;
   resizeId?: string;
   indicator?: boolean;
   sortableClass?: boolean;
@@ -44,7 +45,10 @@ export function TableColumnHeaders({ layout, resize, sort, onSort, style, resize
     const sorted = sortable && sort?.col === column.col;
     const movable = !column.fixed;
     const name = column.headerLabel ?? (column.label || column.settingsLabel || column.col);
-    return <th key={column.col} data-column={column.col} scope="col" aria-label={name} title={column.title}
+    const detail = description?.(column) ?? undefined;
+    const title = detail ? `${column.title ?? name} · ${detail}` : column.title;
+    return <th key={column.col} data-column={column.col} scope="col" aria-label={name}
+      aria-description={detail} title={title}
       aria-sort={sorted ? sort.dir === "asc" ? "ascending" : "descending" : undefined}
       className={`col-head${sortableClass && sortable ? " sortable" : ""}${sorted && indicator !== false && highlightSort ? " sort-active" : ""}`}
       style={style?.(column)}
@@ -55,7 +59,7 @@ export function TableColumnHeaders({ layout, resize, sort, onSort, style, resize
         const consumed = drag.consumedClick();
         if (!consumed || event.detail === 0) onSort?.(column.col);
       } : undefined}>
-      <button type="button" className="table-column-label" aria-label={name}
+      <button type="button" className="table-column-label" aria-label={name} aria-description={detail}
         disabled={!sortable && !movable}
         aria-keyshortcuts={movable ? "Alt+ArrowLeft Alt+ArrowRight" : undefined}
         onPointerDown={movable ? event => drag.start(column.col, event) : undefined}
@@ -113,24 +117,25 @@ export function TableSettingsGear({ name, tables, initialTable, inline, filters,
   useDismissibleLayer(dialog, () => setOpen(false), { enabled: open, anchor: trigger.current });
   useLayoutEffect(() => {
     const anchor = trigger.current;
-    if (!open || !anchor) return;
+    const view = anchor?.ownerDocument.defaultView;
+    if (!open || !anchor || !view) return;
     const place = () => {
       const rect = anchor.getBoundingClientRect();
-      const width = Math.min(328, window.innerWidth - 8);
+      const width = Math.min(328, view.innerWidth - 8);
       const above = rect.top - 8;
-      const below = window.innerHeight - rect.bottom - 8;
-      const left = Math.max(4, Math.min(rect.right - width, window.innerWidth - width - 4));
+      const below = view.innerHeight - rect.bottom - 8;
+      const left = Math.max(4, Math.min(rect.right - width, view.innerWidth - width - 4));
       setPosition(above > below
-        ? { left, width, bottom: window.innerHeight - rect.top + 4, maxHeight: above }
+        ? { left, width, bottom: view.innerHeight - rect.top + 4, maxHeight: above }
         : { left, width, top: rect.bottom + 4, maxHeight: below });
     };
     place();
     dialog.current?.focus({ preventScroll: true });
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
+    view.addEventListener("resize", place);
+    view.addEventListener("scroll", place, true);
     return () => {
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
+      view.removeEventListener("resize", place);
+      view.removeEventListener("scroll", place, true);
     };
   }, [open]);
   const gear = <button ref={trigger} type="button" className="scanner-header-icon" aria-label={`${name} settings`}
@@ -162,7 +167,7 @@ export function TableSettingsGear({ name, tables, initialTable, inline, filters,
             event.preventDefault();
             const next = event.key === "Home" || (event.key !== "End" && section === "columns") ? "filters" : "columns";
             setTab(next);
-            document.getElementById(`${id}-tab-${next}`)?.focus();
+            event.currentTarget.ownerDocument.getElementById(`${id}-tab-${next}`)?.focus();
           }}
           onClick={() => setTab(section)}>{section === "filters" ? "Filters" : "Columns"}</button>)}
       </div>}
@@ -189,6 +194,6 @@ export function TableSettingsGear({ name, tables, initialTable, inline, filters,
           </div>
           <div className="table-settings-footer"><span>Changes apply immediately</span><Button onClick={table.reset}>Reset columns</Button></div>
         </div>
-    </div>, document.body)}
+    </div>, trigger.current?.ownerDocument.body ?? document.body)}
   </>;
 }

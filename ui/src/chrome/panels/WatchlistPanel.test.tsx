@@ -78,10 +78,12 @@ describe("WatchlistPanel", () => {
         { symbol: "US.HIGH", last: 10, changePct: 1, volume: 100, sessionVolume: 1052, sessionChangePct: 2.12 },
       ],
     } }));
-    expect(screen.getByText("Pre-market")).toBeTruthy();
+    expect(screen.queryByText("Pre-market")).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Session Volume" }).title).toBe("Session Volume · Pre-market");
     expect(screen.getByRole("row", { name: /^ZERO/ }).textContent).toContain("0.0%");
     const symbols = () => [...document.querySelectorAll("tbody td:first-child")].map((cell) => cell.textContent);
     const change = screen.getByRole("columnheader", { name: "Session Change %" });
+    expect(change.getAttribute("aria-description")).toBe("Pre-market");
     fireEvent.click(change);
     expect(symbols()).toEqual(["HIGH", "LOW", "ZERO", "MISSING"]);
     fireEvent.click(screen.getByRole("button", { name: "Watchlist settings" }));
@@ -98,7 +100,7 @@ describe("WatchlistPanel", () => {
     expect(onConfigChange).toHaveBeenLastCalledWith({ columnLayouts: { watchlist: {} } });
     expect(screen.getByRole("columnheader", { name: "Session Change %" }).hasAttribute("aria-sort")).toBe(false);
     act(() => watchlist.disconnect());
-    expect(screen.queryByText("Pre-market")).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "Session Volume" }).hasAttribute("aria-description")).toBe(false);
     expect(screen.queryByText("0.0%")).toBeNull();
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByRole("group", { name: "Watchlist columns" })).toBeNull();
