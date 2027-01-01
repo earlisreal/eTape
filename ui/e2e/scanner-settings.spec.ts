@@ -39,7 +39,7 @@ test("Scanner filters can be applied with Scanner History docked below", async (
   });
 
   await page.goto(`/?workspace=${workspace}`);
-  const filters = page.getByRole("button", { name: "filters", exact: true });
+  const filters = page.getByRole("button", { name: "Scanner settings", exact: true });
   const historyTitle = page.getByText("Scanner History", { exact: true });
   await expect(historyTitle).toBeVisible();
   await filters.click();

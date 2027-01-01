@@ -15,7 +15,7 @@ function toRgb(hex: string): string {
 function wrap(health: HealthStore) {
   return render(
     <ThemeProvider>
-      <ConnectionStatusPanel health={health} />
+      <ConnectionStatusPanel health={health} settings={{}} onConfigChange={() => {}} />
     </ThemeProvider>,
   );
 }

@@ -1,24 +1,21 @@
-import { Fragment, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { Fragment, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { ScannerHistoryCursor, ScannerHistoryPage, ScannerHistoryRow, ScannerHistorySources } from "../../wire/contract";
 import { formatClock, formatClockMinute, formatPrice, quoteDecimals } from "../../render/format";
-import { useDismissibleLayer } from "../controls/useDismissibleLayer";
 import { bareSymbol } from "../exec/orderStatus";
 import { formatChangePct, formatCompactShares, msUntilEtMidnight } from "../format";
 import { ScannerHistorySourcesContext } from "../scannerHistorySources";
-import { PanelHeaderActionsSlotContext } from "./headerSlot";
-import { ColumnGroup, ColumnResizeHandle, useResizableColumns, type ResizableColumn } from "./ResizableColumns";
-import { IconGear } from "./tv/tvIcons";
+import { ColumnGroup } from "./ResizableColumns";
+import { TableColumnHeaders, TableSettingsGear, columnTableStyle, useTableWidths } from "./TableColumnControls";
+import { tableColumnLayout, usePanelTableSettings, type TableColumn } from "./tableColumnLayout";
 import type { PanelProps } from "./registry";
-import { useHistoryColumnDrag } from "./useHistoryColumnDrag";
 import "./scanner.css";
 
 const FIRST_PAGE: ScannerHistoryCursor[] = [];
-type HistoryColumn = ResizableColumn & { title?: string; cell: (row: ScannerHistoryRow) => ReactNode };
+type HistoryColumn = TableColumn & { title?: string; cell: (row: ScannerHistoryRow) => ReactNode };
 const COLUMNS: HistoryColumn[] = [
   { col: "time", label: "Time (ET)", defaultWidth: 84, minWidth: 70,
     cell: (row) => <td data-column="time" className="mono" title={`${formatClock(row.hitMs)} ET`}>{formatClockMinute(row.hitMs)}</td> },
-  { col: "symbol", label: "Symbol", defaultWidth: 84, minWidth: 62,
+  { col: "symbol", label: "Symbol", required: true, defaultWidth: 84, minWidth: 62,
     cell: (row) => <td data-column="symbol" className="mono scanner-symbol">{bareSymbol(row.symbol)}</td> },
   { col: "price", label: "Price", defaultWidth: 80, minWidth: 60,
     cell: (row) => <td data-column="price" className="mono">{row.price === null ? "—" : formatPrice(row.price, quoteDecimals(row.price, 2))}</td> },
@@ -33,19 +30,6 @@ const COLUMNS: HistoryColumn[] = [
 ];
 const ORDER_KEY = "scannerHistoryColumnOrder";
 const WIDTH_KEY = "scannerHistoryColumnWidths";
-
-function readColumnOrder(saved: unknown): HistoryColumn[] {
-  if (!Array.isArray(saved)) return COLUMNS;
-  const byId = new Map(COLUMNS.map((column) => [column.col, column]));
-  const ordered: HistoryColumn[] = [];
-  for (const id of saved) {
-    const column = byId.get(id);
-    if (!column) continue;
-    ordered.push(column);
-    byId.delete(id);
-  }
-  return [...ordered, ...byId.values()];
-}
 
 function HistoryChangeCell({ value }: { value: number | null | undefined }) {
   const change = value != null && Number.isFinite(value) ? value : null;
@@ -66,47 +50,13 @@ function HistoryTradeRateCell({ row }: { row: ScannerHistoryRow }) {
 
 export function ScannerHistoryPanel({ config, workspaceId, commands, stores, linkGroups, group, onConfigChange }: PanelProps) {
   const live = useContext(ScannerHistorySourcesContext);
-  const headerActions = useContext(PanelHeaderActionsSlotContext);
-  const [columns, setColumns] = useState(() => readColumnOrder(config.settings[ORDER_KEY]));
-  const resize = useResizableColumns(config.settings, WIDTH_KEY, columns, onConfigChange, undefined, COLUMNS);
-  const viewport = useRef<HTMLDivElement>(null);
-  const focusHeader = useRef<HTMLButtonElement>(null);
-  const settingsTrigger = useRef<HTMLButtonElement>(null);
-  const settingsPopover = useRef<HTMLDivElement>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  useDismissibleLayer(settingsPopover, () => setSettingsOpen(false), { enabled: settingsOpen, anchor: settingsTrigger.current });
-  useLayoutEffect(() => {
-    if (settingsOpen) settingsPopover.current?.querySelector("button")?.focus({ preventScroll: true });
-  }, [settingsOpen]);
-  useLayoutEffect(() => {
-    const header = focusHeader.current;
-    if (!header) return;
-    focusHeader.current = null;
-    header.focus({ preventScroll: true });
-    header.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [columns]);
-
-  const moveColumn = (id: string, target: { column: string; side: "before" | "after" }, header?: HTMLButtonElement) => {
-    const from = columns.findIndex((column) => column.col === id);
-    const to = columns.findIndex((column) => column.col === target.column);
-    if (from < 0 || to < 0 || from === to) return;
-    const insertion = to + Number(target.side === "after") - Number(from < to);
-    if (insertion === from) return;
-    const next = [...columns];
-    next.splice(from, 1);
-    next.splice(insertion, 0, columns[from]);
-    focusHeader.current = header ?? null;
-    setColumns(next);
-    onConfigChange({ [ORDER_KEY]: next.map((column) => column.col) });
-  };
-  const drag = useHistoryColumnDrag(viewport, moveColumn);
-  const resetColumns = () => {
-    setColumns(COLUMNS);
-    resize.resetWidths();
-    onConfigChange({ [ORDER_KEY]: [], [WIDTH_KEY]: {} });
-    setSettingsOpen(false);
-    settingsTrigger.current?.focus();
-  };
+  const { settings, save } = usePanelTableSettings(config.settings, onConfigChange);
+  const layout = tableColumnLayout(settings, save, {
+    id: "scannerHistory", label: "Scanner History", columns: COLUMNS,
+    legacy: { order: settings[ORDER_KEY], widths: settings[WIDTH_KEY] },
+  });
+  const columns = layout.visible;
+  const resize = useTableWidths(layout);
   const [connected, setConnected] = useState(() => commands.isConnected?.() ?? true);
   const [sources, setSources] = useState<ScannerHistorySources>();
   const [pickedDate, setPickedDate] = useState("");
@@ -208,23 +158,10 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
   const message = !connected ? "Scanner History connection unavailable."
     : sources?.error ?? (!source || (!sourceAvailable && sources) ? "Choose a Scanner."
       : result?.error ?? (!result ? "Loading Scanner History…" : "No Scanner hits on this date."));
-  const settings = <button type="button" className="scanner-header-icon" ref={settingsTrigger}
-    aria-label="Scanner History settings" title="Scanner History settings" aria-expanded={settingsOpen}
-    onClick={() => setSettingsOpen((open) => !open)}><IconGear size={13} /></button>;
-  const anchor = settingsOpen ? settingsTrigger.current?.getBoundingClientRect() : undefined;
-
   return (
     <div className="scanner-panel scanner-history-panel">
-      {headerActions && createPortal(settings, headerActions)}
-      {anchor && createPortal(
-        <div ref={settingsPopover} className="popover scanner-history-settings" role="group" aria-label="Scanner History settings"
-          style={{ right: Math.max(4, window.innerWidth - anchor.right),
-            ...(anchor.bottom + 50 < window.innerHeight ? { top: anchor.bottom + 4 } : { bottom: window.innerHeight - anchor.top + 4 }) }}>
-          <button type="button" onClick={resetColumns}>Reset columns</button>
-        </div>, document.body,
-      )}
+      <TableSettingsGear name="Scanner History" tables={[layout]} />
       <div className="scanner-history-controls">
-        {headerActions === undefined && settings}
         <label>Scanner <select aria-label="History Scanner" value={sourceAvailable ? source : ""} onChange={(event) => selectSource(event.target.value)}>
           <option value="" disabled>Choose Scanner</option>
           {live.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}
@@ -236,34 +173,16 @@ export function ScannerHistoryPanel({ config, workspaceId, commands, stores, lin
         {activeSource && status === "paused" && <span role="status">Paused</span>}
       </div>
       {(!connected || result?.error) && result?.rows?.length ? <div role="status">{message}</div> : null}
-      <div className="scanner-results" ref={viewport}>
-        <table ref={resize.tableRef} className="scanner-table stock-scanner-table" style={{ minWidth: resize.totalWidth }}>
+      <div className="scanner-results">
+        <table ref={resize.tableRef} className="scanner-table stock-scanner-table" style={{ ...columnTableStyle, minWidth: resize.totalWidth }}>
           <ColumnGroup columns={columns} widths={resize.widths} />
           <thead>
             <tr>
-              {columns.map((column, index) => (
-                <th key={column.col} scope="col" aria-label={column.label} title={column.title} data-column={column.col}
-                  data-insert={drag.marker?.column === column.col ? drag.marker.side : undefined} className="col-head">
-                  <button type="button" className="scanner-history-column-label" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
-                    onPointerDown={(event) => drag.start(column.col, event)}
-                    onKeyDown={(event) => {
-                      if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
-                      event.preventDefault();
-                      event.stopPropagation();
-                      const left = event.key === "ArrowLeft";
-                      const neighbor = columns[index + (left ? -1 : 1)];
-                      if (neighbor) moveColumn(column.col, { column: neighbor.col, side: left ? "before" : "after" }, event.currentTarget);
-                    }}>{column.label}</button>
-                  <ColumnResizeHandle column={column} width={resize.widths[column.col]}
-                    onMouseDown={(event) => resize.startResize(column.col, event)}
-                    onDoubleClick={() => resize.autoFit(column.col)}
-                    onKeyDown={(event) => resize.onKeyDown(column.col, event)} />
-                </th>
-              ))}
+              <TableColumnHeaders layout={layout} resize={resize} />
             </tr>
           </thead>
           <tbody>
-            {!sourceAvailable || !result?.rows?.length ? <tr className="scanner-empty"><td colSpan={COLUMNS.length}>{message}</td></tr>
+            {!sourceAvailable || !result?.rows?.length ? <tr className="scanner-empty"><td colSpan={columns.length}>{message}</td></tr>
               : result.rows.map((row) => <tr key={row.id} className={selected === row.id ? "scanner-selected" : ""}
                 aria-selected={selected === row.id} tabIndex={0} onClick={() => setSelected(row.id)}
                 onDoubleClick={() => openSymbol(row.symbol)}

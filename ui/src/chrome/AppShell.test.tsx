@@ -1472,7 +1472,7 @@ describe("AppShell layout export (Task 2: ghost-panel fix)", () => {
     // actually placed it (pendingRef's deferred api.addPanel call flushed).
     await waitFor(() => expect(screen.getByPlaceholderText(/add symbol/i)).toBeTruthy());
 
-    fireEvent.click(screen.getByRole("button", { name: /settings/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
 
     const createObjectURL = vi.fn<(_blob: Blob) => string>(() => "blob:mock");
     vi.stubGlobal("URL", { ...URL, createObjectURL, revokeObjectURL: vi.fn() });

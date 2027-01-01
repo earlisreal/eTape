@@ -68,7 +68,7 @@ describe("WatchlistPanel", () => {
     expect([...cells].slice(1).map((c) => c.textContent)).toEqual(["—", "—", "—", "—", "—", "—"]);
   });
 
-  it("shows current session values, sorts raw values, and restores saved order when hiding the sort", () => {
+  it("shows current session values, sorts raw values, and keeps a hidden sort until returning to saved order", () => {
     const { watchlist, onConfigChange } = renderPanel({ settings: { watchlistHiddenColumns: ["unknown", "sym"] } });
     act(() => watchlist.apply({ kind: "snapshot", topic: "watchlist.rows", payload: {
       refreshedAt: null, session: "pre", symbols: ["US.ZERO", "US.LOW", "US.HIGH", "US.MISSING"],
@@ -84,17 +84,18 @@ describe("WatchlistPanel", () => {
     const change = screen.getByRole("columnheader", { name: "Session Change %" });
     fireEvent.click(change);
     expect(symbols()).toEqual(["HIGH", "LOW", "ZERO", "MISSING"]);
-    fireEvent.click(change);
-    expect(symbols()).toEqual(["ZERO", "LOW", "HIGH", "MISSING"]);
-    fireEvent.click(screen.getByRole("button", { name: "Columns" }));
+    fireEvent.click(screen.getByRole("button", { name: "Watchlist settings" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Session Change %" }));
+    expect(symbols()).toEqual(["HIGH", "LOW", "ZERO", "MISSING"]);
+    expect(screen.getByRole<HTMLTableRowElement>("row", { name: /^ZERO/ }).draggable).toBe(false);
+    expect(onConfigChange).toHaveBeenLastCalledWith({ columnLayouts: { watchlist: expect.objectContaining({ hidden: ["sessionChangePct"] }) } });
+    fireEvent.click(screen.getByRole("button", { name: "Return to saved order" }));
     expect(symbols()).toEqual(["ZERO", "LOW", "HIGH", "MISSING"]);
     expect(screen.getByRole<HTMLTableRowElement>("row", { name: /^ZERO/ }).draggable).toBe(true);
-    expect(onConfigChange).toHaveBeenLastCalledWith({ watchlistHiddenColumns: ["sessionChangePct"] });
     fireEvent.click(screen.getByRole("checkbox", { name: "Session Volume" }));
     expect(screen.queryByText("Pre-market")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Reset columns" }));
-    expect(onConfigChange).toHaveBeenLastCalledWith({ watchlistHiddenColumns: [] });
+    expect(onConfigChange).toHaveBeenLastCalledWith({ columnLayouts: { watchlist: {} } });
     expect(screen.getByRole("columnheader", { name: "Session Change %" }).hasAttribute("aria-sort")).toBe(false);
     act(() => watchlist.disconnect());
     expect(screen.queryByText("Pre-market")).toBeNull();

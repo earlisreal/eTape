@@ -1,3 +1,6 @@
+import { OrderedColumnCells, TableColumnHeaders, TableSettingsGear, columnTableStyle, useTableWidths } from "./TableColumnControls";
+import { tableColumnLayout, usePanelTableSettings, type TableColumn } from "./tableColumnLayout";
+import { ColumnGroup } from "./ResizableColumns";
 import { useSyncExternalStore } from "react";
 import type { HealthStore } from "../../data/HealthStore";
 import { useTheme } from "../ThemeProvider";
@@ -11,31 +14,42 @@ const quotaDot = (state: string, palette: Palette) =>
   : state === "low" || state === "foreign" ? palette.warn
   : palette.ok;
 
-export function ConnectionStatusPanel({ health }: { health: HealthStore }): JSX.Element {
+const LINK_COLUMNS: TableColumn[] = [
+  { col: "link", label: "Link", defaultWidth: 115, required: true },
+  { col: "latency", label: "Latency", defaultWidth: 75 },
+  { col: "range", label: "Min/Avg/Max", defaultWidth: 100 },
+];
+
+export function ConnectionStatusPanel({ health, settings, onConfigChange }: { health: HealthStore; settings: Record<string, unknown>; onConfigChange: (patch: Record<string, unknown>) => void }): JSX.Element {
   const { palette } = useTheme();
   const state = useSyncExternalStore((cb) => health.subscribe(cb), () => health.getSnapshot());
+  const columns = usePanelTableSettings(settings, onConfigChange);
+  const layout = tableColumnLayout(columns.settings, columns.save, { id: "connection", label: "Link latency", columns: LINK_COLUMNS });
+  const resize = useTableWidths(layout);
   return (
     <div style={{ padding: 10, fontSize: 12, color: palette.textMuted, height: "100%", overflow: "auto" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse" }}>
-        <thead>
-          <tr>
-            <th className="col-head" style={{ textAlign: "left", padding: "2px 8px" }}>Link</th>
-            <th className="col-head" style={{ textAlign: "right", padding: "2px 8px" }}>Latency</th>
-            <th className="col-head" style={{ textAlign: "right", padding: "2px 8px" }}>Min/Avg/Max</th>
-          </tr>
-        </thead>
+      <TableSettingsGear name="Connection" tables={[layout]} />
+      <div className="table-column-viewport">
+      <table ref={resize.tableRef} style={{ ...columnTableStyle, minWidth: resize.totalWidth }}>
+        <ColumnGroup columns={layout.visible} widths={resize.widths} />
+        <thead><tr>
+          <TableColumnHeaders layout={layout} resize={resize} style={column => ({ textAlign: column.col === "link" ? "left" : "right" })} />
+        </tr></thead>
         <tbody>
           {state.links.map((l) => (
             <tr key={l.link} className="data-row">
-              <td style={{ padding: "2px 8px" }}><span style={{ color: dotColor(l.status, palette) }}>●</span> {l.link}</td>
-              <td style={{ textAlign: "right", padding: "2px 8px" }}>{l.ms === null ? "—" : `${l.ms} ms`}</td>
-              <td style={{ textAlign: "right", padding: "2px 8px", opacity: 0.6 }}>
+              <OrderedColumnCells layout={layout}>
+              <td data-column="link" style={{ padding: "2px 8px" }}><span style={{ color: dotColor(l.status, palette) }}>●</span> {l.link}</td>
+              <td data-column="latency" style={{ textAlign: "right", padding: "2px 8px" }}>{l.ms === null ? "—" : `${l.ms} ms`}</td>
+              <td data-column="range" style={{ textAlign: "right", padding: "2px 8px", opacity: 0.6 }}>
                 {l.min === null ? "" : `${l.min}/${l.avg}/${l.max}`}
               </td>
+              </OrderedColumnCells>
             </tr>
           ))}
         </tbody>
       </table>
+      </div>
       {state.quota && (
         <div style={{ marginTop: 10, borderTop: `1px solid ${palette.border}`, paddingTop: 6 }}>
           <div className="data-row" style={{ display: "flex", justifyContent: "space-between", padding: "2px 8px" }}>

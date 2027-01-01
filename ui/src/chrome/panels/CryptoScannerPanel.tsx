@@ -1,6 +1,9 @@
+import { OrderedColumnCells, TableColumnHeaders, TableSettingsGear, columnTableStyle, useTableWidths } from "./TableColumnControls";
+import { tableColumnLayout, usePanelTableSettings, type TableColumn } from "./tableColumnLayout";
+import { ColumnGroup } from "./ResizableColumns";
 import { useContext, useMemo, useState, useSyncExternalStore } from "react";
 import { CryptoListContext, cryptoColumns, cryptoExchangeLabel, cryptoExchanges, followAccountExchange, marketSearchKey, rankCryptoList, readCryptoList, resolveListExchange } from "../cryptoScanner";
-import { sortIndicator, toggleSort } from "../sortColumns";
+import { toggleSort } from "../sortColumns";
 import { useToasts } from "../Toast";
 import type { PanelProps } from "./registry";
 import { ScannerSyncControl } from "./ScannerControls";
@@ -15,7 +18,7 @@ function formatMove(value: number | null): string {
 }
 
 export function CryptoListPanel({ config, scannerSync, group: groupProp, linkGroups, onConfigChange }: PanelProps): JSX.Element {
-  const [settings, setSettings] = useState(config.settings);
+  const { settings, patch: update, save } = usePanelTableSettings(config.settings, onConfigChange);
   const [query, setQuery] = useState("");
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
   const toast = useToasts();
@@ -34,10 +37,6 @@ export function CryptoListPanel({ config, scannerSync, group: groupProp, linkGro
   const search = marketSearchKey(query);
   const matches = search ? searchIndex.filter(entry => entry.pair.includes(search) || entry.id.includes(search)).map(entry => entry.row) : rows;
 
-  const update = (patch: Record<string, unknown>) => {
-    setSettings(current => ({ ...current, ...patch }));
-    onConfigChange(patch);
-  };
   const openMarket = async (symbol: string) => {
     if (!group || (saved.exchange === followAccountExchange && linkGroups.marketFor(group) !== exchange)) return;
     try {
@@ -54,8 +53,18 @@ export function CryptoListPanel({ config, scannerSync, group: groupProp, linkGro
       : "Choose a configured crypto account in Account";
   const changeTitle = exchange === "MEXC" ? "MEXC-reported change (UTC+8 reference)" : "Exchange-reported rolling 24-hour change";
 
+  const columns: TableColumn[] = cryptoColumns.map(({ key, label }) => ({
+    col: key, label, defaultWidth: key === "turnover" ? 130 : 90, minWidth: key === "base" ? 87 : 64,
+    required: key === "base", title: key === "reportedChangePct" ? changeTitle : undefined,
+  }));
+  const layout = tableColumnLayout(settings, save, { id: "cryptoList", label: "Crypto List", columns });
+  const resize = useTableWidths(layout);
+  const restoreSort = saved.sort.col === "turnover" && saved.sort.dir === "desc"
+    ? undefined : () => update({ cryptoSort: { col: "turnover", dir: "desc" } });
+
   return (
     <section className="scanner-panel">
+      <TableSettingsGear name="Crypto List" tables={[{ ...layout, sort: saved.sort, restoreSort }]} />
       <form className="crypto-list-controls" onSubmit={event => {
         event.preventDefault();
         if (matches.length === 1) void openMarket(matches[0].market.symbol);
@@ -73,17 +82,12 @@ export function CryptoListPanel({ config, scannerSync, group: groupProp, linkGro
       {!group && exchange && <div className="scanner-status">Choose a Link Group color to load symbols.</div>}
       {status && <div className="scanner-status" role="status">{status}</div>}
       {exchange && <div className="scanner-results">
-        <table aria-label={`${exchangeLabel} Crypto List`} className="scanner-table">
-          <thead><tr>{cryptoColumns.map(({ key, label }) => {
-            const sorted = saved.sort.col === key;
-            return <th key={key} scope="col" className={`col-head sortable${sorted ? " sort-active" : ""}`}
-              aria-sort={sorted ? saved.sort.dir === "asc" ? "ascending" : "descending" : undefined}>
-              <button type="button" className="scanner-column-button" title={key === "reportedChangePct" ? changeTitle : label}
-                onClick={() => update({ cryptoSort: toggleSort(saved.sort, key) })}>
-                {label} <span aria-hidden="true">{sortIndicator(saved.sort, key)}</span>
-              </button>
-            </th>;
-          })}</tr></thead>
+        <table ref={resize.tableRef} aria-label={`${exchangeLabel} Crypto List`} className="scanner-table"
+          style={{ ...columnTableStyle, minWidth: resize.totalWidth }}>
+          <ColumnGroup columns={layout.visible} widths={resize.widths} />
+          <thead><tr><TableColumnHeaders layout={layout} resize={resize} sort={saved.sort} sortableClass
+            style={column => ({ textAlign: column.col === "base" ? "left" : "right" })}
+            onSort={col => update({ cryptoSort: toggleSort(saved.sort, col) })} /></tr></thead>
           <tbody>
             {matches.map(({ market, quote }) => {
               const last = quote?.last ?? null;
@@ -92,21 +96,23 @@ export function CryptoListPanel({ config, scannerSync, group: groupProp, linkGro
               return (
                 <tr key={market.symbol} className={market.symbol === selectedSymbol ? "scanner-selected" : undefined}
                   onClick={() => setSelectedSymbol(market.symbol)} onDoubleClick={() => void openMarket(market.symbol)}>
-                  <td className="mono scanner-symbol">
+                  <OrderedColumnCells layout={layout}>
+                  <td data-column="base" className="mono scanner-symbol">
                     <button type="button" className="scanner-symbol-button" disabled={!group}
                       title={group ? `Load ${market.symbol} in the ${group} Link Group` : "Choose a Link Group color to load symbols"}
                       onClick={event => { if (event.detail === 0) void openMarket(market.symbol); }}>{market.base}/{market.settlement}</button>
                   </td>
-                  <td className="mono">{last === null ? "—" : price.format(last)}</td>
-                  <td className="mono scanner-change" data-direction={change === null ? "missing" : change > 0 ? "up" : change < 0 ? "down" : undefined}>
+                  <td data-column="last" className="mono">{last === null ? "—" : price.format(last)}</td>
+                  <td data-column="reportedChangePct" className="mono scanner-change" data-direction={change === null ? "missing" : change > 0 ? "up" : change < 0 ? "down" : undefined}>
                     {formatMove(change)}
                   </td>
-                  <td className="mono">{amount === null ? "—" : turnover.format(amount)}</td>
+                  <td data-column="turnover" className="mono">{amount === null ? "—" : turnover.format(amount)}</td>
+                  </OrderedColumnCells>
                 </tr>
               );
             })}
             {data?.markets && matches.length === 0 && (
-              <tr className="scanner-empty"><td colSpan={cryptoColumns.length} role="status">
+              <tr className="scanner-empty"><td colSpan={layout.visible.length} role="status">
                 {search ? "No matching markets." : "No markets available."}
               </td></tr>
             )}

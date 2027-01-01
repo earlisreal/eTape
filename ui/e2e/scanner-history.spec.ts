@@ -157,7 +157,7 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
   await page.getByRole("button", { name: "Today", exact: true }).click();
   await expect(first).toBeVisible();
   await sourceTab.click();
-  await page.locator(".ledger-header").filter({ has: page.locator(".scanner-title") })
+  await page.locator(".ledger-header").filter({ has: page.getByRole("button", { name: "Scanner settings", exact: true }) })
     .getByRole("button", { name: "close panel" }).click();
   await expect.poll(() => ({
     scannerIds: saved.panels.filter((panel) => panel.panelId === "scanner").map((panel) => panel.id),
@@ -230,7 +230,7 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
   await expect.poll(timeWidth).toBe(defaultWidth + 30);
   await expect.poll(() => {
     const settings = saved.panels.find((panel) => panel.panelId === "scanner-history")?.settings;
-    return (settings?.scannerHistoryColumnOrder as string[] | undefined)?.at(-1);
+    return (settings?.columnLayouts as { scannerHistory?: { order?: string[] } } | undefined)?.scannerHistory?.order?.at(-1);
   }).toBe("time");
   await page.reload();
   await historyTab.click();
@@ -262,7 +262,7 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
   await page.getByRole("button", { name: "Reset columns", exact: true }).click();
   await expect(headers.first()).toHaveText("Time (ET)");
   await expect.poll(timeWidth).toBe(defaultWidth);
-  await expect.poll(() => saved.panels.find((panel) => panel.panelId === "scanner-history")?.settings.scannerHistoryColumnWidths).toEqual({});
+  await expect.poll(() => (saved.panels.find((panel) => panel.panelId === "scanner-history")?.settings.columnLayouts as { scannerHistory?: object } | undefined)?.scannerHistory).toEqual({});
   await page.reload();
   await originalHistoryTab.click();
   await expect(headers.first()).toHaveText("Time (ET)");

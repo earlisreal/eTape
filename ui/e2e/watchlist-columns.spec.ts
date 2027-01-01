@@ -61,11 +61,11 @@ test("Watchlist columns show streamed TPM and survive layout export and import",
   await expect(symbols).toHaveText(["NVDA", "MSFT", "AAPL"]);
   publishRates({});
   await expect(rates).toHaveText(["—", "—", "—"]);
-  await page.getByRole("button", { name: "Columns", exact: true }).click();
+  await page.getByRole("button", { name: "Watchlist settings", exact: true }).click();
   await page.getByRole("checkbox", { name: "Session Volume" }).uncheck();
   await expect(page.getByRole("columnheader", { name: "Session Volume", exact: true })).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect.poll(() => saved?.panels.find((panel) => panel.panelId === "watchlist")?.settings.watchlistHiddenColumns)
+  await expect.poll(() => (saved?.panels.find((panel) => panel.panelId === "watchlist")?.settings.columnLayouts as { watchlist?: { hidden?: string[] } } | undefined)?.watchlist?.hidden)
     .toEqual(["sessionVolume"]);
   await page.reload();
   await expect(page.getByRole("columnheader")).toHaveCount(6);
@@ -96,7 +96,7 @@ test("Watchlist columns show streamed TPM and survive layout export and import",
   await expect(page.getByRole("columnheader")).toHaveCount(6);
   await expect(tpm).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Session Volume", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Columns", exact: true }).click();
+  await page.getByRole("button", { name: "Watchlist settings", exact: true }).click();
   await page.getByRole("checkbox", { name: "Trades per minute" }).uncheck();
   await expect(tpm).toHaveCount(0);
   await page.getByRole("button", { name: "Reset columns" }).click();

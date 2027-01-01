@@ -31,9 +31,10 @@ tab. Verified warnings use the current broker position quantity; pending or
 failed automatic checks remain visibly checking/unverified. Position counts
 show `?` while their baseline is unavailable. Charts omit historical protection
 quantity banners; normal order markers and immediate action feedback remain.
-[Account tables](./AccountPanel.tsx) persist independent column widths per
-table; drag a header separator to resize and double-click it to auto-fit. The
-widths are shared when switching the selected venue, then scale proportionally
+[Account tables](./AccountPanel.tsx) persist independent order, visibility,
+and widths per table. Choose the table in the Account gear to show or hide
+columns. In each table, drag a header separator to resize and double-click it to auto-fit. The
+layout applies across Execution Venues. Widths scale proportionally
 to the panel width with per-column minimums before horizontal scrolling is
 needed.
 For Stocks, Positions shows **Entry Value** after **Avg** as the average entry

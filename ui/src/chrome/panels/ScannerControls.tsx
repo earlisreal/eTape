@@ -1,21 +1,18 @@
-import { useContext, type ReactNode, type Ref } from "react";
+import { useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { scannerSyncStatusText } from "../scannerSync";
 import { PanelHeaderSlotContext } from "./headerSlot";
 import type { PanelProps } from "./registry";
-import { IconGear, IconVolume, IconVolumeOff } from "./tv/tvIcons";
+import { IconVolume, IconVolumeOff } from "./tv/tvIcons";
 import "./scanner.css";
 
-export function ScannerHeader({ following, refreshAvailable, refreshing, onRefresh, muted, onMute, filtersOpen, onFilters, filterTriggerRef, children }: {
+export function ScannerHeader({ following, refreshAvailable, refreshing, onRefresh, muted, onMute, children }: {
   following: PanelProps["scannerSync"];
   refreshAvailable: boolean;
   refreshing: boolean;
   onRefresh: () => void;
   muted: boolean;
   onMute: () => void;
-  filtersOpen: boolean;
-  onFilters: () => void;
-  filterTriggerRef: Ref<HTMLButtonElement>;
   children?: ReactNode;
 }): JSX.Element | null {
   const headerSlot = useContext(PanelHeaderSlotContext);
@@ -32,10 +29,6 @@ export function ScannerHeader({ following, refreshAvailable, refreshing, onRefre
       <button type="button" className="scanner-header-icon scanner-sound" aria-label={soundLabel}
         aria-pressed={muted} title={soundLabel} onClick={onMute}>
         {muted ? <IconVolumeOff size={13} /> : <IconVolume size={13} />}
-      </button>
-      <button type="button" className="scanner-header-icon" aria-label="filters" aria-expanded={filtersOpen}
-        title="Filters" ref={filterTriggerRef} onClick={onFilters}>
-        <IconGear size={13} />
       </button>
       {children}
     </div>

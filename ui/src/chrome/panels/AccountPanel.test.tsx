@@ -53,6 +53,27 @@ function wrap(props: PanelProps) {
 }
 
 describe("AccountPanel", () => {
+  it("edits an inactive Account table through the gear and resets only that table", () => {
+    const { props, stores } = mkProps();
+    stores.exec.apply({ kind: "snapshot", topic: "exec.status", payload: status(false) });
+    wrap(props);
+    fireEvent.click(screen.getByRole("button", { name: "Account settings" }));
+    const table = screen.getByRole("combobox", { name: "Table" });
+    expect((table as HTMLSelectElement).value).toBe("positions");
+    fireEvent.click(screen.getByRole("checkbox", { name: "Avg" }));
+    fireEvent.change(table, { target: { value: "fills" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Order ID" }));
+    fireEvent.keyDown(window, { key: "Escape" });
+    fireEvent.click(screen.getByRole("button", { name: "Fills" }));
+    expect(screen.queryByRole("columnheader", { name: "Order ID" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Account settings" }));
+    expect((screen.getByRole("combobox", { name: "Table" }) as HTMLSelectElement).value).toBe("fills");
+    fireEvent.click(screen.getByRole("button", { name: "Reset columns" }));
+    expect(screen.getByRole("columnheader", { name: "Order ID" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /^Positions/ }));
+    expect(screen.queryByRole("columnheader", { name: "Avg" })).toBeNull();
+  });
+
   it("sorts open stock entry values numerically and updates them after a partial exit", () => {
     const { props, stores } = mkProps();
     stores.exec.apply({ kind: "snapshot", topic: "exec.status", payload: status(false) });

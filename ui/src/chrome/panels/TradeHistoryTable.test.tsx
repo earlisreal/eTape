@@ -2,7 +2,8 @@
 import { describe, it, expect } from "vitest";
 import { render, screen, act, fireEvent } from "@testing-library/react";
 import { ThemeProvider, useTheme } from "../ThemeProvider";
-import { TradeHistoryTable } from "./TradeHistoryTable";
+import { usePanelTableSettings } from "./tableColumnLayout";
+import { TradeHistoryTable, tradeHistoryColumnLayout } from "./TradeHistoryTable";
 import { makeStores } from "../../data/registry";
 import { LIGHT } from "../../render/palette";
 import type { ClosedTradeRow } from "../../wire/contract";
@@ -39,7 +40,9 @@ function mkProps(settings: Record<string, unknown> = {}) {
 // harness mirrors that call site inside a ThemeProvider.
 function Harness(props: { stores: PanelProps["stores"]; config: PanelProps["config"]; onConfigChange: PanelProps["onConfigChange"]; venue: string; availableWidth: number }) {
   const { palette } = useTheme();
-  return <TradeHistoryTable {...props} palette={palette} showEntryValue />;
+  const { settings, patch, save } = usePanelTableSettings(props.config.settings, props.onConfigChange);
+  const layout = tradeHistoryColumnLayout(settings, save, true);
+  return <TradeHistoryTable {...props} config={{ ...props.config, settings }} onConfigChange={patch} palette={palette} layout={layout} showEntryValue />;
 }
 function renderHarness(props: ReturnType<typeof mkProps>["props"], venue: string) {
   return render(

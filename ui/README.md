@@ -111,9 +111,9 @@ change and share volume. Regular trading compares price with the prior regular
 close. Pre-market, after-hours, and overnight use moomoo’s matching session
 figures. The label above the table identifies the session, and dashes mark
 closed or unavailable values. Some extended-hours quotes need another trade
-to confirm that the figures belong to the active session. Use **Columns** in
-a Watchlist header to show or hide metrics for that panel. **Reset columns**
-restores the defaults. Hiding the sorted column returns to saved row order.
+to confirm that the figures belong to the active session. In the Watchlist
+gear, use **Return to saved order** if the active sort column is hidden and
+you want to move rows.
 
 **TPM** shows a rolling 60-second trades-per-minute count in Watchlist.
 Watchlist shows TPM only for symbols already streaming live trades. A dash marks
@@ -126,9 +126,20 @@ header to sort or a row to select it. Single-clicking a row in Scanner or
 Watchlist applies the same thin accent outline. Clicking a new Scanner hit
 clears its left-edge marker.
 
-Open Scanner filters with the gear in its header. The popup opens above the
-docked panels, and its fields scroll in short windows to keep **Apply** visible.
-Press Escape or click outside to discard the draft.
+Use the Panel Header’s settings gear to show or hide **Columns** in Scanner,
+Scanner History, Watchlist, Crypto List, Account, Locates, and Connection.
+Account’s gear lets you choose any of its five tables. In Scanner,
+**Filters** and **Columns** share the gear. Scroll the filter fields in a
+short window to reach **Apply**. Escape or an outside click discards the
+filter draft. Column visibility changes take effect immediately.
+
+Drag a column label to move it, or press **Alt + Left/Right** with its label
+focused. Drag its right edge to resize, double-click the edge to auto-fit, or
+press **Left/Right** on the focused separator. Hiding a column keeps its
+position, width, and active sort. The gear shows any hidden sort and offers
+the table’s usual order where applicable. **Reset columns** restores the
+selected table’s default widths, order, and visibility. Each panel instance
+saves its own layouts with the Workspace and its exports.
 
 Click **↻ Refresh Scanner** beside the speaker to run the applied filters
 again for this panel. The Scanner rechecks its existing symbols as well as
@@ -157,8 +168,7 @@ cursor on hover. Drag the right edge to resize,
 use the arrow keys while the edge has focus, or double-click the edge to
 auto-fit. Hold a header drag near either side of the table to scroll to
 off-screen columns. The workspace saves the layout for each History panel.
-Open the panel's settings gear and choose **Reset columns** to restore its
-default order and widths.
+Open the panel’s settings gear to show, hide, or reset its columns.
 
 Active Scanners record independently of this panel and sound settings.
 Startup and filter changes seed the board silently. Local history covers

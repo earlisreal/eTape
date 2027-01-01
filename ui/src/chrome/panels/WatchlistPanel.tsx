@@ -1,3 +1,6 @@
+import { TableColumnHeaders, TableSettingsGear, columnTableStyle, useTableWidths } from "./TableColumnControls";
+import { tableColumnLayout, usePanelTableSettings } from "./tableColumnLayout";
+import { ColumnGroup } from "./ResizableColumns";
 import { createPortal } from "react-dom";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import type { PanelProps } from "./registry";
@@ -8,12 +11,11 @@ import { useTheme } from "../ThemeProvider";
 import { FONTS } from "../../render/palette";
 import { formatPrice, quoteDecimals } from "../../render/format";
 import { formatChangePct, formatCompactShares } from "../format";
-import { toggleSort, sortRows, sortIndicator, type SortState } from "../sortColumns";
+import { toggleSort, sortRows, type SortState } from "../sortColumns";
 import { bareSymbol } from "../exec/orderStatus";
 import { TVContextMenu, type MenuEntry } from "./tv/TVContextMenu";
 import { menuChrome } from "../menuChrome";
 import { useToasts } from "../Toast";
-import { useDismissibleLayer } from "../controls/useDismissibleLayer";
 import { EMPTY_SCANNER_RATES } from "../../data/ScannerTradeRateStore";
 import { TradeRateCell } from "./TradeRateCell";
 import { SourceRank, useSourceRanks } from "../MonitoringRanks";
@@ -42,14 +44,12 @@ const COLUMNS = [
   { col: "vol", label: "Volume", name: "Volume" },
   { col: "sessionVolume", label: "Session Vol", name: "Session Volume" },
   { col: "tradeRate", label: "TPM", name: "Trades per minute" },
-] as const;
-const METRICS = COLUMNS.filter((column) => column.col !== "sym");
-type Metric = typeof METRICS[number]["col"];
+].map(column => ({
+  ...column, defaultWidth: column.col === "sym" ? 84 : 82, minWidth: column.col === "last" ? 62 : 53,
+  settingsLabel: column.name, headerLabel: column.name, fixed: column.col === "sym" ? "first" as const : undefined,
+}));
 const SESSION_LABELS = { pre: "Pre-market", rth: "Regular", post: "After-hours", overnight: "Overnight", closed: "Closed" };
 
-function hiddenMetrics(value: unknown): Metric[] {
-  return Array.isArray(value) ? METRICS.map(({ col }) => col).filter((col) => value.includes(col)) : [];
-}
 const SORT_ACCESSORS: Record<string, (r: WatchlistRowView) => number | string | null> = {
   sym: (r) => r.symbol,
   last: (r) => r.last,
@@ -85,11 +85,12 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
   const draggedSymbol = useRef<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ symbol: string; position: WatchlistMoveArgs["position"] } | null>(null);
   const [sort, setSort] = useState<SortState>(null);
-  const [hidden, setHidden] = useState(() => hiddenMetrics(config.settings.watchlistHiddenColumns));
-  const [columnsOpen, setColumnsOpen] = useState(false);
-  const columnsRef = useRef<HTMLDivElement>(null);
-  const columnsTrigger = useRef<HTMLButtonElement>(null);
-  useDismissibleLayer(columnsRef, () => setColumnsOpen(false), { enabled: columnsOpen, anchor: columnsTrigger.current });
+  const columns = usePanelTableSettings(config.settings, onConfigChange);
+  const layout = tableColumnLayout(columns.settings, columns.save, {
+    id: "watchlist", label: "Watchlist", columns: COLUMNS, legacy: { hidden: config.settings.watchlistHiddenColumns },
+  });
+  const resize = useTableWidths(layout);
+  const { hidden, visible } = layout;
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null);
   const [hoveredSymbol, setHoveredSymbol] = useState<string | null>(null);
   const [menu, setMenu] = useState<{ clientX: number; clientY: number; symbol: string } | null>(null);
@@ -109,7 +110,6 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
   const showSession = session !== null && session !== "closed";
   const sessionLabel = session && (!hidden.includes("sessionChangePct") || !hidden.includes("sessionVolume"))
     ? SESSION_LABELS[session] : null;
-  const visible = COLUMNS.filter(({ col }) => col === "sym" || !hidden.includes(col));
 
   const rateStore = stores.scannerTradeRate;
   const sortByRate = sort?.col === "tradeRate";
@@ -126,12 +126,6 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
     if (sortByRate) return sortRows(views, sort, { tradeRate: (r) => rates[r.symbol] ?? null });
     return sortRows(views, sort, SORT_ACCESSORS);
   }, [snap.symbols, snap.rows, showSession, sort, sortByRate, rates]);
-
-  const updateHidden = (next: Metric[]) => {
-    setHidden(next);
-    onConfigChange({ watchlistHiddenColumns: next });
-    if (next.some((col) => col === sort?.col)) setSort(null);
-  };
 
   const move = (symbol: string, target: string | undefined, position: WatchlistMoveArgs["position"]) => {
     if (!target || symbol === target) return;
@@ -185,35 +179,17 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
   const headerActions = useContext(PanelHeaderActionsSlotContext);
   const actions = <>
     {scannerSync && <ScannerSyncControl sync={scannerSync} sourceName="Watchlist" />}
-    <button type="button" ref={columnsTrigger} aria-expanded={columnsOpen} onClick={() => setColumnsOpen((open) => !open)}
-      style={{ border: `1px solid ${palette.border}`, borderRadius: 3, background: palette.surface, color: palette.textMuted, cursor: "pointer", padding: "2px 5px", fontFamily: FONTS.mono, fontSize: 10, lineHeight: 1, flex: "0 0 auto" }}>
-      Columns
-    </button>
+    <TableSettingsGear inline name="Watchlist" tables={[{ ...layout, sort,
+      restoreSort: () => setSort(null), restoreSortLabel: "Return to saved order" }]} />
   </>;
   const controls = headerActions === undefined ? actions : headerActions && createPortal(actions, headerActions);
-  const columnsMenu = columnsOpen && (
-    <div ref={columnsRef} role="group" aria-label="Watchlist columns" className="popover"
-      style={{ top: headerActions === undefined ? 28 : 6, right: 6, width: 172, maxWidth: "calc(100% - 12px)" }}>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-        {METRICS.map(({ col, name }) => (
-          <label key={col} style={{ display: "flex", alignItems: "center", gap: 5 }}>
-            <input type="checkbox" checked={!hidden.includes(col)}
-              onChange={() => updateHidden(hidden.includes(col) ? hidden.filter((id) => id !== col) : [...hidden, col])} />
-            {name}
-          </label>
-        ))}
-        <button type="button" onClick={() => updateHidden([])}>Reset columns</button>
-      </div>
-    </div>
-  );
   const panelStyle = { position: "relative" as const, height: "100%", overflow: "auto", background: palette.bg, color: palette.text, fontSize: 12 };
 
   if (snap.symbols.length === 0) {
     return (
       <div style={panelStyle}>
         {controls}
-        {columnsMenu}
-        <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, padding: 16 }}>
+          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 10, padding: 16 }}>
           <span style={{ color: palette.textMuted }}>Add a symbol to start your watchlist</span>
           {!group && <span>Choose a Link Group color to load symbols.</span>}
           {addInput}
@@ -225,24 +201,18 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
   return (
     <div style={panelStyle}>
       {controls}
-      {columnsMenu}
       <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, padding: "6px 8px", borderBottom: `1px solid ${palette.border}` }}>
         {addInput}
         {sessionLabel && <span style={{ color: palette.textMuted }}>{sessionLabel}</span>}
       </div>
       {!group && <p style={{ padding: "0 8px" }}>Choose a Link Group color to load symbols.</p>}
-      <table style={{ width: "100%", borderCollapse: "collapse" }}>
+      <div className="table-column-viewport">
+      <table ref={resize.tableRef} style={{ ...columnTableStyle, minWidth: resize.totalWidth }}>
+        <ColumnGroup columns={visible} widths={resize.widths} />
         <thead>
           <tr style={{ color: palette.textMuted, textAlign: "right" }}>
-            {visible.map((c) => (
-              <th key={c.col} style={{ ...th, textAlign: c.col === "sym" ? "left" : "right", cursor: "pointer", whiteSpace: "nowrap" }} onClick={() => clickSort(c.col)}
-                aria-sort={sort?.col === c.col ? (sort.dir === "asc" ? "ascending" : "descending") : undefined}
-                aria-label={c.label !== c.name ? c.name : undefined}
-                title={sort?.col === c.col && sort.dir === "asc" ? `${c.name} · Click to show saved order` : c.name}
-                className={`col-head sortable${sort?.col === c.col ? " sort-active" : ""}`}>
-                {c.label} {sortIndicator(sort, c.col)}
-              </th>
-            ))}
+            <TableColumnHeaders layout={layout} resize={resize} sort={sort} onSort={clickSort} sortableClass
+              style={column => ({ ...th, padding: 0, textAlign: column.col === "sym" ? "left" : "right", cursor: "pointer" })} />
           </tr>
         </thead>
         <tbody>
@@ -303,22 +273,23 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
                     : selected ? `inset 0 0 0 1px ${palette.accent}` : "none",
                   transition: "background 120ms ease" }}>
                 {visible.map(({ col }) => {
-                  if (col === "sym") return <td key={col} style={symCell}><SourceRank rank={followingRanks.get(r.symbol)} />{bareSymbol(r.symbol)}</td>;
+                  if (col === "sym") return <td key={col} data-column={col} style={symCell}><SourceRank rank={followingRanks.get(r.symbol)} />{bareSymbol(r.symbol)}</td>;
                   if (col === "tradeRate") return <TradeRateCell key={col} store={rateStore} symbol={r.symbol} style={numCell} />;
                   const style = { ...numCell, opacity: stale ? 0.55 : 1 };
-                  if (col === "last") return <td key={col} style={style}>{r.last === null ? "—" : formatPrice(r.last, quoteDecimals(r.last, 2))}</td>;
+                  if (col === "last") return <td key={col} data-column={col} style={style}>{r.last === null ? "—" : formatPrice(r.last, quoteDecimals(r.last, 2))}</td>;
                   if (col === "changePct" || col === "sessionChangePct") {
                     const pct = r[col];
                     const color = pct === null ? palette.textMuted : pct > 0 ? palette.up : pct < 0 ? palette.down : palette.text;
-                    return <td key={col} style={{ ...style, color }}>{formatChangePct(pct)}</td>;
+                    return <td key={col} data-column={col} style={{ ...style, color }}>{formatChangePct(pct)}</td>;
                   }
-                  return <td key={col} style={style}>{formatCompactShares(col === "vol" ? r.volume : r.sessionVolume)}</td>;
+                  return <td key={col} data-column={col} style={style}>{formatCompactShares(col === "vol" ? r.volume : r.sessionVolume)}</td>;
                 })}
               </tr>
             );
           })}
         </tbody>
       </table>
+      </div>
       {menu && (
         <TVContextMenu chrome={menuChrome(palette)} x={menu.clientX} y={menu.clientY}
           items={buildRowMenuItems(menu.symbol)} onClose={() => setMenu(null)} />

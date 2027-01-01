@@ -153,43 +153,42 @@ describe("ScannerPanel", () => {
       filters: { mode: "gainers", minChangePct: 0, maxFloatShares: null, minVolume: 0, minSessionVolume: 1_000, minTurnover: 0, minRelativeVolume: 0, minPrice: 0, maxPrice: 0, floatUnit: "M", volumeUnit: "K", sessionVolumeUnit: "K" },
       rows: [{ ...scannerShortInterestDefaults, symbol: "US.A", changePct: 5, last: 1, floatShares: 1, volume: 2_000, sessionVolume: 1_000, relativeVolume: null }],
     } }));
-    fireEvent.click(screen.getByRole("button", { name: "columns" }));
-    fireEvent.click(screen.getByLabelText("show Session Vol"));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Columns" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Session Vol" }));
     expect(screen.queryByRole("columnheader", { name: /Session Vol/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "filters" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Filters" }));
     expect(screen.getByLabelText("min session volume")).toHaveProperty("value", "1");
-    expect(onConfigChange).toHaveBeenCalledWith(expect.objectContaining({ scannerColumns: expect.objectContaining({ hidden: ["sessionVol"] }) }));
+    expect(onConfigChange).toHaveBeenCalledWith(expect.objectContaining({ columnLayouts: { scanner: expect.objectContaining({ hidden: ["sessionVol"] }) } }));
   });
 
-  it("moves columns with accessible controls and resets the layout", () => {
+  it("moves columns from the header and resets the layout from the gear", () => {
     const { onConfigChange } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "columns" }));
-    fireEvent.click(screen.getByRole("button", { name: "move Session Vol up" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Session Vol" }), { key: "ArrowLeft", altKey: true });
     expect(screen.getAllByRole("columnheader").map((header) => header.textContent?.replace(/[▴▾]/g, "").trim())).toEqual([
       "Symbol", "%", "Last", "Float", "REL VOL", "Session Vol", "Vol", "TPM", "Turnover", "Short Int",
     ]);
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Columns" }));
     fireEvent.click(screen.getByRole("button", { name: "Reset columns" }));
-    expect(onConfigChange).toHaveBeenLastCalledWith(expect.objectContaining({ scannerColumns: { order: ["changePct", "last", "float", "relVol", "vol", "sessionVol", "tradeRate", "turnover", "shortInterest"], hidden: [] } }));
+    expect(onConfigChange).toHaveBeenLastCalledWith({ columnLayouts: { scanner: {} } });
   });
 
-  it("falls back from a hidden active sort to the mode default", () => {
+  it("keeps a hidden sort until the user restores the mode default", () => {
     const { onConfigChange } = renderPanel({ settings: { sort: { col: "sessionVol", dir: "desc" } } });
-    fireEvent.click(screen.getByRole("button", { name: "columns" }));
-    fireEvent.click(screen.getByLabelText("show Session Vol"));
-    expect(onConfigChange).toHaveBeenCalledWith({ sort: { col: "changePct", dir: "desc" } });
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Columns" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Session Vol" }));
+    expect(onConfigChange).not.toHaveBeenCalledWith({ sort: { col: "changePct", dir: "desc" } });
+    expect(screen.getByText("Sorted by Session Vol (hidden)")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Restore default sort" }));
+    expect(onConfigChange).toHaveBeenLastCalledWith({ sort: { col: "changePct", dir: "desc" } });
   });
 
-  it("repairs an initially hidden persisted sort", () => {
+  it("restores a saved hidden sort without rewriting it on mount", () => {
     const { onConfigChange } = renderPanel({ settings: { sort: { col: "sessionVol", dir: "desc" }, scannerColumns: { hidden: ["sessionVol"] } } });
-    expect(onConfigChange).toHaveBeenCalledWith({ sort: { col: "changePct", dir: "desc" } });
-  });
-
-  it("falls back to Symbol when the mode default is also hidden", () => {
-    const { onConfigChange } = renderPanel({ settings: { sort: { col: "sessionVol", dir: "desc" } } });
-    fireEvent.click(screen.getByRole("button", { name: "columns" }));
-    fireEvent.click(screen.getByLabelText("show Session Vol"));
-    fireEvent.click(screen.getByLabelText("show %"));
-    expect(onConfigChange).toHaveBeenLastCalledWith({ sort: { col: "sym", dir: "asc" } });
+    expect(screen.queryByRole("columnheader", { name: "Session Vol" })).toBeNull();
+    expect(onConfigChange).not.toHaveBeenCalledWith({ sort: { col: "changePct", dir: "desc" } });
   });
 
   it("repairs malformed saved column settings", () => {
@@ -221,10 +220,10 @@ describe("ScannerPanel", () => {
       expect(within(slot).queryByText("4/4")).toBeNull();
       expect(within(slot).queryByText(/oldest quote/i)).toBeNull();
       expect(within(container).queryByText(/oldest quote/i)).toBeNull();
-      const filters = within(slot).getByRole("button", { name: "filters" });
+      const filters = within(slot).getByRole("button", { name: "Scanner settings" });
       expect(filters.textContent).toBe("");
       fireEvent.click(filters);
-      const dialog = within(screen.getByRole("dialog", { name: "Scanner filters" }));
+      const dialog = within(screen.getByRole("dialog", { name: "Scanner settings" }));
       expect(dialog.getByText("Session · Pre-market")).toBeTruthy();
       expect(dialog.getByText(/oldest quote/i)).toBeTruthy();
       expect(within(container).queryByTestId("scanner-filter-summary")).toBeNull();
@@ -500,7 +499,7 @@ describe("ScannerPanel", () => {
     expect(screen.queryByLabelText("rel vol ≥")).toBeNull();
     expect(screen.queryByLabelText("price ≥")).toBeNull();
     expect(screen.queryByLabelText("price ≤")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     expect(screen.getByLabelText("min gain %")).toBeTruthy();
     expect(screen.getByLabelText("float cap")).toBeTruthy();
     expect(screen.getByLabelText("min volume")).toBeTruthy();
@@ -512,7 +511,7 @@ describe("ScannerPanel", () => {
 
   it("editing a threshold in the popover and clicking Apply persists via command", () => {
     const { commands } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.change(screen.getByLabelText("min gain %"), { target: { value: "7" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(commands.sendCommand).toHaveBeenCalledWith("SetScannerFilters", { filters: expect.objectContaining({ minChangePct: 7 }) });
@@ -520,7 +519,7 @@ describe("ScannerPanel", () => {
 
   it("routes filter edits to this workspace panel and saves the accepted panel settings", async () => {
     const { commands, onConfigChange } = renderPanel({}, undefined, undefined, undefined, "main/scanner-lowfloat");
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.change(screen.getByLabelText("float cap"), { target: { value: "20" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(commands.sendCommand).toHaveBeenCalledWith("SetScannerFilters", expect.objectContaining({
@@ -531,7 +530,7 @@ describe("ScannerPanel", () => {
 
   it("Reset defaults clears the draft inputs without persisting until Apply", () => {
     const { onConfigChange } = renderPanel({ settings: { thresholds: { minChangePct: 10, floatCapShares: null, minVolume: 0 } } });
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.click(screen.getByRole("button", { name: "Reset defaults" }));
     expect((screen.getByLabelText("min gain %") as HTMLInputElement).value).toBe("0");
     expect((screen.getByLabelText("min turnover") as HTMLInputElement).value).toBe("0");
@@ -543,7 +542,7 @@ describe("ScannerPanel", () => {
 
   it("submits the REL VOL threshold", () => {
     const { commands } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.change(screen.getByLabelText("rel vol ≥"), { target: { value: "2.5" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(commands.sendCommand).toHaveBeenCalledWith("SetScannerFilters", { filters: expect.objectContaining({ minRelativeVolume: 2.5 }) });
@@ -551,7 +550,7 @@ describe("ScannerPanel", () => {
 
   it("submits a fractional-million turnover threshold", () => {
     const { commands } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.change(screen.getByLabelText("min turnover"), { target: { value: "12.5" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(commands.sendCommand).toHaveBeenCalledWith("SetScannerFilters", { filters: expect.objectContaining({ minTurnover: 12_500_000 }) });
@@ -559,7 +558,7 @@ describe("ScannerPanel", () => {
 
   it("submits an independent Session Volume unit", () => {
     const { commands } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.change(screen.getByLabelText("session volume unit"), { target: { value: "M" } });
     fireEvent.change(screen.getByLabelText("min session volume"), { target: { value: "2.5" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
@@ -568,7 +567,7 @@ describe("ScannerPanel", () => {
 
   it("submits arbitrary decimal price bounds", () => {
     const { commands } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.change(screen.getByLabelText("price ≥"), { target: { value: "1.2345" } });
     fireEvent.change(screen.getByLabelText("price ≤"), { target: { value: "20.25" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
@@ -578,7 +577,7 @@ describe("ScannerPanel", () => {
   it("keeps invalid price ranges open and does not send them", () => {
     const { commands } = renderPanel();
     commands.sendCommand.mockClear();
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.change(screen.getByLabelText("price ≥"), { target: { value: "10" } });
     fireEvent.change(screen.getByLabelText("price ≤"), { target: { value: "5" } });
     expect(screen.getByText("Minimum price must be no greater than maximum price")).toBeTruthy();
@@ -588,12 +587,12 @@ describe("ScannerPanel", () => {
 
   it("closes settings outside or on Escape and discards the draft", () => {
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.change(screen.getByLabelText("price ≥"), { target: { value: "1.25" } });
     fireEvent.mouseDown(screen.getByRole("table"));
     expect(screen.queryByLabelText("price ≥")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     expect((screen.getByLabelText("price ≥") as HTMLInputElement).value).toBe("");
     fireEvent.keyDown(window, { key: "Escape" });
     expect(screen.queryByLabelText("price ≥")).toBeNull();
@@ -601,14 +600,14 @@ describe("ScannerPanel", () => {
 
   it("does not close when clicking inside the settings popover", () => {
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.mouseDown(screen.getByLabelText("price ≥"));
     expect(screen.getByLabelText("price ≥")).toBeTruthy();
   });
 
   it("offers Most active, hides change threshold, persists it, and resets sort to volume descending", () => {
     const { commands, onConfigChange } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.change(screen.getByLabelText("rank mode"), { target: { value: "most_active" } });
     expect(screen.queryByLabelText("min gain %")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
@@ -618,7 +617,7 @@ describe("ScannerPanel", () => {
 
   it("offers Session Volume without a price-change floor and explains the candidate cutoff", () => {
     const { commands, onConfigChange } = renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: /filters/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     fireEvent.change(screen.getByLabelText("rank mode"), { target: { value: "session_volume" } });
     expect(screen.queryByLabelText("min gain %")).toBeNull();
     expect(screen.getByText(/Session Volume uses the top 200 candidates/)).toBeTruthy();
@@ -632,7 +631,7 @@ describe("ScannerPanel", () => {
     act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "afterhours", payload: {
       refreshedAt: "2026-07-08T21:00:00.000Z", rows: [], filters: { mode: "most_active", minChangePct: 99, maxFloatShares: null, minVolume: 0, minTurnover: 0, minRelativeVolume: 0, minPrice: 0, maxPrice: 0, floatUnit: "M", volumeUnit: "K", sessionVolumeUnit: "K" },
     } }));
-    fireEvent.click(screen.getByRole("button", { name: "filters" }));
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
     expect(screen.getByText(/Most active is approximate/)).toBeTruthy();
     expect(screen.queryByLabelText("min gain %")).toBeNull();
   });
@@ -731,7 +730,7 @@ describe("ScannerPanel", () => {
     act(() => scanner.apply({ kind: "snapshot", topic: "scanner.rank", key: "afterhours",
       payload: { refreshedAt: "2026-07-08T21:00:00.000Z", rows: [
         { ...scannerShortInterestDefaults, symbol: "US.AH", changePct: 3, last: 1, floatShares: 1, volume: 1, relativeVolume: null }] } }));
-    fireEvent.click(screen.getByRole("button", { name: "filters" }));
-    expect(screen.getByRole("dialog", { name: "Scanner filters" }).textContent).toContain("After-hours");
+    fireEvent.click(screen.getByRole("button", { name: "Scanner settings" }));
+    expect(screen.getByRole("dialog", { name: "Scanner settings" }).textContent).toContain("After-hours");
   });
 });

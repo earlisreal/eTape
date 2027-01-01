@@ -1,3 +1,6 @@
+import { OrderedColumnCells, TableColumnHeaders, TableSettingsGear, columnTableStyle, useTableWidths } from "./TableColumnControls";
+import { tableColumnLayout, usePanelTableSettings, type TableColumn } from "./tableColumnLayout";
+import { ColumnGroup } from "./ResizableColumns";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import type { PanelProps } from "./registry";
@@ -58,6 +61,15 @@ function statusChip(status: string, palette: ReturnType<typeof useTheme>["palett
   const color = upper === "ACTIVE" ? palette.ok : upper === "REJECTED" ? palette.danger : palette.textMuted;
   return <span style={{ color, border: `1px solid ${color}`, borderRadius: 3, padding: "1px 5px", fontSize: 10 }}>{upper}</span>;
 }
+
+const LOCATE_COLUMNS: TableColumn[] = [
+  { col: "symbol", label: "Symbol", defaultWidth: 80, required: true },
+  { col: "qty", label: "Qty", defaultWidth: 58 },
+  { col: "fee", label: "Fee/sh", defaultWidth: 66 },
+  { col: "total", label: "Total", defaultWidth: 65 },
+  { col: "expires", label: "Expires", defaultWidth: 120 },
+  { col: "status", label: "Status", defaultWidth: 92 },
+];
 
 export function LocatesPanel({ config, stores, commands, linkGroups, group: groupProp, symbol: symbolProp, onConfigChange }: PanelProps): JSX.Element {
   const { palette, mode } = useTheme();
@@ -293,10 +305,14 @@ export function LocatesPanel({ config, stores, commands, linkGroups, group: grou
   const setTab = (next: Tab) => { setActiveTab(next); onConfigChange({ tab: next }); };
   const setAon = (next: boolean) => { setAllOrNone(next); onConfigChange({ allOrNone: next }); };
   const updateHistoryStatus = (next: string) => { setHistoryStatus(next); onConfigChange({ historyStatus: next }); };
+  const columns = usePanelTableSettings(config.settings, onConfigChange);
+  const layout = tableColumnLayout(columns.settings, columns.save, { id: "locates", label: "Locates", columns: LOCATE_COLUMNS });
+  const resize = useTableWidths(layout);
   const selectorValue = selectedAlpaca ? venue : "";
 
   return (
     <div data-testid="locates-panel" style={{ height: "100%", minWidth: 0, overflow: "auto", background: palette.bg, color: palette.text, fontSize: 12 }}>
+      <TableSettingsGear name="Locates" tables={[layout]} />
       <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "6px 8px", borderBottom: `1px solid ${palette.border}`, background: palette.surface }}>
         <span style={{ color: palette.textMuted }}>Venue</span>
         <select data-testid="locates-venue" className="ctl mono" value={selectorValue} disabled={group === null} onChange={(e) => selectVenue(e.target.value)}>
@@ -397,12 +413,25 @@ export function LocatesPanel({ config, stores, commands, linkGroups, group: grou
                   </>}
                 </div>
                 <div style={{ overflow: "auto", minHeight: 0, flex: 1 }}>
-                  {(activeTab === "active" ? activeLocates : historyLocates).length === 0 ? <div style={{ padding: 10, color: palette.textMuted }}>No locates.</div> : <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 11 }}>
-                    <thead><tr style={{ color: palette.textMuted, textAlign: "right" }}><th style={cellStyle}>Symbol</th><th style={cellStyle}>Qty</th><th style={cellStyle}>Fee/sh</th><th style={cellStyle}>Total</th><th style={cellStyle}>Expires</th><th style={cellStyle}>Status</th></tr></thead>
+                  <table ref={resize.tableRef} style={{ ...columnTableStyle, minWidth: resize.totalWidth, fontSize: 11 }}>
+                    <ColumnGroup columns={layout.visible} widths={resize.widths} />
+                    <thead><tr style={{ color: palette.textMuted, textAlign: "right" }}>
+                      <TableColumnHeaders layout={layout} resize={resize} style={column => ({ textAlign: column.col === "symbol" ? "left" : "right" })} />
+                    </tr></thead>
                     <tbody>{(activeTab === "active" ? activeLocates : historyLocates).map((item) => <tr key={item.id} style={{ borderTop: `1px solid ${palette.border}`, textAlign: "right" }}>
-                      <td style={{ ...cellStyle, textAlign: "left" }}>{bareSymbol(item.symbol)}</td><td style={cellStyle}>{item.locatedQty || item.requestedQty}</td><td style={cellStyle}>{money(item.locatedPrice)}</td><td style={cellStyle}>{money(item.totalFee)}</td><td style={cellStyle}>{displayTime(item.expiresAt)}</td><td style={cellStyle}>{statusChip(item.status, palette)}</td>
-                    </tr>)}</tbody>
-                  </table>}
+                      <OrderedColumnCells layout={layout}>
+                        <td data-column="symbol" style={{ ...cellStyle, textAlign: "left" }}>{bareSymbol(item.symbol)}</td>
+                        <td data-column="qty" style={cellStyle}>{item.locatedQty || item.requestedQty}</td>
+                        <td data-column="fee" style={cellStyle}>{money(item.locatedPrice)}</td>
+                        <td data-column="total" style={cellStyle}>{money(item.totalFee)}</td>
+                        <td data-column="expires" style={cellStyle}>{displayTime(item.expiresAt)}</td>
+                        <td data-column="status" style={cellStyle}>{statusChip(item.status, palette)}</td>
+                      </OrderedColumnCells>
+                    </tr>)}
+                    {(activeTab === "active" ? activeLocates : historyLocates).length === 0 &&
+                      <tr><td colSpan={layout.visible.length} style={{ padding: 10, color: palette.textMuted }}>No locates.</td></tr>}
+                    </tbody>
+                  </table>
                 </div>
               </section>
             </>}

@@ -16,18 +16,12 @@ function minWidth(column: ResizableColumn): number {
   return column.minWidth ?? DEFAULT_MIN_WIDTH;
 }
 
-function readWidths(settings: Record<string, unknown>, settingsKey: string, columns: readonly ResizableColumn[]): ColumnWidths {
-  const raw = settings[settingsKey];
-  const saved = raw && typeof raw === "object" ? raw as Record<string, unknown> : {};
-  return Object.fromEntries(columns.map((column) => {
-    const value = saved[column.col];
-    const width = typeof value === "number" && Number.isFinite(value) ? value : column.defaultWidth;
+function fitWidths(baseWidths: ColumnWidths, availableWidth: number | undefined, columns: readonly ResizableColumn[], preserveOverflow: boolean): ColumnWidths {
+  baseWidths = Object.fromEntries(columns.map((column) => {
+    const saved = baseWidths[column.col];
+    const width = typeof saved === "number" && Number.isFinite(saved) && saved > 0 ? saved : column.defaultWidth;
     return [column.col, Math.max(minWidth(column), width)];
   }));
-}
-
-function fitWidths(baseWidths: ColumnWidths, availableWidth: number | undefined, columns: readonly ResizableColumn[], preserveOverflow: boolean): ColumnWidths {
-  baseWidths = Object.fromEntries(columns.map((column) => [column.col, Math.max(minWidth(column), baseWidths[column.col])]));
   const baseTotal = columns.reduce((sum, column) => sum + baseWidths[column.col], 0);
   if (!Number.isFinite(availableWidth) || (availableWidth ?? 0) <= 0 || baseTotal <= 0) return { ...baseWidths };
 
@@ -114,26 +108,21 @@ function measureCell(cell: HTMLElement): number {
 }
 
 export function useResizableColumns(
-  settings: Record<string, unknown>,
-  settingsKey: string,
+  savedWidths: ColumnWidths,
   columns: readonly ResizableColumn[],
-  onConfigChange: (patch: Record<string, unknown>) => void,
+  onWidthsChange: (widths: ColumnWidths) => void,
   availableWidth?: number,
-  allColumns = columns,
 ): {
   tableRef: RefCallback<HTMLTableElement>;
   widths: ColumnWidths;
   totalWidth: number;
-  resetWidths: () => void;
   startResize: (column: string, event: MouseEvent<HTMLSpanElement>) => void;
   autoFit: (column: string) => void;
   onKeyDown: (column: string, event: KeyboardEvent<HTMLSpanElement>) => void;
 } {
-  const [baseWidths, setBaseWidths] = useState<ColumnWidths>(() => readWidths(settings, settingsKey, allColumns));
-  const baseWidthsRef = useRef(baseWidths);
-  baseWidthsRef.current = baseWidths;
-  const savedWidths = settings[settingsKey];
-  const [preserveOverflow, setPreserveOverflow] = useState(() => Boolean(savedWidths && typeof savedWidths === "object" && Object.keys(savedWidths).length > 0));
+  const [draftWidths, setDraftWidths] = useState<ColumnWidths | null>(null);
+  const baseWidths = draftWidths ?? savedWidths;
+  const preserveOverflow = columns.some(({ col }) => Number.isFinite(baseWidths[col]) && baseWidths[col] > 0);
   const [tableElement, setTableElement] = useState<HTMLTableElement | null>(null);
   const tableRef = useCallback((element: HTMLTableElement | null) => setTableElement(element), []);
   const [containerWidth, setContainerWidth] = useState(0);
@@ -158,19 +147,12 @@ export function useResizableColumns(
   widthsRef.current = widths;
   const cleanupRef = useRef<((commit: boolean) => void) | null>(null);
 
-  useEffect(() => () => cleanupRef.current?.(false), []);
-
-  const setLiveWidths = (next: ColumnWidths) => {
-    setPreserveOverflow(true);
-    baseWidthsRef.current = next;
-    setBaseWidths(next);
-  };
+  const visibleKeys = columns.map(({ col }) => col).join(",");
+  useEffect(() => () => cleanupRef.current?.(false), [visibleKeys, savedWidths, tableElement]);
 
   const commitWidths = (next: ColumnWidths) => {
-    setPreserveOverflow(true);
-    baseWidthsRef.current = next;
-    setBaseWidths(next);
-    onConfigChange({ [settingsKey]: next });
+    setDraftWidths(null);
+    onWidthsChange(next);
   };
 
   const findColumn = (column: string): ResizableColumn | undefined => columns.find((c) => c.col === column);
@@ -184,35 +166,50 @@ export function useResizableColumns(
       : [];
     const measured = cells.reduce((max, cell) => Math.max(max, measureCell(cell)), 0);
     const fallback = definition.label ? definition.label.length * 8 + 16 : definition.defaultWidth;
-    commitWidths({ ...baseWidthsRef.current, [column]: Math.max(minWidth(definition), Math.ceil(measured || fallback)) });
+    commitWidths({ [column]: Math.max(minWidth(definition), Math.ceil(measured || fallback)) });
   };
 
   const startResize = (column: string, event: MouseEvent<HTMLSpanElement>) => {
     const definition = findColumn(column);
     if (!definition) return;
     cleanupRef.current?.(false);
+    if (event.button !== 0) return;
     event.preventDefault();
     const startX = event.clientX;
-    const startWidths = { ...baseWidthsRef.current, ...widthsRef.current };
+    const startWidths = widthsRef.current;
     let finalWidths = { ...startWidths };
+    let moved = false;
     let active = true;
 
     const onMove = (moveEvent: globalThis.MouseEvent) => {
       finalWidths = resizeWidths(startWidths, columns, column, moveEvent.clientX - startX);
-      setLiveWidths(finalWidths);
+      moved = true;
+      setDraftWidths(finalWidths);
     };
     const onUp = (commit: boolean) => {
       if (!active) return;
       active = false;
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onMouseUp);
+      window.removeEventListener("blur", cancel);
+      window.removeEventListener("keydown", onKey);
       cleanupRef.current = null;
-      if (commit) commitWidths(finalWidths);
+      if (commit && moved) commitWidths(finalWidths);
+      else setDraftWidths(null);
     };
     const onMouseUp = () => onUp(true);
+    const cancel = () => onUp(false);
+    const onKey = (key: globalThis.KeyboardEvent) => {
+      if (key.key === "Escape") {
+        key.preventDefault();
+        cancel();
+      }
+    };
     cleanupRef.current = onUp;
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onMouseUp);
+    window.addEventListener("blur", cancel);
+    window.addEventListener("keydown", onKey);
   };
 
   const onKeyDown = (column: string, event: KeyboardEvent<HTMLSpanElement>) => {
@@ -228,20 +225,13 @@ export function useResizableColumns(
     if (!delta) return;
     event.preventDefault();
     event.stopPropagation();
-    commitWidths(resizeWidths({ ...baseWidthsRef.current, ...widthsRef.current }, columns, column, delta));
+    commitWidths(resizeWidths(widthsRef.current, columns, column, delta));
   };
 
   return {
     tableRef,
     widths,
     totalWidth: Math.round(columns.reduce((sum, column) => sum + (widths[column.col] ?? column.defaultWidth), 0)),
-    resetWidths: () => {
-      cleanupRef.current?.(false);
-      const defaults = readWidths({}, settingsKey, allColumns);
-      baseWidthsRef.current = defaults;
-      setBaseWidths(defaults);
-      setPreserveOverflow(false);
-    },
     startResize,
     autoFit,
     onKeyDown,
@@ -273,6 +263,7 @@ export function ColumnResizeHandle({
     data-testid={testId}
     title="Drag to resize; double-click to auto-fit"
     onMouseDown={(event) => { event.preventDefault(); event.stopPropagation(); onMouseDown(event); }}
+    onClick={(event) => event.stopPropagation()}
     onDoubleClick={(event) => { event.preventDefault(); event.stopPropagation(); onDoubleClick(); }}
     onKeyDown={onKeyDown}
     style={{

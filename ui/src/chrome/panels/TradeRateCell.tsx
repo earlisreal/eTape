@@ -13,7 +13,7 @@ export function TradeRateCell({ store, symbol, style, showEstimate }: {
   const title = seconds
     ? `Estimated trades per minute from ${seconds} seconds of live ticker coverage.`
     : "Reported trades over the last 60 seconds of live ticker coverage.";
-  return <td className="mono" style={style} title={title}>
+  return <td data-column="tradeRate" className="mono" style={style} title={title}>
     {rate == null ? "—" : `${seconds ? "~" : ""}${rate.toLocaleString()}`}
   </td>;
 }

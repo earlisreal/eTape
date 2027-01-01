@@ -120,12 +120,13 @@ const stockInfoPanel: PanelDef = {
 export const PANELS: Record<string, PanelDef> = {
   alerts: {component:AlertsPanel,topics:["alerts.state","alerts.trigger"],title:"Alerts",glyph:"♧",description:"Saved price alerts and trigger history",symbolBearing:false},
   "connection-status": {
-    component: ({ stores }) => <ConnectionStatusPanel health={stores.health} />,
+    component: ({ stores, config, onConfigChange }) => <ConnectionStatusPanel health={stores.health} settings={config.settings} onConfigChange={onConfigChange} />,
     topics: ["sys.health", "sys.events", "sys.session", "sys.boot"],
     title: "Connection",
     glyph: "⇄",
     description: "Link latency, event log",
     symbolBearing: false,
+    headerActions: true,
   },
   "smoke-painter": {
     component: SmokePainterPanel,
@@ -192,6 +193,7 @@ export const PANELS: Record<string, PanelDef> = {
     glyph: "%",
     description: "Search and sort USDT perpetuals",
     symbolBearing: false,
+    headerActions: true,
   },
   "watchlist": {
     component: WatchlistPanel,
@@ -212,6 +214,7 @@ export const PANELS: Record<string, PanelDef> = {
     glyph: "L",
     description: "Alpaca borrow availability and locates",
     symbolBearing: true,
+    headerActions: true,
   },
   "account": {
     component: AccountPanel,

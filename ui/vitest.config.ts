@@ -158,6 +158,7 @@ export default defineConfig({
             'src/chrome/panels/AccountPanel.test.tsx', 'src/chrome/panels/ResizableColumns.test.tsx',
             'src/render/format.test.ts',
             'src/chrome/panels/ScannerPanel.test.tsx',
+            'src/chrome/panels/ScannerHistoryColumns.test.tsx',
             'src/chrome/panels/WatchlistPanel.test.tsx',
             'src/chrome/panels/TradeHistoryTable.test.tsx',
             'src/data/ScannerStore.test.ts',

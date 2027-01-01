@@ -1,18 +1,17 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { createPortal } from "react-dom";
+import { TableColumnHeaders, TableSettingsGear, columnTableStyle, useTableWidths } from "./TableColumnControls";
+import { tableColumnLayout, usePanelTableSettings, type TableColumn } from "./tableColumnLayout";
+import { ColumnGroup } from "./ResizableColumns";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { PanelProps } from "./registry";
 import type { ScannerFilters, ScannerSession } from "../../wire/contract";
 import { useTheme } from "../ThemeProvider";
-import { FONTS } from "../../render/palette";
 import { formatPrice, formatTapeTime, quoteDecimals } from "../../render/format";
 import { appendSsrMarker, formatChangePct, formatCompactShares, formatDollarTurnover, formatRelativeVolume, formatShortInterest, msUntilEtMidnight } from "../format";
-import { toggleSort, sortIndicator, type SortState } from "../sortColumns";
+import { toggleSort, type SortState } from "../sortColumns";
 import { bareSymbol } from "../exec/orderStatus";
 import { Button } from "../controls/Button";
-import { useDismissibleLayer } from "../controls/useDismissibleLayer";
 import { TVContextMenu, type MenuEntry } from "./tv/TVContextMenu";
 import { menuChrome } from "../menuChrome";
-import { PanelHeaderSlotContext } from "./headerSlot";
 import { ScannerHeader } from "./ScannerControls";
 import { EMPTY_SCANNER_RATES } from "../../data/ScannerTradeRateStore";
 import { TradeRateCell } from "./TradeRateCell";
@@ -40,7 +39,14 @@ const METRIC_COLUMNS: { col: MetricColumn; label: string }[] = [
   { col: "shortInterest", label: "Short Int" },
 ];
 const DEFAULT_COLUMN_ORDER: MetricColumn[] = METRIC_COLUMNS.map(({ col }) => col);
-const SYMBOL_COLUMN = { col: "sym" as const, label: "Symbol" };
+const SCANNER_COLUMNS: (TableColumn & { col: ScannerColumn })[] = [
+  { col: "sym", label: "Symbol", fixed: "first", defaultWidth: 77, minWidth: 65 },
+  ...METRIC_COLUMNS.map(column => ({
+    ...column, defaultWidth: column.col === "changePct" ? 66 : 80, minWidth: column.col === "last" ? 62 : 50,
+    settingsLabel: column.col === "changePct" ? "Change %" : column.col === "tradeRate" ? "Trades per minute" : undefined,
+    title: column.col === "tradeRate" ? "Trades per minute" : undefined,
+  })),
+];
 
 const isMetricColumn = (value: unknown): value is MetricColumn =>
   typeof value === "string" && DEFAULT_COLUMN_ORDER.includes(value as MetricColumn);
@@ -65,31 +71,13 @@ function readColumnSettings(settings: Record<string, unknown>): ColumnSettings {
   return { order, hidden };
 }
 
-const columnSettingsValue = (settings: ColumnSettings) => ({ order: settings.order, hidden: settings.hidden });
-
-const visibleColumns = (settings: ColumnSettings) => [
-  SYMBOL_COLUMN,
-  ...settings.order
-    .filter((col) => !settings.hidden.includes(col))
-    .map((col) => METRIC_COLUMNS.find((item) => item.col === col)!)
-];
-
-const defaultSortForVisibleColumns = (mode: ScannerFilters["mode"], settings: ColumnSettings): SortState => {
-  const next = scannerModeSort(mode);
-  if (!next) return { col: "sym", dir: "asc" };
-  return settings.hidden.includes(next.col as MetricColumn) ? { col: "sym", dir: "asc" } : next;
-};
-
 const unitScale = (unit: "K" | "M") => unit === "K" ? 1_000 : 1_000_000;
-const FILTER_POPOVER_WIDTH = 220;
-const FILTER_POPOVER_INSET = 8;
 
 export function ScannerPanel(
   { config, scannerId = "legacy", stores, linkGroups, commands, onConfigChange, group: groupProp, scannerSync }: PanelProps,
 ): JSX.Element {
   const followingRanks = useSourceRanks(config.id);
   const { palette } = useTheme();
-  const headerSlot = useContext(PanelHeaderSlotContext);
   // config.group is frozen at panel creation (dockview never re-invokes the panel
   // factory with a fresh config after a later swatch re-pick) — PanelFrame threads
   // the live re-picked group through as the `group` prop instead. Same pattern as
@@ -111,7 +99,12 @@ export function ScannerPanel(
     (cb) => sortByRate ? rateStore.subscribe(cb) : () => {},
     () => sortByRate ? rateStore.getScannerSnapshot() : EMPTY_SCANNER_RATES,
   );
-  const [columnSettings, setColumnSettings] = useState<ColumnSettings>(() => readColumnSettings(config.settings));
+  const columns = usePanelTableSettings(config.settings, onConfigChange);
+  const layout = tableColumnLayout(columns.settings, columns.save, {
+    id: "scanner", label: "Scanner", columns: SCANNER_COLUMNS, legacy: readColumnSettings(config.settings),
+  });
+  const shownColumns = layout.visible;
+  const resize = useTableWidths(layout);
   const sortedMode = useRef<ScannerFilters["mode"] | null>(null);
   const [appliedFilters, setAppliedFilters] = useState<ScannerFilters | null>(null);
   const engineFiltersRef = useRef(cv.filters);
@@ -122,14 +115,7 @@ export function ScannerPanel(
     if (appliedFilters && (JSON.stringify(cv.filters) === JSON.stringify(appliedFilters)
       || JSON.stringify(previous) !== JSON.stringify(cv.filters))) setAppliedFilters(null);
   }, [appliedFilters, cv.filters]);
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [filterPosition, setFilterPosition] = useState<CSSProperties>();
-  const [columnsOpen, setColumnsOpen] = useState(false);
   const [draft, setDraft] = useState<ScannerFilters>(() => scannerFiltersFromSettings(config.settings));
-  const filtersRef = useRef<HTMLDivElement>(null);
-  const filterTriggerRef = useRef<HTMLButtonElement>(null);
-  const columnsRef = useRef<HTMLDivElement>(null);
-  const columnsTriggerRef = useRef<HTMLButtonElement>(null);
   // Single click only highlights a row; double-click is the "load it" gesture — a
   // stray single click while scanning the list should never reassign the linked
   // group's live symbol.
@@ -210,52 +196,26 @@ export function ScannerPanel(
 
   const filters = { ...scannerFiltersFromSettings(config.settings), ...(cv.filters ?? {}), ...(appliedFilters ?? {}) };
   useEffect(() => {
-    const sortHidden = sort !== null && columnSettings.hidden.includes(sort.col as MetricColumn);
     if (sortedMode.current === null) {
       sortedMode.current = filters.mode;
-      if (sortHidden) {
-        const next = defaultSortForVisibleColumns(filters.mode, columnSettings);
-        setSort(next);
-        persistOrdinarySort(next);
-      }
       return;
     }
     if (sortedMode.current === filters.mode) return;
     sortedMode.current = filters.mode;
-    const next = defaultSortForVisibleColumns(filters.mode, columnSettings);
+    const next = scannerModeSort(filters.mode);
     setSort(next);
     persistOrdinarySort(next);
-  }, [filters.mode, columnSettings, sort, persistOrdinarySort]);
+  }, [filters.mode, persistOrdinarySort]);
   const rows = useMemo(() => rankScannerRows(cv.rows, sort, rates), [cv.rows, sort, rates]);
-  const shownColumns = useMemo(() => visibleColumns(columnSettings), [columnSettings]);
-
-  const openFilters = () => { setColumnsOpen(false); setDraft(filters); setFiltersOpen(true); };
-  const openColumns = () => { setFiltersOpen(false); setColumnsOpen(true); };
-  useLayoutEffect(() => {
-    const anchor = filterTriggerRef.current;
-    if (!filtersOpen || !anchor) return;
-    const place = () => {
-      const rect = anchor.getBoundingClientRect();
-      const inset = FILTER_POPOVER_INSET;
-      const top = rect.bottom + 4;
-      const above = rect.top - 4 - inset;
-      const below = window.innerHeight - top - inset;
-      const left = Math.max(inset, Math.min(rect.left, window.innerWidth - FILTER_POPOVER_WIDTH - inset));
-      setFilterPosition(above > below
-        ? { left, bottom: window.innerHeight - rect.top + 4, maxHeight: above }
-        : { left, top, maxHeight: below });
-    };
-    place();
-    filtersRef.current?.focus({ preventScroll: true });
-    window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
-  }, [filtersOpen]);
-  useDismissibleLayer(filtersRef, () => setFiltersOpen(false), { enabled: filtersOpen, anchor: filterTriggerRef.current });
-  useDismissibleLayer(columnsRef, () => setColumnsOpen(false), { enabled: columnsOpen, anchor: columnsTriggerRef.current });
+  const defaultSort = scannerModeSort(filters.mode);
+  const restoreSort = () => {
+    setSort(defaultSort);
+    persistOrdinarySort(defaultSort);
+  };
   const invalidPriceRange = !Number.isFinite(draft.minPrice) || !Number.isFinite(draft.maxPrice)
     || draft.minPrice < 0 || draft.maxPrice < 0
     || draft.minPrice > 0 && draft.maxPrice > 0 && draft.minPrice > draft.maxPrice;
-  const applyFilters = () => {
+  const applyFilters = (close: () => void) => {
     if (invalidPriceRange) return;
     const [workspaceId, panelId, ...extra] = scannerId.split("/");
     const identity = panelId && extra.length === 0 ? { workspaceId, panelId } : {};
@@ -266,12 +226,12 @@ export function ScannerPanel(
     setAppliedFilters(draft);
     onConfigChange({ scannerFilters: draft });
     if (draft.mode !== filters.mode) {
-      const next = defaultSortForVisibleColumns(draft.mode, columnSettings);
+      sortedMode.current = draft.mode;
+      const next = scannerModeSort(draft.mode);
       setSort(next);
       persistOrdinarySort(next);
     }
-    setFiltersOpen(false);
-    filterTriggerRef.current?.focus();
+    close();
   };
   const resetDefaults = () => setDraft(DEFAULT_SCANNER_FILTERS);
   const clickSort = (col: string) => {
@@ -280,30 +240,6 @@ export function ScannerPanel(
     if (next?.col === "tradeRate") onConfigChange({ tradeRateDirection: next.dir });
     else persistOrdinarySort(next);
   };
-  const updateColumnSettings = (next: ColumnSettings) => {
-    setColumnSettings(next);
-    onConfigChange({ scannerColumns: columnSettingsValue(next) });
-    if (sort && next.hidden.includes(sort.col as MetricColumn)) {
-      const fallback = defaultSortForVisibleColumns(filters.mode, next);
-      setSort(fallback);
-      persistOrdinarySort(fallback);
-    }
-  };
-  const toggleColumn = (column: MetricColumn) => {
-    const hidden = columnSettings.hidden.includes(column)
-      ? columnSettings.hidden.filter((value) => value !== column)
-      : [...columnSettings.hidden, column];
-    updateColumnSettings({ ...columnSettings, hidden });
-  };
-  const moveColumn = (column: MetricColumn, direction: -1 | 1) => {
-    const index = columnSettings.order.indexOf(column);
-    const target = index + direction;
-    if (index < 0 || target < 0 || target >= columnSettings.order.length) return;
-    const order = [...columnSettings.order];
-    [order[index], order[target]] = [order[target], order[index]];
-    updateColumnSettings({ ...columnSettings, order });
-  };
-  const resetColumns = () => updateColumnSettings({ order: [...DEFAULT_COLUMN_ORDER], hidden: [] });
   // Single unconditional entry — unlike ChartPanel's toggle, this menu doesn't
   // need membership state; adding an already-watchlisted symbol is a no-op on
   // the engine side (WatchlistAdd is idempotent), so no add/remove branching.
@@ -314,21 +250,10 @@ export function ScannerPanel(
   return (
     <div className="scanner-panel">
       <ScannerHeader following={scannerSync} refreshAvailable={refreshAvailable} refreshing={refreshing} onRefresh={() => void refresh()}
-        muted={scannerSoundMuted} onMute={toggleScannerSound}
-        filtersOpen={filtersOpen} onFilters={() => (filtersOpen ? setFiltersOpen(false) : openFilters())} filterTriggerRef={filterTriggerRef}>
-        <button type="button" aria-label="columns" aria-expanded={columnsOpen} title="Columns"
-          ref={columnsTriggerRef}
-          onClick={() => (columnsOpen ? setColumnsOpen(false) : openColumns())}
-          style={{ border: `1px solid ${palette.border}`, borderRadius: 3, background: palette.surface, color: palette.textMuted, cursor: "pointer", padding: "2px 5px", fontFamily: FONTS.mono, fontSize: 10, lineHeight: 1, flex: "0 0 auto" }}>
-          columns
-        </button>
-      </ScannerHeader>
-      {refreshError && <div role="alert" className="scanner-status">{refreshError}</div>}
-      {!cv.refreshedAt && !cv.refreshRevision && cv.rows.length === 0 && <div style={{ padding: "6px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Waiting for scanner data…</div>}
-      {!cv.refreshedAt && cv.rows.length > 0 && <div role="status" style={{ padding: "6px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Quote snapshots pending for visible symbols…</div>}
-      {filtersOpen && createPortal(
-        <div ref={filtersRef} className="popover scanner-filters-popover" role="dialog" aria-label="Scanner filters"
-          tabIndex={-1} style={{ ...filterPosition, width: FILTER_POPOVER_WIDTH }}>
+        muted={scannerSoundMuted} onMute={toggleScannerSound}>
+        <TableSettingsGear inline name="Scanner" onOpen={() => setDraft(filters)}
+          tables={[{ ...layout, sort, restoreSort: sort?.col !== defaultSort?.col || sort?.dir !== defaultSort?.dir ? restoreSort : undefined }]}
+          filters={close => <>
           <div className="scanner-filters-fields">
             {sessionLabel && <span className="mono" style={{ color: palette.textMuted }}>Session · {sessionLabel}</span>}
             <label>rank <select aria-label="rank mode" value={draft.mode} onChange={(e) => setDraft({ ...draft, mode: e.target.value as ScannerFilters["mode"] })}><option value="gainers">Top gainers</option><option value="losers">Top losers</option><option value="most_active">Most active</option><option value="session_volume">Session Volume</option></select></label>
@@ -347,47 +272,22 @@ export function ScannerPanel(
           </div>
           <div className="scanner-filters-actions">
             <Button onClick={resetDefaults}>Reset defaults</Button>
-            <Button variant="primary" disabled={invalidPriceRange} onClick={applyFilters}>Apply</Button>
+            <Button variant="primary" disabled={invalidPriceRange} onClick={() => applyFilters(close)}>Apply</Button>
           </div>
-        </div>, document.body,
-      )}
+          </>} />
+      </ScannerHeader>
+      {refreshError && <div role="alert" className="scanner-status">{refreshError}</div>}
+      {!cv.refreshedAt && !cv.refreshRevision && cv.rows.length === 0 && <div style={{ padding: "6px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Waiting for scanner data…</div>}
+      {!cv.refreshedAt && cv.rows.length > 0 && <div role="status" style={{ padding: "6px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Quote snapshots pending for visible symbols…</div>}
       {cv.status === "delayed" && <div role="status" className="mono" style={{ padding: "3px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Data delayed · shared request budget</div>}
       {cv.status === "paused" && <div role="status" className="mono" style={{ padding: "3px 8px", color: palette.textMuted, borderBottom: `1px solid ${palette.border}` }}>Scanner paused · workspace closed</div>}
-      {columnsOpen && (
-        <div ref={columnsRef} className="popover" style={{ top: headerSlot === undefined ? 30 : 6, right: headerSlot === undefined ? 8 : 8, width: 230 }}>
-          <div style={{ display: "flex", flexDirection: "column", gap: 5 }}>
-            <div className="mono" style={{ color: palette.textMuted }}>Columns</div>
-            {columnSettings.order.map((column, index) => {
-              const meta = METRIC_COLUMNS.find((item) => item.col === column)!;
-              return (
-                <div key={column} style={{ display: "flex", alignItems: "center", gap: 5 }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: 5, flex: 1 }}>
-                    <input type="checkbox" aria-label={`show ${meta.label}`} checked={!columnSettings.hidden.includes(column)} onChange={() => toggleColumn(column)} />
-                    <span>{meta.label}</span>
-                  </label>
-                  <button type="button" aria-label={`move ${meta.label} up`} disabled={index === 0} onClick={() => moveColumn(column, -1)}>
-                    ↑
-                  </button>
-                  <button type="button" aria-label={`move ${meta.label} down`} disabled={index === columnSettings.order.length - 1} onClick={() => moveColumn(column, 1)}>
-                    ↓
-                  </button>
-                </div>
-              );
-            })}
-            <Button onClick={resetColumns}>Reset columns</Button>
-          </div>
-        </div>
-      )}
       <div className="scanner-results">
-        <table className="scanner-table stock-scanner-table">
+        <table ref={resize.tableRef} className="scanner-table stock-scanner-table" style={{ ...columnTableStyle, minWidth: resize.totalWidth }}>
+          <ColumnGroup columns={shownColumns} widths={resize.widths} />
           <thead>
             <tr style={{ color: palette.textMuted, textAlign: "right" }}>
-              {shownColumns.map((c) => (
-                <th key={c.col} scope="col" onClick={() => clickSort(c.col)} title={c.col === "tradeRate" ? "Trades per minute" : undefined}
-                  className={`col-head sortable${sort?.col === c.col ? " sort-active" : ""}`}>
-                  {c.label} {sortIndicator(sort, c.col)}
-                </th>
-              ))}
+              <TableColumnHeaders layout={layout} resize={resize} sort={sort} onSort={clickSort} sortableClass
+                style={column => ({ textAlign: column.col === "sym" ? "left" : "right" })} />
             </tr>
           </thead>
           <tbody>
@@ -409,16 +309,16 @@ export function ScannerPanel(
                   transition: "background 120ms ease" }}>
                 {shownColumns.map((column) => {
                   switch (column.col) {
-                    case "sym": return <td key={column.col} className="mono scanner-symbol" title={r.shortSellRestricted ? "Short Sell Restricted — derived Rule 201 estimate" : undefined}><SourceRank rank={followingRanks.get(r.symbol)} />{appendSsrMarker(bareSymbol(r.symbol), r.shortSellRestricted)}</td>;
-                    case "changePct": return <td key={column.col} className="mono scanner-change" data-direction={r.changePct === null ? "missing" : r.changePct > 0 ? "up" : r.changePct < 0 ? "down" : undefined}>{formatChangePct(r.changePct)}</td>;
-                    case "last": return <td key={column.col} className="mono">{r.last === null ? "—" : formatPrice(r.last, quoteDecimals(r.last, 2))}</td>;
-                    case "float": return <td key={column.col} className="mono">{formatCompactShares(r.floatShares)}</td>;
-                    case "relVol": return <td key={column.col} className="mono" title="Latest daily volume divided by the mean of up to 50 preceding daily bars.">{formatRelativeVolume(r.relativeVolume)}</td>;
-                    case "vol": return <td key={column.col} className="mono" title="Latest reported base daily volume.">{formatCompactShares(r.volume)}</td>;
-                    case "sessionVol": return <td key={column.col} className="mono" title="Provider-reported volume for the current Scanner session.">{formatCompactShares(r.sessionVolume)}</td>;
+                    case "sym": return <td key={column.col} data-column={column.col} className="mono scanner-symbol" title={r.shortSellRestricted ? "Short Sell Restricted — derived Rule 201 estimate" : undefined}><SourceRank rank={followingRanks.get(r.symbol)} />{appendSsrMarker(bareSymbol(r.symbol), r.shortSellRestricted)}</td>;
+                    case "changePct": return <td key={column.col} data-column={column.col} className="mono scanner-change" data-direction={r.changePct === null ? "missing" : r.changePct > 0 ? "up" : r.changePct < 0 ? "down" : undefined}>{formatChangePct(r.changePct)}</td>;
+                    case "last": return <td key={column.col} data-column={column.col} className="mono">{r.last === null ? "—" : formatPrice(r.last, quoteDecimals(r.last, 2))}</td>;
+                    case "float": return <td key={column.col} data-column={column.col} className="mono">{formatCompactShares(r.floatShares)}</td>;
+                    case "relVol": return <td key={column.col} data-column={column.col} className="mono" title="Latest daily volume divided by the mean of up to 50 preceding daily bars.">{formatRelativeVolume(r.relativeVolume)}</td>;
+                    case "vol": return <td key={column.col} data-column={column.col} className="mono" title="Latest reported base daily volume.">{formatCompactShares(r.volume)}</td>;
+                    case "sessionVol": return <td key={column.col} data-column={column.col} className="mono" title="Provider-reported volume for the current Scanner session.">{formatCompactShares(r.sessionVolume)}</td>;
                     case "tradeRate": return <TradeRateCell key={column.col} store={rateStore} symbol={r.symbol} showEstimate />;
-                    case "turnover": return <td key={column.col} className="mono" title="Latest reported base daily dollar turnover.">{formatDollarTurnover(r.turnover)}</td>;
-                    case "shortInterest": return <td key={column.col} className="mono" title={r.shortInterestAsOf ? `as of ${r.shortInterestAsOf}` : undefined}>{formatShortInterest(r.shortInterest)}</td>;
+                    case "turnover": return <td key={column.col} data-column={column.col} className="mono" title="Latest reported base daily dollar turnover.">{formatDollarTurnover(r.turnover)}</td>;
+                    case "shortInterest": return <td key={column.col} data-column={column.col} className="mono" title={r.shortInterestAsOf ? `as of ${r.shortInterestAsOf}` : undefined}>{formatShortInterest(r.shortInterest)}</td>;
                   }
                 })}
               </tr>

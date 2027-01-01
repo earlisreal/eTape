@@ -20,13 +20,15 @@ import { pendingPerpetualStop, wholePositionCloseStatus } from "../exec/perpetua
 import type { PlaceOrderTemplate } from "../exec/actionTemplate";
 import { formatClock, formatEtDateTime, formatPrice, marketPriceDecimals, quoteDecimals } from "../../render/format";
 import { displayStatus, STATUS_LABEL, sideLabel, bareSymbol, abbrevType, isTerminal, isWorking, type DisplayStatus } from "../exec/orderStatus";
-import { toggleSort, sortRows, sortIndicator, type SortState } from "../sortColumns";
+import { toggleSort, sortRows, type SortState } from "../sortColumns";
 import type { OrderView } from "../../data/ExecStore";
-import { TradeHistoryTable } from "./TradeHistoryTable";
+import { DEFAULT_TRADE_SORT, TradeHistoryTable, readTradeSort, tradeHistoryColumnLayout } from "./TradeHistoryTable";
 import { ENTRY_VALUE_COLUMN, entryValue, formatEntryValue } from "./entryValue";
 import { PanelHeaderActionsSlotContext } from "./headerSlot";
 import { ExportTradesPopover } from "./ExportTradesPopover";
-import { ColumnGroup, ColumnResizeHandle, useResizableColumns, type ResizableColumn } from "./ResizableColumns";
+import { OrderedColumnCells, TableColumnHeaders, TableSettingsGear, useTableWidths } from "./TableColumnControls";
+import { tableColumnLayout, usePanelTableSettings, type ColumnLayout, type ColumnSettingsTable, type TableColumn } from "./tableColumnLayout";
+import { ColumnGroup } from "./ResizableColumns";
 
 // Task 19 merges the old AccountBarPanel (stats strip) and PositionsPanel
 // (sortable positions table, Flatten) into one Account panel. Per-venue arm
@@ -46,14 +48,14 @@ function readSort(s: Record<string, unknown>): SortState {
   return DEFAULT_SORT;
 }
 
-const COLUMNS: (ResizableColumn & { align: "left" | "right"; sortable: boolean })[] = [
-  { col: "symbol", label: "Symbol", defaultWidth: 84, minWidth: 68, align: "left", sortable: true },
+const COLUMNS: (TableColumn & { align: "left" | "right"; sortable: boolean })[] = [
+  { col: "symbol", required: true, label: "Symbol", defaultWidth: 84, minWidth: 68, align: "left", sortable: true },
   { col: "qty", label: "Qty", defaultWidth: 58, minWidth: 48, align: "right", sortable: true },
   { col: "avgPrice", label: "Avg", defaultWidth: 72, minWidth: 60, align: "right", sortable: true },
   ENTRY_VALUE_COLUMN,
   { col: "unrealizedPnl", label: "Unrl P&L", defaultWidth: 88, minWidth: 72, align: "right", sortable: true },
   { col: "openedMs", label: "Opened", defaultWidth: 128, minWidth: 108, align: "left", sortable: true },
-  { col: "flatten", label: "", defaultWidth: 64, minWidth: 60, align: "right", sortable: false },
+  { col: "flatten", label: "", settingsLabel: "Flatten", fixed: "last", defaultWidth: 64, minWidth: 60, align: "right", sortable: false },
 ];
 const CRYPTO_POSITION_COLUMNS = COLUMNS.filter((column) => column !== ENTRY_VALUE_COLUMN);
 const SORT_ACCESSORS: Record<string, (r: PositionRow) => number | string | null> = {
@@ -115,11 +117,11 @@ function orderCustodyLabel(order: Pick<Order, "type" | "held" | "action" | "symb
 }
 
 const ORDERS_DEFAULT_SORT: SortState = { col: "createdMs", dir: "desc" };
-type OrderColumn = ResizableColumn & { align: "left" | "right"; sortable: boolean; title?: string };
+type OrderColumn = TableColumn & { align: "left" | "right"; sortable: boolean; title?: string };
 const ORDER_PRICE_COLUMNS: OrderColumn[] = [
-  { col: "price", label: "PRICE", title: "Limit price", defaultWidth: 76, minWidth: 68, align: "right", sortable: true },
-  { col: "stopPrice", label: "STOP", title: "Stop trigger price", defaultWidth: 76, minWidth: 68, align: "right", sortable: true },
-  { col: "type", label: "TYPE", title: "Order type", defaultWidth: 68, minWidth: 64, align: "left", sortable: true },
+  { col: "price", label: "PRICE", title: "Limit price", headerLabel: "Limit price", defaultWidth: 76, minWidth: 68, align: "right", sortable: true },
+  { col: "stopPrice", label: "STOP", title: "Stop trigger price", headerLabel: "Stop trigger price", defaultWidth: 76, minWidth: 68, align: "right", sortable: true },
+  { col: "type", label: "TYPE", title: "Order type", headerLabel: "Order type", defaultWidth: 68, minWidth: 64, align: "left", sortable: true },
 ];
 const ORDER_PRICE_ACCESSORS: Record<string, (o: Pick<Order, "type" | "limitPrice" | "stopPrice" | "held">) => number | string | null> = {
   price: (o) => !o.held?.marketChild && (o.type === "LIMIT" || o.type === "STOP_LIMIT" || o.type === "LIMIT_IF_TOUCHED" || o.type==="TRAILING_STOP" && o.limitPrice>0) ? o.limitPrice : null,
@@ -127,13 +129,13 @@ const ORDER_PRICE_ACCESSORS: Record<string, (o: Pick<Order, "type" | "limitPrice
   type: (o) => abbrevType(o.held?.marketChild ? "MARKET" : o.type),
 };
 const ORDERS_COLUMNS: OrderColumn[] = [
-  { col: "createdMs", label: "TIME", title: "Submitted (US Eastern)", defaultWidth: 96, minWidth: 88, align: "left", sortable: true },
-  { col: "symbol", label: "SYM", title: "Symbol", defaultWidth: 68, minWidth: 60, align: "left", sortable: true },
-  { col: "side", label: "SIDE", title: "Side", defaultWidth: 56, minWidth: 48, align: "left", sortable: true },
-  { col: "qty", label: "QTY", title: "Remaining quantity", defaultWidth: 56, minWidth: 48, align: "right", sortable: true },
+  { col: "createdMs", label: "TIME", title: "Submitted (US Eastern)", headerLabel: "Submitted (US Eastern)", defaultWidth: 96, minWidth: 88, align: "left", sortable: true },
+  { col: "symbol", required: true, label: "SYM", settingsLabel: "Symbol", title: "Symbol", headerLabel: "Symbol", defaultWidth: 68, minWidth: 60, align: "left", sortable: true },
+  { col: "side", label: "SIDE", title: "Side", headerLabel: "Side", defaultWidth: 56, minWidth: 48, align: "left", sortable: true },
+  { col: "qty", label: "QTY", title: "Remaining quantity", headerLabel: "Remaining quantity", defaultWidth: 56, minWidth: 48, align: "right", sortable: true },
   ...ORDER_PRICE_COLUMNS,
-  { col: "state", label: "STATE", title: "Order status", defaultWidth: 96, minWidth: 88, align: "left", sortable: true },
-  { col: "actions", label: "", defaultWidth: 64, minWidth: 60, align: "right", sortable: false },
+  { col: "state", label: "STATE", title: "Order status", headerLabel: "Order status", defaultWidth: 96, minWidth: 88, align: "left", sortable: true },
+  { col: "actions", label: "", settingsLabel: "Order actions", fixed: "last", defaultWidth: 64, minWidth: 60, align: "right", sortable: false },
 ];
 const ORDERS_SORT_ACCESSORS: Record<string, (r: OrderView) => number | string | null> = {
   createdMs: (r) => r.order.createdMs,
@@ -158,15 +160,15 @@ function readOrdersSort(s: Record<string, unknown>): SortState {
 
 const CLOSED_DEFAULT_SORT: SortState = { col: "updatedMs", dir: "desc" };
 const CLOSED_COLUMNS: OrderColumn[] = [
-  { col: "updatedMs", label: "TIME", title: "Closed (US Eastern)", defaultWidth: 96, minWidth: 88, align: "left", sortable: true },
-  { col: "symbol", label: "SYM", title: "Symbol", defaultWidth: 68, minWidth: 60, align: "left", sortable: true },
-  { col: "side", label: "SIDE", title: "Side", defaultWidth: 56, minWidth: 48, align: "left", sortable: true },
-  { col: "qty", label: "QTY", title: "Original quantity", defaultWidth: 56, minWidth: 48, align: "right", sortable: true },
-  { col: "executedQty", label: "FILLED", title: "Filled quantity", defaultWidth: 56, minWidth: 48, align: "right", sortable: true },
+  { col: "updatedMs", label: "TIME", title: "Closed (US Eastern)", headerLabel: "Closed (US Eastern)", defaultWidth: 96, minWidth: 88, align: "left", sortable: true },
+  { col: "symbol", required: true, label: "SYM", settingsLabel: "Symbol", title: "Symbol", headerLabel: "Symbol", defaultWidth: 68, minWidth: 60, align: "left", sortable: true },
+  { col: "side", label: "SIDE", title: "Side", headerLabel: "Side", defaultWidth: 56, minWidth: 48, align: "left", sortable: true },
+  { col: "qty", label: "QTY", title: "Original quantity", headerLabel: "Original quantity", defaultWidth: 56, minWidth: 48, align: "right", sortable: true },
+  { col: "executedQty", label: "FILLED", title: "Filled quantity", headerLabel: "Filled quantity", defaultWidth: 56, minWidth: 48, align: "right", sortable: true },
   ...ORDER_PRICE_COLUMNS,
-  { col: "avgFillPrice", label: "AVG FILL", title: "Average fill price", defaultWidth: 84, minWidth: 68, align: "right", sortable: true },
-  { col: "state", label: "STATE", title: "Order status", defaultWidth: 72, minWidth: 64, align: "left", sortable: true },
-  { col: "reason", label: "REASON", title: "Reason", defaultWidth: 120, minWidth: 96, align: "left", sortable: false },
+  { col: "avgFillPrice", label: "AVG FILL", title: "Average fill price", headerLabel: "Average fill price", defaultWidth: 84, minWidth: 68, align: "right", sortable: true },
+  { col: "state", label: "STATE", title: "Order status", headerLabel: "Order status", defaultWidth: 72, minWidth: 64, align: "left", sortable: true },
+  { col: "reason", label: "REASON", title: "Reason", headerLabel: "Reason", defaultWidth: 120, minWidth: 96, align: "left", sortable: false },
 ];
 const CLOSED_SORT_ACCESSORS: Record<string, (r: ClosedOrder) => number | string | null> = {
   ...ORDER_PRICE_ACCESSORS,
@@ -191,19 +193,19 @@ function readClosedSort(s: Record<string, unknown>): SortState {
 
 const orderCell = { padding: "2px 8px", overflow: "hidden", textOverflow: "ellipsis" };
 
-function OrderPriceCells({ order }: { order: Pick<Order, "symbol" | "type" | "limitPrice" | "stopPrice" | "held"> }): JSX.Element {
-  return <>{ORDER_PRICE_COLUMNS.map((column) => {
+function orderPriceCells(order: Pick<Order, "symbol" | "type" | "limitPrice" | "stopPrice" | "held">) {
+  return ORDER_PRICE_COLUMNS.map((column) => {
     const value = ORDER_PRICE_ACCESSORS[column.col](order);
     const text = value === null ? "—" : typeof value === "number"
       ? formatPrice(value, Math.max(quoteDecimals(value), marketPriceDecimals(order.symbol, value))) : value;
     return <td key={column.col} data-column={column.col} title={text} style={orderCell}>{text}</td>;
-  })}</>;
+  });
 }
 
 type UpperOrdersTab = "open" | "closed";
 
 function OrdersTable({
-  stores, oc, palette, config, onConfigChange, venue, height, availableWidth,
+  stores, oc, palette, config, onConfigChange, venue, height, availableWidth, openLayout, closedLayout,
 }: {
   stores: PanelProps["stores"];
   oc: ReturnType<typeof useOrderCommands>;
@@ -213,10 +215,12 @@ function OrdersTable({
   venue: string;
   height: number;
   availableWidth: number;
+  openLayout: ColumnLayout;
+  closedLayout: ColumnLayout;
 }): JSX.Element {
   const [tab, setTab] = useState<UpperOrdersTab>("open");
-  const [openSort, setOpenSort] = useState<SortState>(() => readOrdersSort(config.settings));
-  const [closedSort, setClosedSort] = useState<SortState>(() => readClosedSort(config.settings));
+  const openSort = readOrdersSort(config.settings);
+  const closedSort = readClosedSort(config.settings);
   const [todayMs, setTodayMs] = useState(Date.now);
   const [trailEdit,setTrailEdit]=useState<{order:Order;config:TrailConfig}|null>(null);
   const [trailBusy,setTrailBusy]=useState(false);
@@ -246,25 +250,14 @@ function OrdersTable({
   const closedRows = sortRows(stores.exec.closedOrders().filter((o) => o.venue === venue && isTerminal(o.status)), closedSort, CLOSED_SORT_ACCESSORS);
   const openHasDates = views.some(({ order }) => formatEtDateTime(order.createdMs, todayMs).includes(" "));
   const closedHasDates = closedRows.some((order) => formatEtDateTime(order.updatedMs, todayMs).includes(" "));
-  const openColumns = useMemo(() => openHasDates ? ORDERS_COLUMNS.map((c) => c.col === "createdMs" ? { ...c, minWidth: 128 } : c) : ORDERS_COLUMNS, [openHasDates]);
-  const closedColumns = useMemo(() => closedHasDates ? CLOSED_COLUMNS.map((c) => c.col === "updatedMs" ? { ...c, minWidth: 128 } : c) : CLOSED_COLUMNS, [closedHasDates]);
-  const openResize = useResizableColumns(config.settings, "openOrdersColumnWidths", openColumns, onConfigChange, availableWidth);
-  const closedResize = useResizableColumns(config.settings, "closedOrdersColumnWidths", closedColumns, onConfigChange, availableWidth);
+  const openColumns = openLayout.visible.map(c => openHasDates && c.col === "createdMs" ? { ...c, minWidth: 128 } : c);
+  const closedColumns = closedLayout.visible.map(c => closedHasDates && c.col === "updatedMs" ? { ...c, minWidth: 128 } : c);
+  const openResize = useTableWidths({ ...openLayout, visible: openColumns }, availableWidth);
+  const closedResize = useTableWidths({ ...closedLayout, visible: closedColumns }, availableWidth);
   const reconciling = (stores.exec.status()?.venues ?? []).some((v) => v.reconcilePending);
 
-  const clickOpenSort = (col: string, sortable: boolean) => {
-    if (!sortable) return;
-    const next = toggleSort(openSort, col);
-    setOpenSort(next);
-    onConfigChange({ ordersSort: next });
-  };
-  const clickClosedSort = (col: string, sortable: boolean) => {
-    if (!sortable) return;
-    const next = toggleSort(closedSort, col);
-    setClosedSort(next);
-    onConfigChange({ closedOrdersSort: next });
-  };
-
+  const clickOpenSort = (col: string) => onConfigChange({ ordersSort: toggleSort(openSort, col) });
+  const clickClosedSort = (col: string) => onConfigChange({ closedOrdersSort: toggleSort(closedSort, col) });
   const th = { padding: "2px 8px", position: "sticky" as const, top: 0, zIndex: 1, background: palette.surface };
   const upperTab = (label: string, active: boolean, onClick: () => void, testid: string) => (
     <button data-testid={testid} onClick={onClick} style={{
@@ -296,13 +289,9 @@ function OrdersTable({
         <table ref={openResize.tableRef} data-testid="open-orders-table" style={{ width: "100%", minWidth: openResize.totalWidth, tableLayout: "fixed", borderCollapse: "collapse", whiteSpace: "nowrap" }}>
           <ColumnGroup columns={openColumns} widths={openResize.widths} />
           <thead><tr style={{ color: palette.textMuted, textAlign: "center" }}>
-            {openColumns.map((c) => <th key={c.col} data-column={c.col} title={c.title} aria-label={c.title} style={{ ...th, textAlign: "center", cursor: c.sortable ? "pointer" : "default" }} onClick={() => clickOpenSort(c.col, c.sortable)}
-              className={`col-head${c.sortable && openSort?.col === c.col && !(c.col === "createdMs" && openSort.dir === "desc") ? " sort-active" : ""}`}>
-              {c.label} {c.sortable && openSort?.col === c.col && !(c.col === "createdMs" && openSort.dir === "desc") ? sortIndicator(openSort, c.col) : ""}
-              <ColumnResizeHandle column={c} width={openResize.widths[c.col]} testId={`open-orders-resize-${c.col}`}
-                onMouseDown={(event) => openResize.startResize(c.col, event)} onDoubleClick={() => openResize.autoFit(c.col)}
-                onKeyDown={(event) => openResize.onKeyDown(c.col, event)} />
-            </th>)}
+            <TableColumnHeaders layout={{ ...openLayout, visible: openColumns }} resize={openResize} resizeId="open-orders"
+              sort={openSort} onSort={clickOpenSort} indicator={!(openSort?.col === "createdMs" && openSort.dir === "desc")}
+              style={column => ({ ...th, padding: 0, textAlign: "center", cursor: column.sortable ? "pointer" : "default" })} />
           </tr></thead>
           <tbody>{views.map(({ order, optimistic, pendingStop }) => {
             const ds = displayStatus(order, optimistic);
@@ -316,37 +305,41 @@ function OrdersTable({
               (order.deferredPositionPct !== undefined && !order.held?.resolvedQty && order.held?.deadlineMs
                 ? `eTape-held · expires ${formatEtDateTime(order.held.deadlineMs, todayMs)} ET` : null);
             return <Fragment key={order.id}><tr style={{ textAlign: "center", borderTop: `1px solid ${palette.border}` }}>
-              <td data-column="createdMs" style={{ padding: "2px 8px" }} title={formatEtDateTime(order.createdMs)}>{formatEtDateTime(order.createdMs, todayMs)}</td>
-              {symbol}
-              <td data-column="side" style={{ color: order.side === "BUY" || order.side === "COVER" ? palette.up : palette.down }}>{sideLabel(order.side)}</td>
-              <td data-column="qty">{order.deferredPositionPct !== undefined && !order.held?.resolvedQty
-                ? `${order.deferredPositionPct}% position` : formatExecutionQuantity(order.leavesQty > 0 ? order.leavesQty : order.qty)}</td>
-              <OrderPriceCells order={order} />
-              <td data-column="state">{pausedStockProtection ? <span className="chip chip-pending" title={order.held?.pausedReason}>Paused</span>
-                : variant ? <span className={`chip chip-${variant}`} data-chip={variant}>{STATUS_LABEL[ds]}</span>
-                : <span style={{ color: palette.textMuted }}>{STATUS_LABEL[ds]}</span>}
-                {custody && <div style={{ color: palette.textMuted, fontSize: 10 }}>{custody}</div>}
-                {order.paperWaiting && <div style={{ color: palette.warn, fontSize: 10 }}>{order.paperWaiting}</div>}
-                {order.paperAhead !== undefined && <div style={{ color: palette.textMuted, fontSize: 10 }}>{formatExecutionQuantity(order.paperAhead)} estimated shares ahead</div>}
-                {order.held?.bookPriceReason && <div style={{ color: palette.textMuted, fontSize: 10 }}>{order.held.bookPriceReason}</div>}</td>
-              <td data-column="actions">{order.held?.trail && !order.held.trail.retired && !order.held.trail.triggered && ["WAITING","ARMED"].includes(order.held.phase) && <button type="button" aria-label="Edit trail" onClick={()=>{const current=stores.exec.liveOrder(order.id)??order;setTrailEdit({order:current,config:current.held!.trail!.config});}}>Edit</button>}{order.held?.trail && !order.held.trail.retired && order.held.phase==="PAUSED" && <button type="button" aria-label="Resume trail" onClick={()=>void oc.resumeHeld(order.venue,order.id)}>Resume</button>}
-                {(order.symbol.startsWith("PERP.MEXC.") || order.wholePositionProtection || order.perpetualRisk?.wholePosition) &&
-                  order.held?.phase === "PAUSED" &&
-                  <button type="button" aria-label={order.symbol.startsWith("PERP.MEXC.") ? "Resume held MEXC order" : "Resume held BingX order"} onClick={() => void oc.resumeHeld(order.venue, order.id)}>Resume</button>}
-                {pausedStockProtection && <div><button type="button" aria-label="Resume protection"
-                  onClick={() => void oc.resumeHeld(order.venue, order.id)}>Resume</button></div>}
-                {(working || optimistic) ? <HoverButton data-testid={`cancel-${order.id}`} onClick={() => void oc.cancel(order.venue, order.id)}
-                style={{ fontSize: 10, padding: "1px 6px", border: `1px solid ${palette.border}`, background: "transparent", color: palette.text, cursor: "pointer" }}>Cancel</HoverButton> : null}</td>
+              <OrderedColumnCells layout={openLayout}>
+                <td data-column="createdMs" style={{ padding: "2px 8px" }} title={formatEtDateTime(order.createdMs)}>{formatEtDateTime(order.createdMs, todayMs)}</td>
+                {symbol}
+                <td data-column="side" style={{ color: order.side === "BUY" || order.side === "COVER" ? palette.up : palette.down }}>{sideLabel(order.side)}</td>
+                <td data-column="qty">{order.deferredPositionPct !== undefined && !order.held?.resolvedQty
+                  ? `${order.deferredPositionPct}% position` : formatExecutionQuantity(order.leavesQty > 0 ? order.leavesQty : order.qty)}</td>
+                {orderPriceCells(order)}
+                <td data-column="state">{pausedStockProtection ? <span className="chip chip-pending" title={order.held?.pausedReason}>Paused</span>
+                  : variant ? <span className={`chip chip-${variant}`} data-chip={variant}>{STATUS_LABEL[ds]}</span>
+                  : <span style={{ color: palette.textMuted }}>{STATUS_LABEL[ds]}</span>}
+                  {custody && <div style={{ color: palette.textMuted, fontSize: 10 }}>{custody}</div>}
+                  {order.paperWaiting && <div style={{ color: palette.warn, fontSize: 10 }}>{order.paperWaiting}</div>}
+                  {order.paperAhead !== undefined && <div style={{ color: palette.textMuted, fontSize: 10 }}>{formatExecutionQuantity(order.paperAhead)} estimated shares ahead</div>}
+                  {order.held?.bookPriceReason && <div style={{ color: palette.textMuted, fontSize: 10 }}>{order.held.bookPriceReason}</div>}</td>
+                <td data-column="actions">{order.held?.trail && !order.held.trail.retired && !order.held.trail.triggered && ["WAITING","ARMED"].includes(order.held.phase) && <button type="button" aria-label="Edit trail" onClick={()=>{const current=stores.exec.liveOrder(order.id)??order;setTrailEdit({order:current,config:current.held!.trail!.config});}}>Edit</button>}{order.held?.trail && !order.held.trail.retired && order.held.phase==="PAUSED" && <button type="button" aria-label="Resume trail" onClick={()=>void oc.resumeHeld(order.venue,order.id)}>Resume</button>}
+                  {(order.symbol.startsWith("PERP.MEXC.") || order.wholePositionProtection || order.perpetualRisk?.wholePosition) &&
+                    order.held?.phase === "PAUSED" &&
+                    <button type="button" aria-label={order.symbol.startsWith("PERP.MEXC.") ? "Resume held MEXC order" : "Resume held BingX order"} onClick={() => void oc.resumeHeld(order.venue, order.id)}>Resume</button>}
+                  {pausedStockProtection && <div><button type="button" aria-label="Resume protection"
+                    onClick={() => void oc.resumeHeld(order.venue, order.id)}>Resume</button></div>}
+                  {(working || optimistic) ? <HoverButton data-testid={`cancel-${order.id}`} onClick={() => void oc.cancel(order.venue, order.id)}
+                  style={{ fontSize: 10, padding: "1px 6px", border: `1px solid ${palette.border}`, background: "transparent", color: palette.text, cursor: "pointer" }}>Cancel</HoverButton> : null}</td>
+              </OrderedColumnCells>
             </tr>
               {pendingStop && <tr data-testid={`account-pending-stop-${order.id}`} style={{ textAlign: "center", color: palette.textMuted }}>
-                <td data-column="createdMs">—</td>
-                {symbol}
-                <td data-column="side" style={{ color: pendingStop.side === "COVER" ? palette.up : palette.down }}>{pendingStop.side}</td>
-                <td data-column="qty">—</td>
-                <OrderPriceCells order={{ symbol: order.symbol, type: "STOP", stopPrice: pendingStop.price, limitPrice: 0 }} />
-                <td data-column="state"><span className="chip chip-pending" data-chip="pending"
-                  title="Fair-price stop activates after the entry fills reconcile">Pending fill</span></td>
-                <td data-column="actions" />
+                <OrderedColumnCells layout={openLayout}>
+                  <td data-column="createdMs">—</td>
+                  {symbol}
+                  <td data-column="side" style={{ color: pendingStop.side === "COVER" ? palette.up : palette.down }}>{pendingStop.side}</td>
+                  <td data-column="qty">—</td>
+                  {orderPriceCells({ symbol: order.symbol, type: "STOP", stopPrice: pendingStop.price, limitPrice: 0 })}
+                  <td data-column="state"><span className="chip chip-pending" data-chip="pending"
+                    title="Fair-price stop activates after the entry fills reconcile">Pending fill</span></td>
+                  <td data-column="actions" />
+                </OrderedColumnCells>
               </tr>}
             </Fragment>;
           })}</tbody>
@@ -355,13 +348,9 @@ function OrdersTable({
         <table ref={closedResize.tableRef} data-testid="closed-orders-table" style={{ width: "100%", minWidth: closedResize.totalWidth, tableLayout: "fixed", borderCollapse: "collapse", whiteSpace: "nowrap" }}>
           <ColumnGroup columns={closedColumns} widths={closedResize.widths} />
           <thead><tr style={{ color: palette.textMuted, textAlign: "center" }}>
-            {closedColumns.map((c) => <th key={c.col} data-column={c.col} title={c.title} aria-label={c.title} style={{ ...th, textAlign: "center", cursor: c.sortable ? "pointer" : "default" }}
-              onClick={() => clickClosedSort(c.col, c.sortable)} className={`col-head${c.sortable && closedSort?.col === c.col && !(c.col === "updatedMs" && closedSort.dir === "desc") ? " sort-active" : ""}`}>
-              {c.label} {c.sortable && closedSort?.col === c.col && !(c.col === "updatedMs" && closedSort.dir === "desc") ? sortIndicator(closedSort, c.col) : ""}
-              <ColumnResizeHandle column={c} width={closedResize.widths[c.col]} testId={`closed-orders-resize-${c.col}`}
-                onMouseDown={(event) => closedResize.startResize(c.col, event)} onDoubleClick={() => closedResize.autoFit(c.col)}
-                onKeyDown={(event) => closedResize.onKeyDown(c.col, event)} />
-            </th>)}
+            <TableColumnHeaders layout={{ ...closedLayout, visible: closedColumns }} resize={closedResize} resizeId="closed-orders"
+              sort={closedSort} onSort={clickClosedSort} indicator={!(closedSort?.col === "updatedMs" && closedSort.dir === "desc")}
+              style={column => ({ ...th, padding: 0, textAlign: "center", cursor: column.sortable ? "pointer" : "default" })} />
           </tr></thead>
           <tbody>{closedRows.map((order) => {
             const danger = order.status === "REJECTED" || order.status === "BLOCKED";
@@ -369,18 +358,20 @@ function OrdersTable({
             const reason = order.rejectReason || "—";
             const custody = orderCustodyLabel(order, todayMs);
             return <tr key={order.id} style={{ textAlign: "center", borderTop: `1px solid ${palette.border}` }}>
-              <td data-column="updatedMs" style={{ padding: "2px 8px" }} title={formatEtDateTime(order.updatedMs)}>{formatEtDateTime(order.updatedMs, todayMs)}</td>
-              <td data-column="symbol" style={{ padding: "2px 8px" }}>{bareSymbol(order.symbol)}</td>
-              <td data-column="side" style={{ color: order.side === "BUY" || order.side === "COVER" ? palette.up : palette.down }}>{sideLabel(order.side)}</td>
-              <td data-column="qty">{order.deferredPositionPct !== undefined && !order.held?.resolvedQty
-                ? `${order.deferredPositionPct}% position` : formatExecutionQuantity(order.qty, 4)}</td>
-              <td data-column="executedQty">{formatExecutionQuantity(order.executedQty, 4)}</td>
-              <OrderPriceCells order={order} />
-              <td data-column="avgFillPrice">{order.executedQty > 0 ? formatPrice(order.avgFillPrice, quoteDecimals(order.avgFillPrice)) : "—"}</td>
-              <td data-column="state">{danger ? <span className="chip chip-rejected" data-chip="rejected">{STATUS_LABEL[order.status]}</span>
-                : <span style={{ color: muted ? palette.textMuted : palette.text }}>{STATUS_LABEL[order.status]}</span>}
-                {custody && <div style={{ color: palette.textMuted, fontSize: 10 }}>{custody}</div>}</td>
-              <td data-column="reason" style={{ maxWidth: 180 }}><span title={order.rejectReason || undefined} style={{ display: "block", maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{reason}</span></td>
+              <OrderedColumnCells layout={closedLayout}>
+                <td data-column="updatedMs" style={{ padding: "2px 8px" }} title={formatEtDateTime(order.updatedMs)}>{formatEtDateTime(order.updatedMs, todayMs)}</td>
+                <td data-column="symbol" style={{ padding: "2px 8px" }}>{bareSymbol(order.symbol)}</td>
+                <td data-column="side" style={{ color: order.side === "BUY" || order.side === "COVER" ? palette.up : palette.down }}>{sideLabel(order.side)}</td>
+                <td data-column="qty">{order.deferredPositionPct !== undefined && !order.held?.resolvedQty
+                  ? `${order.deferredPositionPct}% position` : formatExecutionQuantity(order.qty, 4)}</td>
+                <td data-column="executedQty">{formatExecutionQuantity(order.executedQty, 4)}</td>
+                {orderPriceCells(order)}
+                <td data-column="avgFillPrice">{order.executedQty > 0 ? formatPrice(order.avgFillPrice, quoteDecimals(order.avgFillPrice)) : "—"}</td>
+                <td data-column="state">{danger ? <span className="chip chip-rejected" data-chip="rejected">{STATUS_LABEL[order.status]}</span>
+                  : <span style={{ color: muted ? palette.textMuted : palette.text }}>{STATUS_LABEL[order.status]}</span>}
+                  {custody && <div style={{ color: palette.textMuted, fontSize: 10 }}>{custody}</div>}</td>
+                <td data-column="reason" style={{ maxWidth: 180 }}><span title={order.rejectReason || undefined} style={{ display: "block", maxWidth: 180, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{reason}</span></td>
+              </OrderedColumnCells>
             </tr>;
           })}</tbody>
         </table>
@@ -462,7 +453,7 @@ function StatsStrip({
 // ---- Positions table (folded from PositionsPanel, now sortable via T16) ----
 
 function PositionsTable({
-  stores, commands, oc, palette, config, onConfigChange, venue, extBufferPct, onOpenSymbol, availableWidth, showEntryValue,
+  stores, commands, oc, palette, config, onConfigChange, venue, extBufferPct, onOpenSymbol, availableWidth, showEntryValue, layout,
 }: {
   stores: PanelProps["stores"];
   commands: PanelProps["commands"];
@@ -475,16 +466,17 @@ function PositionsTable({
   onOpenSymbol: (symbol: string) => void;
   availableWidth: number;
   showEntryValue: boolean;
+  layout: ColumnLayout;
 }): JSX.Element {
   const toast = useToasts();
   const rows0 = stores.exec.positions().filter((p) => p.venue === venue && p.qty !== 0); // venue-scoped; NET (venue===null) rows drop out
   const status = stores.exec.status();
-  const [savedSort, setSort] = useState<SortState>(() => readSort(config.settings));
+  const savedSort = readSort(config.settings);
   const sort = !showEntryValue && savedSort?.col === ENTRY_VALUE_COLUMN.col ? DEFAULT_SORT : savedSort;
   const [selectedPosition, setSelectedPosition] = useState<string | null>(null);
   const [hoveredPosition, setHoveredPosition] = useState<string | null>(null);
-  const columns = showEntryValue ? COLUMNS : CRYPTO_POSITION_COLUMNS;
-  const resize = useResizableColumns(config.settings, "posColumnWidths", columns, onConfigChange, availableWidth, COLUMNS);
+  const columns = layout.visible;
+  const resize = useTableWidths(layout, availableWidth);
   const masterArmed = !!status?.masterArmed;
 
   const rows = useMemo(() => sortRows(rows0, sort, {
@@ -496,12 +488,7 @@ function PositionsTable({
   }), [rows0, sort]);
   const openCount = rows0.length;
 
-  const clickSort = (col: string, sortable: boolean) => {
-    if (!sortable) return;
-    const next = toggleSort(sort, col);
-    setSort(next);
-    onConfigChange({ posSort: next });
-  };
+  const clickSort = (col: string) => onConfigChange({ posSort: toggleSort(sort, col) });
 
   const flatten = (row: PositionRow) => {
     if (row.venue === null) return; // net rows have no single venue to route to (button is hidden anyway)
@@ -539,15 +526,8 @@ function PositionsTable({
           <ColumnGroup columns={columns} widths={resize.widths} />
           <thead>
             <tr style={{ color: palette.textMuted, textAlign: "center" }}>
-              {columns.map((c) => (
-                <th key={c.col} data-column={c.col} style={{ ...th, textAlign: "center", cursor: c.sortable ? "pointer" : "default" }}
-                  onClick={() => clickSort(c.col, c.sortable)}>
-                  {c.label} {c.sortable ? sortIndicator(sort, c.col) : ""}
-                  <ColumnResizeHandle column={c} width={resize.widths[c.col]} testId={`positions-resize-${c.col}`}
-                    onMouseDown={(event) => resize.startResize(c.col, event)} onDoubleClick={() => resize.autoFit(c.col)}
-                    onKeyDown={(event) => resize.onKeyDown(c.col, event)} />
-                </th>
-              ))}
+              <TableColumnHeaders layout={layout} resize={resize} resizeId="positions" highlightSort={false} sort={sort} onSort={clickSort}
+                style={column => ({ ...th, padding: 0, textAlign: "center", cursor: column.sortable ? "pointer" : "default" })} />
             </tr>
           </thead>
           <tbody>
@@ -564,22 +544,24 @@ function PositionsTable({
                   style={{ cursor: "pointer", textAlign: "center", userSelect: "none", borderTop: `1px solid ${palette.border}`, fontWeight: net ? 700 : 400,
                     background: selected ? "rgba(154,106,27,.16)" : hoveredPosition === positionKey ? "rgba(154,106,27,.06)" : "transparent",
                     boxShadow: selected ? `inset 0 0 0 1px ${palette.accent}` : "none", transition: "background 120ms ease" }}>
-                  <td data-column="symbol" style={{ padding: "2px 8px" }} title={r.leverage ? `${r.leverage}× isolated · ${r.marginUsed?.toFixed(2) ?? "—"} USDT margin · Stop ${r.protectionPrice ?? "—"}` : undefined}>{bareSymbol(r.symbol)}</td>
-                  <td data-column="qty" style={{ color: r.qty >= 0 ? palette.up : palette.down }}>{formatExecutionQuantity(r.qty)}{r.leverage ? ` cont · ${r.leverage}×` : ""}</td>
-                  <td data-column="avgPrice">{formatPrice(r.avgPrice, quoteDecimals(r.avgPrice, 2))}</td>
-                  {showEntryValue && <td data-column="entryValue" style={{ textAlign: "right", padding: "2px 8px" }}>{formatEntryValue(r.avgPrice, r.qty)}</td>}
-                  {(() => {
-                    const quote = stores.quote.get(r.symbol);
-                    const dUnrealized = displayUnrealized(quote, r.avgPrice, r.qty, r.unrealizedPnl);
-                    return <td data-column="unrealizedPnl" style={{ color: dUnrealized >= 0 ? palette.up : palette.down }}>{formatPrice(dUnrealized, 2)}</td>;
-                  })()}
-                  <td data-column="openedMs" style={{ textAlign: "left" }}>{r.openedMs > 0 ? formatEtDateTime(r.openedMs) : "—"}</td>
-                  <td data-column="flatten">{net ? null : (
-                    <HoverButton data-testid={`flatten-${r.venue}-${r.symbol}`} data-armed={masterArmed}
-                      title={masterArmed ? "Flatten position" : "Master disarmed — flatten still allowed (exposure-reducing)"}
-                      onClick={(e) => { e.stopPropagation(); flatten(r); }} onDoubleClick={(e) => e.stopPropagation()}
-                      style={{ fontSize: 10, padding: "1px 6px", border: `1px solid ${palette.border}`, background: "transparent", color: palette.text, cursor: "pointer" }}>Flatten</HoverButton>
-                  )}</td>
+                  <OrderedColumnCells layout={layout}>
+                    <td data-column="symbol" style={{ padding: "2px 8px" }} title={r.leverage ? `${r.leverage}× isolated · ${r.marginUsed?.toFixed(2) ?? "—"} USDT margin · Stop ${r.protectionPrice ?? "—"}` : undefined}>{bareSymbol(r.symbol)}</td>
+                    <td data-column="qty" style={{ color: r.qty >= 0 ? palette.up : palette.down }}>{formatExecutionQuantity(r.qty)}{r.leverage ? ` cont · ${r.leverage}×` : ""}</td>
+                    <td data-column="avgPrice">{formatPrice(r.avgPrice, quoteDecimals(r.avgPrice, 2))}</td>
+                    {showEntryValue && <td data-column="entryValue" style={{ textAlign: "right", padding: "2px 8px" }}>{formatEntryValue(r.avgPrice, r.qty)}</td>}
+                    {(() => {
+                      const quote = stores.quote.get(r.symbol);
+                      const dUnrealized = displayUnrealized(quote, r.avgPrice, r.qty, r.unrealizedPnl);
+                      return <td data-column="unrealizedPnl" style={{ color: dUnrealized >= 0 ? palette.up : palette.down }}>{formatPrice(dUnrealized, 2)}</td>;
+                    })()}
+                    <td data-column="openedMs" style={{ textAlign: "left" }}>{r.openedMs > 0 ? formatEtDateTime(r.openedMs) : "—"}</td>
+                    <td data-column="flatten">{net ? null : (
+                      <HoverButton data-testid={`flatten-${r.venue}-${r.symbol}`} data-armed={masterArmed}
+                        title={masterArmed ? "Flatten position" : "Master disarmed — flatten still allowed (exposure-reducing)"}
+                        onClick={(e) => { e.stopPropagation(); flatten(r); }} onDoubleClick={(e) => e.stopPropagation()}
+                        style={{ fontSize: 10, padding: "1px 6px", border: `1px solid ${palette.border}`, background: "transparent", color: palette.text, cursor: "pointer" }}>Flatten</HoverButton>
+                    )}</td>
+                  </OrderedColumnCells>
                 </tr>
               );
             })}
@@ -591,10 +573,14 @@ function PositionsTable({
 }
 
 const FILLS_DEFAULT_SORT: SortState = { col:"time", dir:"desc" };
-const FILLS_COLUMNS: ResizableColumn[] = [
-  { col:"symbol", label:"Symbol", defaultWidth:84, minWidth:68 }, { col:"side", label:"Side", defaultWidth:56, minWidth:48 }, { col:"qty", label:"Qty", defaultWidth:56, minWidth:48 },
+const FILLS_COLUMNS: TableColumn[] = [
+  { col:"symbol", required: true, label:"Symbol", defaultWidth:84, minWidth:68 }, { col:"side", label:"Side", defaultWidth:56, minWidth:48 }, { col:"qty", label:"Qty", defaultWidth:56, minWidth:48 },
   { col:"price", label:"Price", defaultWidth:72, minWidth:60 }, { col:"diff", label:"Diff", defaultWidth:84, minWidth:68 },
   { col:"time", label:"Time", defaultWidth:84, minWidth:68 }, { col:"orderId", label:"Order ID", defaultWidth:140, minWidth:100 },
+];
+
+const PAPER_FILLS_COLUMNS: TableColumn[] = [
+  ...FILLS_COLUMNS, { col: "paper", label: "Execution", defaultWidth: 160, minWidth: 115, sortable: false },
 ];
 
 function fillDiff(f: Fill): number | null {
@@ -607,7 +593,7 @@ const FILLS_SORT_ACCESSORS: Record<string, (f:Fill) => number|string|null> = {
   price:(f) => f.price, diff:fillDiff, time:(f) => f.tsMs, orderId:(f) => f.orderId,
 };
 
-function FillDiffCell({ fill, palette, style }: {
+function fillDiffCell({ fill, palette, style }: {
   fill: Fill; palette: ReturnType<typeof useTheme>["palette"]; style: React.CSSProperties;
 }): JSX.Element {
   const diff = fillDiff(fill);
@@ -628,34 +614,33 @@ function readFillsSort(settings:Record<string, unknown>):SortState {
   return raw && typeof raw.col === "string" && (raw.dir === "asc" || raw.dir === "desc") ? { col:raw.col, dir:raw.dir } : FILLS_DEFAULT_SORT;
 }
 
-function FillsTable({ stores, palette, venue, cycleStartMs, config, onConfigChange, availableWidth, history }: {
+function FillsTable({ stores, palette, venue, cycleStartMs, config, onConfigChange, availableWidth, history, layout }: {
   stores: PanelProps["stores"]; palette: ReturnType<typeof useTheme>["palette"];
   venue: string; cycleStartMs:number; config:PanelProps["config"]; onConfigChange:PanelProps["onConfigChange"];
   availableWidth: number;
   history?: Fill[];
+  layout: ColumnLayout;
 }): JSX.Element {
-  const [sort, setSort] = useState<SortState>(() => readFillsSort(config.settings));
+  const sort = readFillsSort(config.settings);
   const sourceRows = history ?? stores.fills.forVenue(venue, cycleStartMs);
   const paper = history !== undefined;
-  const columns = paper ? [...FILLS_COLUMNS, { col: "paper", label: "Execution", defaultWidth: 160, minWidth: 115 }] : FILLS_COLUMNS;
-  const resize = useResizableColumns(config.settings, "fillsColumnWidths", columns, onConfigChange, availableWidth);
+  const columns = layout.visible;
+  const resize = useTableWidths(layout, availableWidth);
   const fills = sortRows(sourceRows, sort, FILLS_SORT_ACCESSORS);
   const cell = { textAlign:"center" as const, padding:"2px 8px" };
-  const clickSort = (col:string) => { const next = toggleSort(sort, col); setSort(next); onConfigChange({ fillsSort:next }); };
+  const clickSort = (col: string) => onConfigChange({ fillsSort: toggleSort(sort, col) });
   return <div data-testid="fills-table" style={{ overflow:"auto", flex:1, fontSize:12 }}>
     <table ref={resize.tableRef} style={{ width:"100%", minWidth:resize.totalWidth, tableLayout:"fixed", borderCollapse:"collapse", whiteSpace:"nowrap" }}><ColumnGroup columns={columns} widths={resize.widths} /><thead><tr style={{ color:palette.textMuted, background:palette.surface }}>
-      {columns.map((c) => <th key={c.col} data-column={c.col} className={`col-head${sort?.col === c.col ? " sort-active" : ""}`}
-        style={{ ...cell, position:"sticky", top:0, zIndex:1, cursor:"pointer" }} onClick={() => clickSort(c.col)}>{c.label} {sortIndicator(sort, c.col)}
-        <ColumnResizeHandle column={c} width={resize.widths[c.col]} testId={`fills-resize-${c.col}`}
-          onMouseDown={(event) => resize.startResize(c.col, event)} onDoubleClick={() => resize.autoFit(c.col)}
-          onKeyDown={(event) => resize.onKeyDown(c.col, event)} />
-      </th>)}
+      <TableColumnHeaders layout={layout} resize={resize} resizeId="fills" sort={sort} onSort={clickSort}
+        style={() => ({ ...cell, padding: 0, cursor: "pointer" })} />
     </tr></thead><tbody>{fills.map((f, n) => <tr key={f.paper?.id ?? `${f.orderId}-${f.tsMs}-${n}`} style={{ borderTop:`1px solid ${palette.border}` }}>
-      <td data-column="symbol" style={cell}>{bareSymbol(f.symbol)}</td><td data-column="side" style={cell}>{sideLabel(f.side)}</td>
-      <td data-column="qty" style={cell}>{formatExecutionQuantity(f.qty, 4)}</td><td data-column="price" style={cell}>{formatPrice(f.price, quoteDecimals(f.price, 2))}</td>
-      <FillDiffCell fill={f} palette={palette} style={cell} />
-      <td data-column="time" style={cell}>{paper ? formatEtDateTime(f.tsMs, Date.now()) : formatClock(f.tsMs)}</td><td data-column="orderId" style={cell}>{f.orderId}</td>
-      {paper && <td data-column="paper" style={cell} title={f.paper?.priceSource}>{paperFillLabel(f)}</td>}
+      <OrderedColumnCells layout={layout}>
+        <td data-column="symbol" style={cell}>{bareSymbol(f.symbol)}</td><td data-column="side" style={cell}>{sideLabel(f.side)}</td>
+        <td data-column="qty" style={cell}>{formatExecutionQuantity(f.qty, 4)}</td><td data-column="price" style={cell}>{formatPrice(f.price, quoteDecimals(f.price, 2))}</td>
+        {fillDiffCell({ fill: f, palette, style: cell })}
+        <td data-column="time" style={cell}>{paper ? formatEtDateTime(f.tsMs, Date.now()) : formatClock(f.tsMs)}</td><td data-column="orderId" style={cell}>{f.orderId}</td>
+        {paper && <td data-column="paper" style={cell} title={f.paper?.priceSource}>{paperFillLabel(f)}</td>}
+      </OrderedColumnCells>
     </tr>)}</tbody></table>
   </div>;
 }
@@ -671,7 +656,7 @@ function paperFillLabel(fill: Fill): string {
   return paper.model === "book+tape" ? "Level 2 · Realistic" : "Level 2";
 }
 
-function PaperHistory({ venue, period, fillsOnly, commands, stores, palette, config, onConfigChange, availableWidth, showEntryValue }: {
+function PaperHistory({ venue, period, fillsOnly, commands, stores, palette, config, onConfigChange, availableWidth, showEntryValue, fillsLayout, tradesLayout }: {
   venue: string;
   period: string;
   fillsOnly: boolean;
@@ -682,6 +667,8 @@ function PaperHistory({ venue, period, fillsOnly, commands, stores, palette, con
   onConfigChange: PanelProps["onConfigChange"];
   availableWidth: number;
   showEntryValue: boolean;
+  fillsLayout: ColumnLayout;
+  tradesLayout: ColumnLayout;
 }): JSX.Element {
   const [page, setPage] = useState<PaperHistoryResult>();
   const [request, setRequest] = useState(0);
@@ -717,14 +704,16 @@ function PaperHistory({ venue, period, fillsOnly, commands, stores, palette, con
     {loading && !page && <span role="status">Loading simulator history…</span>}
     {fills
       ? <FillsTable stores={stores} palette={palette} venue={venue} cycleStartMs={0} config={config}
-        onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.fills ?? []} />
+        onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.fills ?? []} layout={fillsLayout} />
       : <TradeHistoryTable stores={stores} palette={palette} venue={venue} config={config}
-        onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.trades ?? []} showEntryValue={showEntryValue} />}
+        onConfigChange={onConfigChange} availableWidth={availableWidth} history={page?.trades ?? []} layout={tradesLayout} showEntryValue={showEntryValue} />}
     {!!page?.before && <button type="button" disabled={loading} onClick={() => { setLoading(true); setBefore(page.before!); }}>Load older</button>}
   </>;
 }
 
-export function AccountPanel({ config, stores, commands, onConfigChange, linkGroups, group: groupProp, width, height }: PanelProps): JSX.Element {
+export function AccountPanel({ config: initialConfig, stores, commands, onConfigChange: persistSettings, linkGroups, group: groupProp, width, height }: PanelProps): JSX.Element {
+  const { settings, patch: onConfigChange, save } = usePanelTableSettings(initialConfig.settings, persistSettings);
+  const config = { ...initialConfig, settings };
   const { palette } = useTheme();
   const toast = useToasts();
   const oc = useOrderCommands(commands, stores.exec, toast);
@@ -781,6 +770,32 @@ export function AccountPanel({ config, stores, commands, onConfigChange, linkGro
   const [activeTab, setActiveTab] = useState<Tab>(() => config.settings.tab === "history" || config.settings.tab === "fills" ? config.settings.tab : "positions");
   const selectedAccount = stores.exec.accounts().find((a) => a.venue === venue);
   const paperPeriod = selectedAccount?.paper?.period;
+  const openLayout = tableColumnLayout(settings, save, {
+    id: "openOrders", label: "Open Orders", columns: ORDERS_COLUMNS, legacy: { widths: settings.openOrdersColumnWidths },
+  });
+  const closedLayout = tableColumnLayout(settings, save, {
+    id: "closedOrders", label: "Closed Orders", columns: CLOSED_COLUMNS, legacy: { widths: settings.closedOrdersColumnWidths },
+  });
+  const positionsLayout = tableColumnLayout(settings, save, {
+    id: "positions", label: "Positions", columns: COLUMNS, available: cryptoMode ? CRYPTO_POSITION_COLUMNS : COLUMNS,
+    legacy: { widths: settings.posColumnWidths },
+  });
+  const tradesLayout = tradeHistoryColumnLayout(settings, save, !cryptoMode);
+  const fillsLayout = tableColumnLayout(settings, save, {
+    id: "fills", label: "Fills", columns: PAPER_FILLS_COLUMNS, available: paperPeriod ? PAPER_FILLS_COLUMNS : FILLS_COLUMNS,
+    legacy: { widths: settings.fillsColumnWidths },
+  });
+  const withSort = (layout: ColumnLayout, sort: SortState, defaultSort: SortState, key: string): ColumnSettingsTable => ({
+    ...layout, sort, restoreSort: sort?.col !== defaultSort?.col || sort?.dir !== defaultSort?.dir
+      ? () => onConfigChange({ [key]: defaultSort }) : undefined,
+  });
+  const tables = [
+    withSort(openLayout, readOrdersSort(settings), ORDERS_DEFAULT_SORT, "ordersSort"),
+    withSort(closedLayout, readClosedSort(settings), CLOSED_DEFAULT_SORT, "closedOrdersSort"),
+    withSort(positionsLayout, readSort(settings), DEFAULT_SORT, "posSort"),
+    withSort(tradesLayout, readTradeSort(settings), DEFAULT_TRADE_SORT, "tradesSort"),
+    withSort(fillsLayout, readFillsSort(settings), FILLS_DEFAULT_SORT, "fillsSort"),
+  ];
   const accountCycleStart = selectedAccount?.cycleStartMs ?? 0;
   const [fillCycleStart, setFillCycleStart] = useState(accountCycleStart);
   useEffect(() => {
@@ -836,6 +851,7 @@ export function AccountPanel({ config, stores, commands, onConfigChange, linkGro
 
   return (
     <div style={{ height: "100%", display: "flex", flexDirection: "column", background: palette.bg, color: palette.text, fontFamily: "inherit" }}>
+      <TableSettingsGear name="Account" tables={tables} initialTable={activeTab === "history" ? "tradeHistory" : activeTab} />
       {actionsSlot === undefined ? headerActions : actionsSlot ? createPortal(headerActions, actionsSlot) : null}
       {oldOrders > 0 && <div data-testid="venue-switch-warning" style={{ padding: "3px 8px", color: palette.warn, fontSize: 11 }}>Working orders remain on {previousVenue} ({oldOrders}).</div>}
       <StatsStrip stores={stores} palette={palette} venue={venue} />
@@ -857,7 +873,7 @@ export function AccountPanel({ config, stores, commands, onConfigChange, linkGro
           ? `${formatExecutionQuantity(warning.qty)} ${warning.symbol.startsWith("PERP.MEXC.") ? "contracts open" : "shares open"}`
           : warning.state === "unverified" ? "Position unverified; retrying automatically" : "Checking broker positions"} · {warning.reason}
       </div>)}
-      <OrdersTable stores={stores} oc={oc} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} height={ordersHeight} availableWidth={width} />
+      <OrdersTable stores={stores} oc={oc} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} height={ordersHeight} availableWidth={width} openLayout={openLayout} closedLayout={closedLayout} />
       <div data-testid="orders-resize-handle" onMouseDown={startResize}
         style={{ height: 4, cursor: "row-resize", background: palette.border, flexShrink: 0 }} />
       <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
@@ -879,12 +895,12 @@ export function AccountPanel({ config, stores, commands, onConfigChange, linkGro
             </div>
           )}
         </div>
-        {activeTab === "positions" ? <PositionsTable stores={stores} commands={commands} oc={oc} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} extBufferPct={extBufferPct} onOpenSymbol={openPositionSymbol} availableWidth={width} showEntryValue={!cryptoMode} />
+        {activeTab === "positions" ? <PositionsTable stores={stores} commands={commands} oc={oc} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} extBufferPct={extBufferPct} onOpenSymbol={openPositionSymbol} availableWidth={width} layout={positionsLayout} showEntryValue={!cryptoMode} />
           : paperPeriod ? <PaperHistory key={`${venue}:${activeTab}:${paperPeriod}`}
             venue={venue} period={paperPeriod} fillsOnly={activeTab === "fills"}
-            commands={commands} stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} availableWidth={width} showEntryValue={!cryptoMode} />
-          : activeTab === "history" ? <TradeHistoryTable stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} availableWidth={width} showEntryValue={!cryptoMode} />
-          : <FillsTable stores={stores} palette={palette} venue={venue} cycleStartMs={fillCycleStart} config={config} onConfigChange={onConfigChange} availableWidth={width} />}
+            commands={commands} stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} availableWidth={width} showEntryValue={!cryptoMode} fillsLayout={fillsLayout} tradesLayout={tradesLayout} />
+          : activeTab === "history" ? <TradeHistoryTable stores={stores} palette={palette} config={config} onConfigChange={onConfigChange} venue={venue} availableWidth={width} showEntryValue={!cryptoMode} layout={tradesLayout} />
+          : <FillsTable stores={stores} palette={palette} venue={venue} cycleStartMs={fillCycleStart} config={config} onConfigChange={onConfigChange} availableWidth={width} layout={fillsLayout} />}
       </div>
     </div>
   );

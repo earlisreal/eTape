@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { useState } from "react";
 import { describe, it, expect } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ColumnGroup, ColumnResizeHandle, useResizableColumns, type ResizableColumn } from "./ResizableColumns";
@@ -9,7 +10,12 @@ const COLUMNS: ResizableColumn[] = [
 ];
 
 function Harness({ settings = {}, availableWidth, onConfigChange }: { settings?: Record<string, unknown>; availableWidth?: number; onConfigChange: (patch: Record<string, unknown>) => void }) {
-  const resize = useResizableColumns(settings, "columnWidths", COLUMNS, onConfigChange, availableWidth);
+  const [widths, setWidths] = useState(() => (settings.columnWidths ?? {}) as Record<string, number>);
+  const resize = useResizableColumns(widths, COLUMNS, (changed) => {
+    const next = { ...widths, ...changed };
+    setWidths(next);
+    onConfigChange({ columnWidths: next });
+  }, availableWidth);
   return <table ref={resize.tableRef} data-total-width={resize.totalWidth}>
     <ColumnGroup columns={COLUMNS} widths={resize.widths} />
     <thead><tr>{COLUMNS.map((column) => <th key={column.col} data-column={column.col}>
@@ -63,6 +69,6 @@ describe("ResizableColumns", () => {
     expect(screen.getByTestId("resize-symbol").getAttribute("aria-valuenow")).toBe("220");
 
     fireEvent.doubleClick(screen.getByTestId("resize-symbol"));
-    expect(changes.at(-1)).toEqual({ columnWidths: { symbol: 64, qty: 80 } });
+    expect(changes.at(-1)).toEqual({ columnWidths: { symbol: 64 } });
   });
 });
