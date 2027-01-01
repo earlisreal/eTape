@@ -90,3 +90,5 @@
 .scanner-history-panel .scanner-table th[data-column="symbol"],
 .scanner-history-panel .scanner-table th[data-column="time"] { text-align: left; }
 .scanner-history-panel td.mono { overflow: hidden; text-overflow: ellipsis; }
+
+.scanner-history-panel .table-column-label { cursor: default; }

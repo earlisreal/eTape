@@ -83,6 +83,15 @@ test("Crypto List restores legacy settings and fits its controls in a narrow pan
   await expect(results.locator("tbody tr").first()).toContainText("ETH/USDT");
   await expect(results.locator("tbody tr").last()).toContainText("SOL/USDT");
 
+  await page.getByRole("button", { name: "Crypto List settings" }).click();
+  const changeVisibility = page.getByRole("checkbox", { name: "Change %" });
+  await changeVisibility.uncheck();
+  await expect(change).toHaveCount(0);
+  await expect(page.getByText("Sorted by Change % (hidden)")).toBeVisible();
+  await expect(results.locator("tbody tr").first()).toContainText("ETH/USDT");
+  await changeVisibility.check();
+  await page.keyboard.press("Escape");
+
   await search.fill("btc/usdt");
   await expect(btc).toBeVisible();
   await expect(eth).toHaveCount(0);

@@ -305,6 +305,17 @@ test("account order columns merge limit prices with compact headers and ET dates
     await expectNoHorizontalOverflow(table, `${tab} orders with historical dates`);
     await table.screenshot({ path: `.playwright-mcp/account-price-${tab}-orders.png` });
   }
+
+  await page.getByRole("button", { name: "Account settings" }).click();
+  await page.getByRole("combobox", { name: "Table" }).selectOption("openOrders");
+  await expect(page.getByRole("checkbox", { name: "Order actions" })).toBeDisabled();
+  await page.getByRole("checkbox", { name: "PRICE", exact: true }).uncheck();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("open-orders-tab").click();
+  const open = page.getByTestId("open-orders-table");
+  await expect(open.locator('[data-column="price"]')).toHaveCount(0);
+  await expect(open.getByTestId("cancel-stop-limit")).toBeVisible();
+  await expect(open.locator('tbody tr').filter({ hasText: "STPLMT" }).locator('[data-column="stopPrice"]')).toHaveText("2.070");
 });
 
 test("closed order times sort through a linked exit and history reload", async ({ page }) => {

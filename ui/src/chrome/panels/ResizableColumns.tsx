@@ -166,7 +166,9 @@ export function useResizableColumns(
       : [];
     const measured = cells.reduce((max, cell) => Math.max(max, measureCell(cell)), 0);
     const fallback = definition.label ? definition.label.length * 8 + 16 : definition.defaultWidth;
-    commitWidths({ [column]: Math.max(minWidth(definition), Math.ceil(measured || fallback)) });
+    const desired = Math.max(minWidth(definition), Math.ceil(measured || fallback));
+    const current = widthsRef.current;
+    if (desired !== current[column]) commitWidths(resizeWidths(current, columns, column, desired - current[column]));
   };
 
   const startResize = (column: string, event: MouseEvent<HTMLSpanElement>) => {

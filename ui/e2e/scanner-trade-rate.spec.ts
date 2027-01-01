@@ -68,6 +68,12 @@ test("trade rate updates sort a long board in one window and preserve the other 
   await expect(estimated).toHaveText("12");
   await first.rows.first().click();
   await expect(first.rows.first()).toHaveCSS("box-shadow", /inset/);
+  await page.getByRole("button", { name: "Scanner settings" }).click();
+  await page.getByRole("tab", { name: "Columns" }).click();
+  await page.getByRole("checkbox", { name: "Trades per minute" }).uncheck();
+  await expect(page.getByRole("columnheader", { name: "TPM" })).toHaveCount(0);
+  await expect(first.rows.first()).toContainText("RATE012");
+  await expect(second.rows.first()).toContainText("RATE000");
   await expect.poll(() => first.workspace().panels[0]?.settings).toMatchObject({
     sort: { col: "sym", dir: "asc" }, tradeRateDirection: "desc",
   });

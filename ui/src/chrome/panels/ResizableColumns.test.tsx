@@ -69,6 +69,6 @@ describe("ResizableColumns", () => {
     expect(screen.getByTestId("resize-symbol").getAttribute("aria-valuenow")).toBe("220");
 
     fireEvent.doubleClick(screen.getByTestId("resize-symbol"));
-    expect(changes.at(-1)).toEqual({ columnWidths: { symbol: 64 } });
+    expect(changes.at(-1)).toEqual({ columnWidths: { symbol: 64, qty: 236 } });
   });
 });

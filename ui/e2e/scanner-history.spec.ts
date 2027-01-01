@@ -216,6 +216,9 @@ test("Scanner History updates live, clears opened highlights, and can browse a r
   await expect(headers.first()).toHaveText("Time (ET)");
   await results.evaluate((element) => { element.scrollLeft = 0; });
   await startDrag();
+  rows = [newHit, { ...hit, price: 0.4152 }];
+  publish();
+  await expect(first).toContainText("0.4152");
   await waitForRightEdge();
   await page.mouse.up();
   await expect(headers.last()).toHaveText("Time (ET)");

@@ -68,8 +68,8 @@ dedicated Canvas layouts. Alerts and its History display cards. [Tape](../../ui/
 
 1. Add a shared layout controller and column definitions keyed by stable ID.
    Definitions carry the header label, default and minimum widths,
-   visibility and position constraints, and the table’s cell renderer. Use one
-   resolved list for the column group, sticky headers, every row variant, and
+   and visibility and position constraints. Resolve the existing cell renderers
+   by ID. Use one resolved list for the column group, sticky headers, every row variant, and
    empty-state spans. Extract Scanner History’s drag and keyboard behavior.
    Extend the existing resize helper to work from current visible neighbors
    and retain widths of hidden or temporarily unavailable columns. Commit on

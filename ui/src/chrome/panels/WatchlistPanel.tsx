@@ -199,96 +199,96 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
   }
 
   return (
-    <div style={panelStyle}>
+    <div style={{ ...panelStyle, display: "flex", flexDirection: "column" }}>
       {controls}
-      <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, padding: "6px 8px", borderBottom: `1px solid ${palette.border}` }}>
+      <div style={{ display: "flex", flexWrap: "wrap", flexShrink: 0, alignItems: "center", gap: 8, padding: "6px 8px", borderBottom: `1px solid ${palette.border}` }}>
         {addInput}
         {sessionLabel && <span style={{ color: palette.textMuted }}>{sessionLabel}</span>}
       </div>
       {!group && <p style={{ padding: "0 8px" }}>Choose a Link Group color to load symbols.</p>}
-      <div className="table-column-viewport">
-      <table ref={resize.tableRef} style={{ ...columnTableStyle, minWidth: resize.totalWidth }}>
-        <ColumnGroup columns={visible} widths={resize.widths} />
-        <thead>
-          <tr style={{ color: palette.textMuted, textAlign: "right" }}>
-            <TableColumnHeaders layout={layout} resize={resize} sort={sort} onSort={clickSort} sortableClass
-              style={column => ({ ...th, padding: 0, textAlign: column.col === "sym" ? "left" : "right", cursor: "pointer" })} />
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, index) => {
-            const selected = r.symbol === selectedSymbol;
-            const insertion = dropTarget?.symbol === r.symbol ? dropTarget.position : null;
-            return (
-              <tr key={r.symbol} data-following-panel={config.id} data-following-symbol={r.symbol}
-                data-selected={selected || undefined}
-                draggable={!sort}
-                tabIndex={sort ? undefined : 0}
-                title={sort ? undefined : "Drag to reorder or use Alt+Up and Alt+Down"}
-                aria-keyshortcuts={sort ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
-                onKeyDown={(event) => {
-                  if (sort || !event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
-                  event.preventDefault();
-                  const up = event.key === "ArrowUp";
-                  move(r.symbol, snap.symbols[index + (up ? -1 : 1)], up ? "before" : "after");
-                }}
-                onDragStart={(event) => {
-                  draggedSymbol.current = r.symbol;
-                  event.dataTransfer.effectAllowed = "move";
-                  event.dataTransfer.setData("application/x-etape-watchlist-symbol", r.symbol);
-                }}
-                onDragEnd={endDrag}
-                onDragOver={(event) => {
-                  if (!sort && draggedSymbol.current && draggedSymbol.current !== r.symbol) {
+      <div className="table-column-viewport" style={{ flex: 1 }}>
+        <table ref={resize.tableRef} style={{ ...columnTableStyle, minWidth: resize.totalWidth }}>
+          <ColumnGroup columns={visible} widths={resize.widths} />
+          <thead>
+            <tr style={{ color: palette.textMuted, textAlign: "right" }}>
+              <TableColumnHeaders layout={layout} resize={resize} sort={sort} onSort={clickSort} sortableClass
+                style={column => ({ ...th, padding: 0, textAlign: column.col === "sym" ? "left" : "right", cursor: "pointer" })} />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, index) => {
+              const selected = r.symbol === selectedSymbol;
+              const insertion = dropTarget?.symbol === r.symbol ? dropTarget.position : null;
+              return (
+                <tr key={r.symbol} data-following-panel={config.id} data-following-symbol={r.symbol}
+                  data-selected={selected || undefined}
+                  draggable={!sort}
+                  tabIndex={sort ? undefined : 0}
+                  title={sort ? undefined : "Drag to reorder or use Alt+Up and Alt+Down"}
+                  aria-keyshortcuts={sort ? undefined : "Alt+ArrowUp Alt+ArrowDown"}
+                  onKeyDown={(event) => {
+                    if (sort || !event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
                     event.preventDefault();
-                    event.dataTransfer.dropEffect = "move";
-                    const position = dropPosition(event);
-                    setDropTarget((current) => current?.symbol === r.symbol && current.position === position
-                      ? current : { symbol: r.symbol, position });
-                  }
-                }}
-                onDragLeave={(event) => {
-                  if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
-                  setDropTarget((current) => current?.symbol === r.symbol ? null : current);
-                }}
-                onDrop={(event) => {
-                  const source = draggedSymbol.current;
-                  if (sort || !source) return;
-                  event.preventDefault();
-                  endDrag();
-                  move(source, r.symbol, dropPosition(event));
-                }}
-                onClick={() => setSelectedSymbol(r.symbol)}
-                onDoubleClick={() => {
-                  if (!group) return;
-                  if (followingRanks.has(r.symbol)) loadInMain(group, r.symbol, commands, linkGroups);
-                  else linkGroups.focus(group, r.symbol);
-                }}
-                onContextMenu={(e) => { e.preventDefault(); setMenu({ clientX: e.clientX, clientY: e.clientY, symbol: r.symbol }); }}
-                onMouseEnter={() => setHoveredSymbol(r.symbol)}
-                onMouseLeave={() => setHoveredSymbol((h) => (h === r.symbol ? null : h))}
-                style={{ cursor: sort ? "pointer" : "default", textAlign: "right", userSelect: "none",
-                  background: !selected && hoveredSymbol === r.symbol ? "rgba(154,106,27,.06)" : "transparent",
-                  boxShadow: insertion ? `inset 0 ${insertion === "before" ? 2 : -2}px 0 ${palette.accent}`
-                    : selected ? `inset 0 0 0 1px ${palette.accent}` : "none",
-                  transition: "background 120ms ease" }}>
-                {visible.map(({ col }) => {
-                  if (col === "sym") return <td key={col} data-column={col} style={symCell}><SourceRank rank={followingRanks.get(r.symbol)} />{bareSymbol(r.symbol)}</td>;
-                  if (col === "tradeRate") return <TradeRateCell key={col} store={rateStore} symbol={r.symbol} style={numCell} />;
-                  const style = { ...numCell, opacity: stale ? 0.55 : 1 };
-                  if (col === "last") return <td key={col} data-column={col} style={style}>{r.last === null ? "—" : formatPrice(r.last, quoteDecimals(r.last, 2))}</td>;
-                  if (col === "changePct" || col === "sessionChangePct") {
-                    const pct = r[col];
-                    const color = pct === null ? palette.textMuted : pct > 0 ? palette.up : pct < 0 ? palette.down : palette.text;
-                    return <td key={col} data-column={col} style={{ ...style, color }}>{formatChangePct(pct)}</td>;
-                  }
-                  return <td key={col} data-column={col} style={style}>{formatCompactShares(col === "vol" ? r.volume : r.sessionVolume)}</td>;
-                })}
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+                    const up = event.key === "ArrowUp";
+                    move(r.symbol, snap.symbols[index + (up ? -1 : 1)], up ? "before" : "after");
+                  }}
+                  onDragStart={(event) => {
+                    draggedSymbol.current = r.symbol;
+                    event.dataTransfer.effectAllowed = "move";
+                    event.dataTransfer.setData("application/x-etape-watchlist-symbol", r.symbol);
+                  }}
+                  onDragEnd={endDrag}
+                  onDragOver={(event) => {
+                    if (!sort && draggedSymbol.current && draggedSymbol.current !== r.symbol) {
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = "move";
+                      const position = dropPosition(event);
+                      setDropTarget((current) => current?.symbol === r.symbol && current.position === position
+                        ? current : { symbol: r.symbol, position });
+                    }
+                  }}
+                  onDragLeave={(event) => {
+                    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+                    setDropTarget((current) => current?.symbol === r.symbol ? null : current);
+                  }}
+                  onDrop={(event) => {
+                    const source = draggedSymbol.current;
+                    if (sort || !source) return;
+                    event.preventDefault();
+                    endDrag();
+                    move(source, r.symbol, dropPosition(event));
+                  }}
+                  onClick={() => setSelectedSymbol(r.symbol)}
+                  onDoubleClick={() => {
+                    if (!group) return;
+                    if (followingRanks.has(r.symbol)) loadInMain(group, r.symbol, commands, linkGroups);
+                    else linkGroups.focus(group, r.symbol);
+                  }}
+                  onContextMenu={(e) => { e.preventDefault(); setMenu({ clientX: e.clientX, clientY: e.clientY, symbol: r.symbol }); }}
+                  onMouseEnter={() => setHoveredSymbol(r.symbol)}
+                  onMouseLeave={() => setHoveredSymbol((h) => (h === r.symbol ? null : h))}
+                  style={{ cursor: sort ? "pointer" : "default", textAlign: "right", userSelect: "none",
+                    background: !selected && hoveredSymbol === r.symbol ? "rgba(154,106,27,.06)" : "transparent",
+                    boxShadow: insertion ? `inset 0 ${insertion === "before" ? 2 : -2}px 0 ${palette.accent}`
+                      : selected ? `inset 0 0 0 1px ${palette.accent}` : "none",
+                    transition: "background 120ms ease" }}>
+                  {visible.map(({ col }) => {
+                    if (col === "sym") return <td key={col} data-column={col} style={symCell}><SourceRank rank={followingRanks.get(r.symbol)} />{bareSymbol(r.symbol)}</td>;
+                    if (col === "tradeRate") return <TradeRateCell key={col} store={rateStore} symbol={r.symbol} style={numCell} />;
+                    const style = { ...numCell, opacity: stale ? 0.55 : 1 };
+                    if (col === "last") return <td key={col} data-column={col} style={style}>{r.last === null ? "—" : formatPrice(r.last, quoteDecimals(r.last, 2))}</td>;
+                    if (col === "changePct" || col === "sessionChangePct") {
+                      const pct = r[col];
+                      const color = pct === null ? palette.textMuted : pct > 0 ? palette.up : pct < 0 ? palette.down : palette.text;
+                      return <td key={col} data-column={col} style={{ ...style, color }}>{formatChangePct(pct)}</td>;
+                    }
+                    return <td key={col} data-column={col} style={style}>{formatCompactShares(col === "vol" ? r.volume : r.sessionVolume)}</td>;
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
       {menu && (
         <TVContextMenu chrome={menuChrome(palette)} x={menu.clientX} y={menu.clientY}

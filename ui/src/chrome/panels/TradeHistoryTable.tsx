@@ -23,9 +23,10 @@ import { ENTRY_VALUE_COLUMN, entryValue, formatEntryValue } from "./entryValue";
 // so sharing the generic "sort" key would collide.
 export const DEFAULT_TRADE_SORT: SortState = { col: "closeMs", dir: "desc" };
 
-export function readTradeSort(s: Record<string, unknown>): SortState {
+export function readTradeSort(s: Record<string, unknown>, showEntryValue: boolean): SortState {
   const raw = s.tradesSort as { col?: unknown; dir?: unknown } | undefined;
-  if (raw && typeof raw.col === "string" && (raw.dir === "asc" || raw.dir === "desc")) {
+  if (raw && typeof raw.col === "string" && (raw.dir === "asc" || raw.dir === "desc")
+    && (showEntryValue || raw.col !== ENTRY_VALUE_COLUMN.col)) {
     return { col: raw.col, dir: raw.dir };
   }
   return DEFAULT_TRADE_SORT;
@@ -79,8 +80,7 @@ export function TradeHistoryTable({
 }): JSX.Element {
   useSyncExternalStore((cb) => stores.trades.subscribe(cb), () => stores.trades.getSnapshot());
   const rows0 = history ?? stores.trades.trades().filter((r) => r.venue === venue);
-  const savedSort = readTradeSort(config.settings);
-  const sort = !showEntryValue && savedSort?.col === ENTRY_VALUE_COLUMN.col ? DEFAULT_TRADE_SORT : savedSort;
+  const sort = readTradeSort(config.settings, showEntryValue);
   const columns = layout.visible;
   const resize = useTableWidths(layout, availableWidth);
   const rows = useMemo(() => sortRows(rows0, sort, SORT_ACCESSORS), [rows0, sort]);

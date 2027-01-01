@@ -61,3 +61,28 @@ test("Scanner filters can be applied with Scanner History docked below", async (
     args: expect.objectContaining({ workspaceId: workspace, panelId: "scanner", filters: expect.objectContaining({ minChangePct: 7 }) }),
   }));
 });
+
+
+test("Locates and Connection use the gear for column visibility", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("etape.venueSetupHidden", "1"));
+  await page.goto("/?workspace=columns-diagnostics");
+  await expect(page.getByRole("tab", { name: "Watchlist", exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "+ Add panel" }).click();
+  await page.getByRole("button", { name: /Locates Alpaca borrow/ }).click();
+  await page.getByRole("button", { name: "Locates settings" }).click();
+  await page.getByRole("checkbox", { name: "Fee/sh" }).uncheck();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Locates settings" }).click();
+  await expect(page.getByRole("checkbox", { name: "Fee/sh" })).not.toBeChecked();
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("button", { name: "+ Add panel" }).click();
+  await page.getByRole("button", { name: /Connection Link latency/ }).click();
+  await page.getByRole("button", { name: "Connection settings" }).click();
+  await expect(page.getByRole("checkbox", { name: "Link", exact: true })).toBeDisabled();
+  await page.getByRole("checkbox", { name: "Latency", exact: true }).uncheck();
+  await expect(page.getByRole("columnheader", { name: "Latency", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Reset columns" }).click();
+  await expect(page.getByRole("columnheader", { name: "Latency", exact: true })).toBeVisible();
+});

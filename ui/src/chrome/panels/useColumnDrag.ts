@@ -27,7 +27,8 @@ export function useColumnDrag(
     const pointerId = event.pointerId;
     const startX = event.clientX;
     let x = startX;
-    let y = event.clientY;
+    const startY = event.clientY;
+    let y = startY;
     let dragging = false;
     let frame = 0;
 
@@ -36,12 +37,18 @@ export function useColumnDrag(
       const row = cell.getBoundingClientRect();
       if (x < view.left || x > view.left + scroller.clientWidth ||
         y < Math.max(row.top, view.top) || y > Math.min(row.bottom, view.top + scroller.clientHeight)) return;
-      const cells = Array.from(header.querySelectorAll<HTMLTableCellElement>("th[data-reorderable]"));
-      const next = cells.find((cell) => {
+      const cells = Array.from(header.querySelectorAll<HTMLTableCellElement>("th[data-column]"));
+      const hit = cells.find((cell) => {
+        const rect = cell.getBoundingClientRect();
+        return x >= rect.left && x < rect.right;
+      });
+      if (!hit?.hasAttribute("data-reorderable")) return;
+      const movable = cells.filter(cell => cell.hasAttribute("data-reorderable"));
+      const next = movable.find((cell) => {
         const rect = cell.getBoundingClientRect();
         return x < rect.left + rect.width / 2;
       });
-      const target = next ?? cells.at(-1);
+      const target = next ?? movable.at(-1);
       if (target?.dataset.column) return { column: target.dataset.column, side: next ? "before" : "after" };
     };
 
@@ -69,20 +76,22 @@ export function useColumnDrag(
       cancel.current = null;
       setMarker(undefined);
     };
-    const onMove = (pointer: globalThis.PointerEvent) => {
-      if (pointer.pointerId !== pointerId) return;
+    const updatePointer = (pointer: globalThis.PointerEvent) => {
       x = pointer.clientX;
       y = pointer.clientY;
-      if (Math.abs(x - startX) >= 4) {
+      if (Math.hypot(x - startX, y - startY) >= 4) {
         dragging = true;
         suppressClick.current = true;
       }
+    };
+    const onMove = (pointer: globalThis.PointerEvent) => {
+      if (pointer.pointerId !== pointerId) return;
+      updatePointer(pointer);
       if (dragging && !frame) frame = requestAnimationFrame(paint);
     };
     const onUp = (pointer: globalThis.PointerEvent) => {
       if (pointer.pointerId !== pointerId) return;
-      x = pointer.clientX;
-      y = pointer.clientY;
+      updatePointer(pointer);
       const target = dragging ? hitTest() : undefined;
       stop();
       if (target) move(column, target);

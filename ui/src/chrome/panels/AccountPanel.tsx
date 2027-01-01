@@ -40,9 +40,10 @@ const money = (n: number | null): string => (n === null ? "—" : (n < 0 ? "−$
 
 const DEFAULT_SORT: SortState = { col: "unrealizedPnl", dir: "desc" };
 
-function readSort(s: Record<string, unknown>): SortState {
+function readPositionSort(s: Record<string, unknown>, showEntryValue: boolean): SortState {
   const raw = s.posSort as { col?: unknown; dir?: unknown } | undefined;
-  if (raw && typeof raw.col === "string" && (raw.dir === "asc" || raw.dir === "desc")) {
+  if (raw && typeof raw.col === "string" && (raw.dir === "asc" || raw.dir === "desc")
+    && (showEntryValue || raw.col !== ENTRY_VALUE_COLUMN.col)) {
     return { col: raw.col, dir: raw.dir };
   }
   return DEFAULT_SORT;
@@ -471,8 +472,7 @@ function PositionsTable({
   const toast = useToasts();
   const rows0 = stores.exec.positions().filter((p) => p.venue === venue && p.qty !== 0); // venue-scoped; NET (venue===null) rows drop out
   const status = stores.exec.status();
-  const savedSort = readSort(config.settings);
-  const sort = !showEntryValue && savedSort?.col === ENTRY_VALUE_COLUMN.col ? DEFAULT_SORT : savedSort;
+  const sort = readPositionSort(config.settings, showEntryValue);
   const [selectedPosition, setSelectedPosition] = useState<string | null>(null);
   const [hoveredPosition, setHoveredPosition] = useState<string | null>(null);
   const columns = layout.visible;
@@ -792,8 +792,8 @@ export function AccountPanel({ config: initialConfig, stores, commands, onConfig
   const tables = [
     withSort(openLayout, readOrdersSort(settings), ORDERS_DEFAULT_SORT, "ordersSort"),
     withSort(closedLayout, readClosedSort(settings), CLOSED_DEFAULT_SORT, "closedOrdersSort"),
-    withSort(positionsLayout, readSort(settings), DEFAULT_SORT, "posSort"),
-    withSort(tradesLayout, readTradeSort(settings), DEFAULT_TRADE_SORT, "tradesSort"),
+    withSort(positionsLayout, readPositionSort(settings, !cryptoMode), DEFAULT_SORT, "posSort"),
+    withSort(tradesLayout, readTradeSort(settings, !cryptoMode), DEFAULT_TRADE_SORT, "tradesSort"),
     withSort(fillsLayout, readFillsSort(settings), FILLS_DEFAULT_SORT, "fillsSort"),
   ];
   const accountCycleStart = selectedAccount?.cycleStartMs ?? 0;

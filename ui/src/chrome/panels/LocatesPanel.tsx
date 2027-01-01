@@ -71,7 +71,7 @@ const LOCATE_COLUMNS: TableColumn[] = [
   { col: "status", label: "Status", defaultWidth: 92 },
 ];
 
-export function LocatesPanel({ config, stores, commands, linkGroups, group: groupProp, symbol: symbolProp, onConfigChange }: PanelProps): JSX.Element {
+export function LocatesPanel({ config, stores, commands, linkGroups, group: groupProp, symbol: symbolProp, onConfigChange, height }: PanelProps): JSX.Element {
   const { palette, mode } = useTheme();
   const toast = useToasts();
   const group = groupProp === undefined ? config.group : groupProp;
@@ -412,8 +412,8 @@ export function LocatesPanel({ config, stores, commands, linkGroups, group: grou
                     {historyNext && <button type="button" onClick={() => void loadLocates({ status: historyStatus, symbol: "", pageToken: historyNext }, "history", true)} style={refreshStyle(palette)}>Load more</button>}
                   </>}
                 </div>
-                <div style={{ overflow: "auto", minHeight: 0, flex: 1 }}>
-                  <table ref={resize.tableRef} style={{ ...columnTableStyle, minWidth: resize.totalWidth, fontSize: 11 }}>
+                <div className="table-column-viewport" style={{ flex: 1, maxHeight: Math.max(100, height - 42) }}>
+                  <table key={activeTab} ref={resize.tableRef} style={{ ...columnTableStyle, minWidth: resize.totalWidth, fontSize: 11 }}>
                     <ColumnGroup columns={layout.visible} widths={resize.widths} />
                     <thead><tr style={{ color: palette.textMuted, textAlign: "right" }}>
                       <TableColumnHeaders layout={layout} resize={resize} style={column => ({ textAlign: column.col === "symbol" ? "left" : "right" })} />

@@ -187,7 +187,7 @@ export function TableSettingsGear({ name, tables, initialTable, inline, filters,
               {table.restoreSort && <Button onClick={() => { table.restoreSort?.(); dialog.current?.focus({ preventScroll: true }); }}>{table.restoreSortLabel ?? "Restore default sort"}</Button>}
             </div>}
           </div>
-          <div className="table-settings-footer"><span>Changes apply immediately</span><Button onClick={() => { table.reset(); close(); }}>Reset columns</Button></div>
+          <div className="table-settings-footer"><span>Changes apply immediately</span><Button onClick={table.reset}>Reset columns</Button></div>
         </div>
     </div>, document.body)}
   </>;
