@@ -218,6 +218,23 @@ describe("WatchlistPanel", () => {
     expect(screen.getByText("already watching 25 symbols")).toBeTruthy();
   });
 
+  it("lets emergency shortcut keystrokes reach the global handler while editing", () => {
+    const { commands } = renderPanel();
+    const input = screen.getByLabelText("add symbol to watchlist");
+    const globalHandler = vi.fn();
+    window.addEventListener("keydown", globalHandler);
+    try {
+      input.focus();
+      fireEvent.change(input, { target: { value: "NVDA" } });
+      fireEvent.keyDown(input, { key: "K", code: "KeyK", ctrlKey: true, shiftKey: true });
+      fireEvent.keyDown(input, { key: "E", code: "KeyE", ctrlKey: true, shiftKey: true });
+      expect(globalHandler).toHaveBeenCalledTimes(2);
+      expect(commands.sendCommand).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener("keydown", globalHandler);
+    }
+  });
+
   it("right-click a row shows 'Remove ... from watchlist'; clicking it sends WatchlistRemove", () => {
     const { watchlist, commands } = renderPanel();
     act(() => watchlist.apply({ kind: "snapshot", topic: "watchlist.rows",

@@ -73,17 +73,34 @@ test("Watchlist adds symbols from the header at full and compact widths", async 
   await expect(page.getByRole("columnheader", { name: "Session Volume" })).toHaveAttribute("title", "Session Volume · Closed");
 
   await input.fill("AMD");
-  const left = (await header.boundingBox())!;
-  const right = (await page.locator(".dv-groupview").nth(1).boundingBox())!;
-  await page.mouse.move(right.x, right.y + 120);
-  await page.mouse.down();
-  await page.mouse.move(right.x + 108 - left.width, right.y + 120, { steps: 8 });
-  await page.mouse.up();
+  const resizeWatchlist = async (width: number) => {
+    const left = (await header.boundingBox())!;
+    const right = (await page.locator(".dv-groupview").nth(1).boundingBox())!;
+    await page.mouse.move(right.x, right.y + 120);
+    await page.mouse.down();
+    await page.mouse.move(right.x + width - left.width, right.y + 120, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => Math.round((await header.boundingBox())!.width)).toBe(width);
+  };
   const plus = header.getByRole("button", { name: "Add symbol to watchlist" });
+  await resizeWatchlist(156);
+  const add = header.getByRole("textbox").or(plus);
+  const following = header.getByRole("button", { name: "Use this Watchlist" });
+  const settings = header.getByRole("button", { name: "Watchlist settings", exact: true });
+  const close = header.getByRole("button", { name: "close panel" });
+  for (const control of [add, following, settings, close]) await expect(control).toBeInViewport();
+  const followingBounds = (await following.boundingBox())!;
+  const settingsBounds = (await settings.boundingBox())!;
+  expect(followingBounds.x + followingBounds.width).toBeLessThanOrEqual(settingsBounds.x);
+  const closeBounds = (await close.boundingBox())!;
+  const headerBounds = (await header.boundingBox())!;
+  expect(closeBounds.x + closeBounds.width).toBeLessThanOrEqual(headerBounds.x + headerBounds.width);
+
+  await resizeWatchlist(108);
   await expect(plus).toBeVisible();
   await expect(input).toHaveCount(0);
-  await expect(header.getByRole("button", { name: "Watchlist settings", exact: true })).toBeInViewport();
-  await expect(header.getByRole("button", { name: "close panel" })).toBeInViewport();
+  await expect(settings).toBeInViewport();
+  await expect(close).toBeInViewport();
   await plus.click();
   const popup = page.getByRole("dialog", { name: "Add a watchlist symbol" });
   await expect(popup).toBeVisible();
@@ -100,7 +117,7 @@ test("Watchlist adds symbols from the header at full and compact widths", async 
   await expect(popup).toHaveCount(0);
   await expect(plus).toBeFocused();
   await plus.click();
-  await header.getByRole("button", { name: "Watchlist settings", exact: true }).click();
+  await settings.click();
   await expect(popup).toHaveCount(0);
   await expect(page.getByRole("group", { name: "Watchlist columns" })).toBeVisible();
 

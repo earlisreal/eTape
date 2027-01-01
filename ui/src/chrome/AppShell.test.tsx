@@ -1470,7 +1470,7 @@ describe("AppShell layout export (Task 2: ghost-panel fix)", () => {
     // Wait for the Watchlist panel's own render marker: proves both that
     // ws.panels includes it (config) AND that dockview's live grid has
     // actually placed it (pendingRef's deferred api.addPanel call flushed).
-    await waitFor(() => expect(screen.getByPlaceholderText(/add symbol/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Watchlist settings" })).toBeTruthy());
 
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
 

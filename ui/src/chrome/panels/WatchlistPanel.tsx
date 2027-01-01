@@ -128,10 +128,7 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
 
   useLayoutEffect(() => {
     if (!headerSlot || typeof ResizeObserver === "undefined") return;
-    const measure = () => {
-      const width = headerSlot.getBoundingClientRect().width;
-      if (width > 0) setCompactAdd(width < ADD_FIELD_MIN_WIDTH);
-    };
+    const measure = () => setCompactAdd(headerSlot.getBoundingClientRect().width < ADD_FIELD_MIN_WIDTH);
     const observer = new ResizeObserver(measure);
     observer.observe(headerSlot);
     measure();
@@ -244,9 +241,10 @@ export function WatchlistPanel({ config, stores, linkGroups, commands, onConfigC
       onPointerDown={(event) => event.stopPropagation()}
       onMouseDown={selectAddFieldText}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" && event.key !== "Tab") event.stopPropagation();
-        if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+        if (event.key !== "Enter" || event.nativeEvent.isComposing
+          || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
         event.preventDefault();
+        event.stopPropagation();
         submitAdd();
       }}
       className="watchlist-add-input mono"

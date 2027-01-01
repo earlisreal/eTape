@@ -17,7 +17,7 @@ export function useDismissibleLayer(
 
   useEffect(() => {
     if (!enabled) return;
-    const owner = anchor?.ownerDocument ?? ref.current?.ownerDocument ?? document;
+    const owner = ref.current?.ownerDocument ?? document;
     const view = owner.defaultView;
     if (!view) return;
     let layers = layersByDocument.get(owner);

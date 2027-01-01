@@ -92,4 +92,28 @@ describe("Dialog", () => {
     expect(menuClose).toHaveBeenCalledTimes(3);
     expect(parentClose).not.toHaveBeenCalled();
   });
+
+  it("listens in the popup's document when its anchor is in a different document", () => {
+    const close = vi.fn();
+    const frame = document.body.appendChild(document.createElement("iframe"));
+    const anchor = frame.contentDocument!.createElement("button");
+    frame.contentDocument!.body.appendChild(anchor);
+
+    function Popup() {
+      const ref = useRef<HTMLDivElement>(null);
+      useDismissibleLayer(ref, close, { anchor });
+      return <div ref={ref} role="menu" />;
+    }
+
+    const popup = render(<Popup />);
+    try {
+      fireEvent.keyDown(frame.contentWindow!, { key: "Escape" });
+      expect(close).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      popup.unmount();
+      frame.remove();
+    }
+  });
 });

@@ -37,7 +37,8 @@ body {
 }
 .watchlist-header-button:focus-visible { outline-offset: -2px; }
 .ledger-header--watchlist .scanner-sync { padding: 0 2px; border: 0; }
-@container (max-width: 136px) {
+/* Reserve room for add, settings, and close before Following's label clips them. */
+@container (max-width: 280px) {
   .ledger-header--watchlist .scanner-sync-source > span,
   .ledger-header--watchlist .scanner-sync > .scanner-truncate,
   .ledger-header--watchlist .scanner-sync-status,
