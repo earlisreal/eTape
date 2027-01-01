@@ -587,7 +587,10 @@ bash scripts/smoke-linux-release.sh eTape-<version>-linux-amd64.tar.gz
 ```
 
 Prebuilt binaries for all three platforms are attached to the
-[latest release](https://github.com/earlisreal/eTape/releases/latest).
+[latest release](https://github.com/earlisreal/eTape/releases/latest). The
+[release workflow](.github/workflows/release.yml) runs the full CI suite on
+the selected revision before building. A `v*` tag push publishes the release.
+Manual runs produce artifacts only.
 
 ### Race tests with MinGW-w64
 
@@ -660,24 +663,30 @@ prototypes/ Python research scripts (latency benchmarks, tick aggregation, …)
 
 ### CI-equivalent validation on Windows
 
-The executable source of truth is [.github/workflows/ci.yml](.github/workflows/ci.yml).
-Follow [AGENTS.md](AGENTS.md#validation) for focused local checks and hosted CI
-requirements. Pushes to `main` and pull requests use the same checks.
+Routine tasks finish after [local checks](AGENTS.md#validation) and a verified
+push, with a commit link and the hosted CI status. CI can still be pending.
+Enable **Only notify for failed workflows** under Actions in
+[GitHub notification settings](https://github.com/settings/notifications)
+for the account that pushes. To request a repair, send the failed run link
+or ask to fix CI on `main`.
 
-- For prose alone, [check-docs.ps1](scripts/check-docs.ps1) checks whitespace
-  and local Markdown links. Eligible paths are root guides, Markdown under
-  `docs/` and `.scratch/`, and recognized README locations in the project.
-  Both sides of a rename count. Mixed changes, unfamiliar paths and missing
-  comparisons get the full suite.
-- Full CI runs the Linux engine suite and short race tests in parallel.
-  Two Windows runners divide the full Go package list. The recorder and
-  synthetic feed packages run sequentially together, isolated from the other
-  packages. The launcher runs with the general group. UI tests and golden
-  images stay on Windows.
-- After pushing code, run `node scripts/wait-for-ci.mjs <full-pushed-main-sha>`
-  from the repository root with Node 24 and the GitHub CLI. It prints a link
-  and a result with elapsed time. See [CI helpers](scripts/README.md#ci-helpers)
-  for failure diagnosis and reruns.
+For pushes to `main` and pull requests, [CI](.github/workflows/ci.yml) uses
+[check-docs.ps1](scripts/check-docs.ps1) to compare both sides of renames
+and every file in the change. Recognized guides can accompany either component.
+
+| Changes | Hosted checks |
+| --- | --- |
+| Recognized guides alone | Whitespace and local Markdown links |
+| Recognized UI sources, tests, golden images, web fonts and font licenses | Windows install, lint, tests including golden images, type checks and build |
+| Go sources and tests under `engine/cmd` or `engine/internal` | Linux tests, short race tests, vet, lint, generated file checks and CI helper tests, plus Windows tests and launcher |
+| Both components, shared contracts, calendar inputs, generated files, dependencies, tooling, unknown paths or an incomplete comparison | Full engine and UI suites |
+
+Linux engine and race tests run in parallel. On Windows, the recorder and
+synthetic feed packages run sequentially on a separate runner from the
+general packages and launcher. One Windows runner handles the UI.
+Manual CI and release runs always exercise both suites. See
+[CI helpers](scripts/README.md#ci-helpers) for exact-commit verification,
+failure diagnosis and reruns.
 
 Use the checklist below for broader local verification and CI diagnosis.
 
@@ -724,7 +733,7 @@ introduced, and list checks run and results plus every skipped required check
 and its reason. Hosted CI remains authoritative for its Ubuntu and Windows
 environments. For prose alone, stage new pages and run
 `./scripts/check-docs.ps1` from the root in PowerShell 7. This includes
-`git diff --check`. Prose may be handed off while hosted CI is pending.
+`git diff --check`.
 
 The Go structs are the single source of truth for the engine↔UI protocol —
 `ui/src/gen/wsmsg.ts` is generated, never hand-edited.

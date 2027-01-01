@@ -28,21 +28,35 @@ and [validation guide](../AGENTS.md#validation) describe when to use them.
   against `HEAD`, including staged changes. Stage new pages first. It checks
   whitespace, links in changed pages and links into those pages, including
   Markdown headings. External URLs are skipped. In Actions, `-CI -Base <sha>`
-  compares the previous push tip or PR base with the checkout and selects
-  lightweight checks only for recognized prose.
+  compares the previous push tip or PR base with the checkout. Only a
+  complete, recognized diff selects `prose`, `ui` or `engine`. No scope
+  output means both suites run. See the [routing rules](../README.md#ci-equivalent-validation-on-windows).
 - `./scripts/test-windows-engine.ps1 -Group capacity` runs `synth` and
   `tickstore`. `-Group general` runs all other packages discovered by
   `go list ./...`. Run them one at a time on a single machine.
 - `node --test scripts/ci.test.mjs` exercises the watcher with simulated
-  responses and checks documentation routing in a temporary Git repository.
-- `node scripts/wait-for-ci.mjs <full-pushed-main-sha>` needs Node 24 and
-  `gh` with Actions read access. Copy the SHA from `git rev-parse main` at
-  push time. The watcher gives GitHub two minutes to index the push and
-  waits up to 15 minutes overall. It returns nonzero on failure, cancellation,
-  timeout or API errors. Recheck the same SHA if monitoring is interrupted.
-  Inspect the reported failed steps before retrying. After a targeted rerun,
-  append the previous attempt number (for example, `1`) to ignore the old
-  result. The watcher never triggers a rerun.
+  responses and checks scope selection and links in a temporary Git repository.
+
+### Verify a specific commit
+
+Skip the watcher for routine handoffs. When verification is required, use
+Node 24 and the GitHub CLI with Actions read access. Record the full SHA with
+`git rev-parse main` at push time.
+
+- For the push, run `node scripts/wait-for-ci.mjs <sha>`. For a CI repair,
+  confirm the affected job ran and passed. A scoped run can skip jobs.
+- For full verification, use a run that exercised both suites. If needed,
+  start one with `gh workflow run ci.yml --ref main` (Actions write access).
+  Select the new manual run in Actions and use
+  `node scripts/wait-for-ci.mjs <sha> --manual <run-id>`. The watcher rejects
+  a different commit if `main` moved. The release workflow already runs full
+  CI for its own revision.
+
+Share the link and let the watcher finish quietly. It allows two minutes for
+push indexing and 15 minutes overall. Failure, cancellation, timeout and
+repeated API errors return nonzero. Inspect failed steps before retrying.
+After rerunning failed jobs, append the previous attempt number (for example,
+`1`) to either command. The watcher itself only reads status.
 
 ## Linux release smoke check
 

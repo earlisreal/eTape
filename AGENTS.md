@@ -29,11 +29,11 @@ eTape is a local-first US-stock trading platform with a Go engine and a TypeScri
 
 Run `git diff --check` for every task. Keep successful command output short and retain failures for diagnosis. In the handoff, summarize checks and results and explain each skipped required check.
 
-- For prose-only changes, stage new pages and run `./scripts/check-docs.ps1` from the root in PowerShell 7 for local Markdown links and whitespace. Hand off after local validation and push, reporting hosted CI as pending if still running.
+- For prose-only changes, stage new pages and run `./scripts/check-docs.ps1` from the root in PowerShell 7 for local Markdown links and whitespace.
 - For code and executable inputs, run focused tests and applicable lint, type, install, and build checks for the changed behavior and its callers. Include race tests for concurrency or lifecycle changes and `gen-ts-check` for WebSocket contract changes. Broaden local checks when impact is unclear or failures reveal wider regressions.
-- [Hosted CI](.github/workflows/ci.yml) runs the full suite on pushes to `main` and pull requests except for [recognized prose](README.md#ci-equivalent-validation-on-windows). For code and executable inputs, require full success for the exact pushed `main` commit before handoff.
-- Run `node scripts/wait-for-ci.mjs <full-pushed-main-sha>` once. Share its run link, wait quietly in the same process with a long timeout, then report the result and elapsed time. Avoid repeated status calls and progress logs. Investigate errors or stalls.
-- On failure, inspect only the failed steps and relevant log lines first. Fix real regressions. For a likely transient failure, retry only failed jobs once, pass the previous attempt number as the watcher's second argument, and report the retry. A timeout or cancellation is never a pass.
+- For routine tasks, hand off after local validation and the verified push. Link the exact pushed `main` commit and report [hosted CI](README.md#ci-equivalent-validation-on-windows) as pending unless the result is already known. Do not wait, poll, or check previous runs by default. Earl monitors failure notifications and requests repairs. Flag relevant failures you encounter without taking on unrelated repairs.
+- Wait for hosted CI only for release preparation, explicit CI repairs, or when Earl requests verification. Require full CI for releases and full verification. For repairs, verify the previously failing checks actually ran and passed on the fix. Follow the [CI helpers](scripts/README.md#ci-helpers) for the exact commit and report the run link, result and elapsed time.
+- During CI verification, inspect failed steps and relevant log lines first. Fix real regressions. For a likely transient failure, retry only failed jobs once and report the retry. A timeout, cancellation or skipped required job is never a pass.
 
 ## Live-order safety
 
@@ -49,4 +49,4 @@ After validating any task that changes repository files, including small fixes, 
 
 1. Commit the task's changes in its branch or worktree.
 2. Fetch `origin/main`, integrate upstream changes if needed, and merge the task branch or detached worktree HEAD into local `main`, preserving unrelated work.
-3. Push `main` to `origin` immediately after merging. Before handoff, verify that local and remote `main` contain the task commit and satisfy the hosted CI requirements in [Validation](#validation).
+3. Push `main` to `origin` immediately after merging. Verify that local and remote `main` contain the task commit. Follow [Validation](#validation) for handoff.

@@ -1,5 +1,5 @@
 # Run from the repo root with PowerShell 7. Locally, include staged files and
-# tracked edits. In Actions, only a complete, known prose diff can skip builds.
+# tracked edits. In Actions, no scope output means run the full suite.
 param([string]$Base = 'HEAD', [switch]$CI)
 
 $ErrorActionPreference = 'Stop'
@@ -29,19 +29,45 @@ $guide = '(?x)^(
     engine/(cmd|internal|scripts)/(.+/)?README\.md |
     ui/(src|test|e2e)/(.+/)?README\.md
 )$'
+$uiSource = '(?x)^ui/(
+    (src|test|e2e|fixtures|mock-engine)/[\w./-]+\.(tsx?|css) |
+    e2e/[\w./-]+\.mjs |
+    public/fonts/[\w.-]+\.woff2 | public/licenses/[\w.-]+\.txt |
+    test/golden/goldens/[\w.-]+\.png
+)$'
 $changed = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+$scope = 'prose'
 foreach ($entry in $diff) {
     $meta, $file = $entry -split '\t', 2
-    if ($CI -and ($meta -cnotmatch '^:(000000 100644|100644 (100644|000000)) [a-f0-9]+ [a-f0-9]+ [AMD]$' -or
-                  $file -cnotmatch $guide)) {
-        Write-Host 'Changes include more than recognized prose. Running full CI.'
+    if ($file -clike '*.md') { [void]$changed.Add($file) }
+    if (!$CI) { continue }
+    if ($meta -cnotmatch '^:(000000 100644|100644 (100644|000000)) [a-f0-9]+ [a-f0-9]+ [AMD]$') { return }
+    if ($file -cmatch $guide) { continue }
+
+    # Narrow CI only for known component sources. Generated types, their Go
+    # inputs, dependencies, tooling and shared assets need both suites.
+    if ($file -cmatch $uiSource -and $file -notmatch '^ui/src/(gen|wire)/') {
+        $component = 'ui'
+    } elseif ($file -cmatch '^engine/(cmd|internal)/[\w./-]+\.go$' -and
+              $file -notmatch '^engine/(cmd/gen-session-calendar|internal/(session|uihub/wsmsg))/') {
+        $component = 'engine'
+    } else {
+        Write-Host 'Shared or unfamiliar input. Running full CI.'
         return
     }
-    if ($file -clike '*.md') { [void]$changed.Add($file) }
+    if ($scope -ne 'prose' -and $scope -ne $component) {
+        Write-Host 'Both components changed. Running full CI.'
+        return
+    }
+    $scope = $component
 }
 
 git diff --check @range --
 if ($LASTEXITCODE -ne 0) { throw 'Whitespace check failed' }
+if ($CI) {
+    Write-Host "Selected CI scope: $scope"
+    "scope=$scope" >> $env:GITHUB_OUTPUT
+}
 if (!$changed.Count) { return }
 
 # Render Markdown so code examples are ignored and reference links, images
@@ -82,4 +108,3 @@ foreach ($file in $pages.Keys) {
 }
 if ($errors) { throw ("Broken local links" + [Environment]::NewLine + ($errors -join [Environment]::NewLine)) }
 Write-Host "Checked whitespace and local links for $($changed.Count) Markdown files."
-if ($CI) { 'prose=true' >> $env:GITHUB_OUTPUT }

@@ -11,12 +11,14 @@ function github(path) {
 // Poll inside this process. Only the link, result and any failed steps go
 // to the caller. Never follow a later push or automatically retry a job.
 export async function waitForCI(sha, {
-  after = 0, request = github, log = console.log, pause = sleep, now = Date.now,
+  after = 0, manualRun, request = github, log = console.log, pause = sleep, now = Date.now,
 } = {}) {
-  if (!/^[a-f0-9]{40}$/.test(sha) || !Number.isSafeInteger(after) || after < 0) {
-    throw new Error("Usage: node scripts/wait-for-ci.mjs <full pushed main SHA> [previous attempt number]");
+  if (!/^[a-f0-9]{40}$/.test(sha) || !Number.isSafeInteger(after) || after < 0 ||
+      (manualRun !== undefined && (!Number.isSafeInteger(manualRun) || manualRun < 1))) {
+    throw new Error("Usage: node scripts/wait-for-ci.mjs <full main SHA> [--manual <run ID>] [previous attempt number]");
   }
   const query = `workflows/ci.yml/runs?event=push&branch=main&head_sha=${sha}&per_page=1`;
+  const expectedEvent = manualRun ? "workflow_dispatch" : "push";
   const start = now();
   let id;
   let errors = 0;
@@ -25,17 +27,19 @@ export async function waitForCI(sha, {
     if (elapsed >= (id ? 15 : 2) * 60_000) {
       throw new Error(`CI for ${sha.slice(0, 8)} ${id ? "is still pending after 15m" : "was not found after 2m"}. Check GitHub before handoff.`);
     }
+    // An earlier dispatch of the same commit cannot stand in for this run.
+    const target = id ?? manualRun;
     let run;
     try {
-      run = id ? request(`runs/${id}`) : request(query).workflow_runs[0];
+      run = target ? request(`runs/${target}`) : request(query).workflow_runs[0];
       errors = 0;
     } catch (error) {
       if (++errors >= 3) throw error;
     }
     if (run) {
-      if (run.head_sha !== sha || run.event !== "push" || run.head_branch !== "main" ||
-          run.path !== ".github/workflows/ci.yml" || !run.id || (id && run.id !== id)) {
-        throw new Error("Unexpected GitHub run. Cannot verify the pushed main commit.");
+      if (run.head_sha !== sha || run.event !== expectedEvent || run.head_branch !== "main" ||
+          run.path !== ".github/workflows/ci.yml" || !run.id || (target && run.id !== target)) {
+        throw new Error("Unexpected GitHub run. Cannot verify the requested main commit.");
       }
       if (run.run_attempt > after) {
         if (!id) log(`CI ${sha.slice(0, 8)} ${run.html_url}`);
@@ -63,7 +67,11 @@ export async function waitForCI(sha, {
 }
 
 if (import.meta.main ?? import.meta.filename === process.argv[1]) {
-  waitForCI(process.argv[2], { after: Number(process.argv[3] ?? 0) }).catch(error => {
+  const args = process.argv.slice(3);
+  const manual = args[0] === "--manual";
+  const manualRun = manual ? Number(args[1]) : undefined;
+  const after = Number(args[manual ? 2 : 0] ?? 0);
+  waitForCI(process.argv[2], { after, manualRun }).catch(error => {
     console.error(error.message);
     process.exitCode = 1;
   });

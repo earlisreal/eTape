@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempDisposableSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -46,6 +46,18 @@ test("never accept another commit, PR, branch, workflow, or an absent run", asyn
     { workflow_runs: [{ ...run, status: "queued" }] }, { ...run, id: 43 })), /Unexpected/);
 });
 
+test("full verification follows only the requested manual run on the same main commit", async () => {
+  const manual = { ...run, event: "workflow_dispatch" };
+  const fixture = watcher({ ...manual, status: "queued" }, manual);
+  await waitForCI(sha, { ...fixture, manualRun: 42 });
+  assert.deepEqual(fixture.calls, ["runs/42", "runs/42"]);
+  assert.equal(fixture.lines.length, 2);
+  for (const wrong of [run, { ...manual, id: 41 }, { ...manual, head_sha: "b".repeat(40) }]) {
+    await assert.rejects(waitForCI(sha, { ...watcher(wrong), manualRun: 42 }), /Unexpected/);
+  }
+  await assert.rejects(waitForCI(sha, { ...watcher(), manualRun: 0 }), /Usage/);
+});
+
 test("report just the failing job and step, never retry, and wait for a requested new attempt", async () => {
   const red = { ...run, conclusion: "failure" };
   const fixture = watcher({ workflow_runs: [red] }, { jobs: [
@@ -62,50 +74,10 @@ test("report just the failing job and step, never retry, and wait for a requeste
   assert.match(retry.lines.at(-1), /attempt 2/);
 });
 
-test("real Git diffs and Markdown links gate the prose shortcut", t => {
+test("real Git diffs select only safe CI shortcuts and validate changed guides", t => {
   const temp = mkdtempDisposableSync(join(tmpdir(), "etape-ci-"));
   t.after(() => temp.remove());
-  const cwd = join(temp.path, "repo");
-  mkdirSync(cwd);
-  const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
-  const write = (file, text) => writeFileSync(join(cwd, file), text);
-  const commit = () => {
-    git("add", "-A");
-    git("-c", "user.name=CI", "-c", "user.email=ci@example.org", "commit", "-qm", "fixture");
-    return git("rev-parse", "HEAD");
-  };
-  function check(base, expected) {
-    const output = join(temp.path, `output-${base}`);
-    const result = spawnSync("pwsh", ["-NoProfile", "-File", join(import.meta.dirname, "check-docs.ps1"),
-      "-CI", "-Base", base], { cwd, encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: output } });
-    const prose = existsSync(output) && readFileSync(output, "utf8").trim() === "prose=true";
-    assert.equal(result.status === 0, expected !== "error", result.stderr || result.stdout);
-    assert.equal(prose, expected === "prose");
-  }
-  git("init", "-q");
-  git("config", "core.autocrlf", "false");
-  mkdirSync(join(cwd, "docs"));
-  write("main.go", "package main\n");
-  write("README.md", "# Hello\n");
-  const initial = commit();
-  write("docs/guide.md", "[Home](../README.md#hello)\n");
-  const guide = commit();
-  check(initial, "prose");
-  check(sha, "full");
-  write("README.md", "# Changed\n");
-  const movedHeading = commit();
-  check(guide, "error");
-  write("docs/guide.md", "[Home](../README.md#changed)  \t\n");
-  const whitespace = commit();
-  check(movedHeading, "error");
-  git("mv", "main.go", "docs/example.md");
-  const renamed = commit();
-  check(whitespace, "full");
-  write("unknown.md", "unknown\n");
-  const unknown = commit();
-  check(renamed, "full");
-  write("main.go", "package main\n");
-  write("docs/guide.md", "[Home](../README.md#changed)\n");
-  commit();
-  check(unknown, "full");
+  const output = execFileSync("pwsh", ["-NoProfile", "-File", join(import.meta.dirname, "test-ci-scope.ps1"),
+    temp.path], { encoding: "utf8" });
+  assert.match(output, /Scope checks complete/);
 });

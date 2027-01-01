@@ -43,13 +43,42 @@ func (c *capStore) ArchiveBar1m(b feed.Bar)  { c.m1 = append(c.m1, b) }
 func (c *capStore) ArchiveBar10s(b feed.Bar) {}
 func (c *capStore) Flush()                   { c.flushed = true }
 
-func TestSeed_WritesWarmHistory(t *testing.T) {
+func TestSeed(t *testing.T) {
 	skipIfShort(t)
-	nowMs := int64(1_700_000_000_000)
-	g := New(9, fixedClockAt(nowMs))
-	st := &capStore{}
-	g.Seed(st, nowMs)
+	const nowMs = int64(1_700_000_000_000)
+	run := func(seed int64) (*Generator, *capStore) {
+		g := New(seed, fixedClockAt(nowMs))
+		st := &capStore{}
+		g.Seed(st, nowMs)
+		return g, st
+	}
 
+	// A full simulation takes seconds. Reuse the first history for read-only
+	// checks, then drain and advance the generator only after those checks.
+	g, st := run(9)
+	t.Run("WritesWarmHistory", func(t *testing.T) { checkWarmHistory(t, st) })
+	t.Run("DeterministicAcrossRuns", func(t *testing.T) {
+		_, second := run(9)
+		checkSameHistory(t, st, second)
+	})
+	t.Run("RunnerSpikeDayCharacter", func(t *testing.T) {
+		checkRunnerSpikes(t, 9, g, st)
+		other, history := run(18)
+		checkRunnerSpikes(t, 18, other, history)
+	})
+	t.Run("LeavesNoPendingDailyBars", func(t *testing.T) {
+		// Seed already archived boot-time rollovers. The first live poll
+		// must not re-archive them.
+		if pending := g.DrainDailyBars(); len(pending) != 0 {
+			t.Errorf("DrainDailyBars() after Seed = %d bars, want 0", len(pending))
+		}
+	})
+	t.Run("LeavesGeneratorAtNowMsWithNoSeam", func(t *testing.T) {
+		checkLiveContinuation(t, g, nowMs)
+	})
+}
+
+func checkWarmHistory(t *testing.T, st *capStore) {
 	if !st.flushed {
 		t.Error("seeder did not Flush")
 	}
@@ -66,24 +95,6 @@ func TestSeed_WritesWarmHistory(t *testing.T) {
 		if b.H < b.L || b.O <= 0 || b.C <= 0 {
 			t.Fatalf("bad 1m bar: %+v", b)
 		}
-	}
-}
-
-// TestSeed_LeavesNoPendingDailyBars checks that Seed's own boot-time
-// rollovers (seedIntraday walks ~3 trailing days, each crossing an
-// ET-midnight boundary) don't leave anything in DrainDailyBars for
-// forwardDailyBars to redundantly re-archive/re-seed on its first live
-// poll - those days are already durable via seedIntraday's own direct
-// st.ArchiveDaily call plus the post-boot warmStart-on-EnsureSymbol path.
-func TestSeed_LeavesNoPendingDailyBars(t *testing.T) {
-	skipIfShort(t)
-	nowMs := int64(1_700_000_000_000)
-	g := New(9, fixedClockAt(nowMs))
-	st := &capStore{}
-	g.Seed(st, nowMs)
-
-	if pending := g.DrainDailyBars(); len(pending) != 0 {
-		t.Errorf("DrainDailyBars() after Seed = %d bars, want 0 (boot-time rollovers should already be cleared)", len(pending))
 	}
 }
 
@@ -160,25 +171,8 @@ func TestSeed_DailyBarsSane(t *testing.T) {
 	}
 }
 
-// TestSeed_DeterministicAcrossRuns re-runs Seed with the same seed/nowMs
-// twice and checks the archived output is byte-identical. This fix round
-// changed seedDailyHistory to sub-step each day instead of one call - still
-// drawing from the single shared g.rng in a fixed, seed-determined sequence
-// of calls, so determinism must hold exactly as it did before the fix
-// (mirrors generator_test.go's TestGenerator_Deterministic_ByteIdentical,
-// but through the whole Seed pipeline: coarse dailies, fine 1m/tick pass,
-// and the journaled tick count).
-func TestSeed_DeterministicAcrossRuns(t *testing.T) {
-	skipIfShort(t)
-	nowMs := int64(1_700_000_000_000)
-	run := func() *capStore {
-		g := New(9, fixedClockAt(nowMs))
-		st := &capStore{}
-		g.Seed(st, nowMs)
-		return st
-	}
-	a, b := run(), run()
-
+// Two independently seeded generators must archive identical daily and minute bars.
+func checkSameHistory(t *testing.T, a, b *capStore) {
 	if len(a.daily) != len(b.daily) {
 		t.Fatalf("daily bar count differs: %d vs %d", len(a.daily), len(b.daily))
 	}
@@ -200,7 +194,7 @@ func TestSeed_DeterministicAcrossRuns(t *testing.T) {
 	}
 }
 
-// TestSeedDailyHistory_RunnerSpikeDayCharacter is the regression test for
+// checkRunnerSpikes is the regression test for
 // the fix-round bug: seedDailyHistory's original single-call-per-day design,
 // once price.go's reversion term was corrected to exponential decay,
 // collapsed every day's Close to that day's Anchor regardless of what
@@ -223,37 +217,29 @@ func TestSeed_DeterministicAcrossRuns(t *testing.T) {
 // round" section), so 1% is a conservative floor that cleanly separates
 // "flat-lined" from "not" without being anywhere near either regime's
 // actual value.
-func TestSeedDailyHistory_RunnerSpikeDayCharacter(t *testing.T) {
-	skipIfShort(t)
-	nowMs := int64(1_700_000_000_000)
+func checkRunnerSpikes(t *testing.T, seed int64, g *Generator, st *capStore) {
 	checked := 0
-	for _, seed := range []int64{9, 18} {
-		g := New(seed, fixedClockAt(nowMs))
-		st := &capStore{}
-		g.Seed(st, nowMs)
-
-		for _, code := range g.Symbols() {
-			if g.syms[code].spec.Pers != PersRunner {
-				continue
-			}
-			var closes []float64
-			for _, b := range st.daily {
-				if b.Symbol == code {
-					closes = append(closes, b.C)
-				}
-			}
-			if len(closes) < 30 {
-				t.Fatalf("seed=%d %s: too few daily bars to test variance: %d", seed, code, len(closes))
-			}
-			stdev := pctChangeStdev(closes)
-			if stdev < 1.0 {
-				t.Errorf("seed=%d %s: day-over-day Close %% change stdev = %.4f%%, want > 1%% (spike-day character looks flat-lined)", seed, code, stdev)
-			}
-			checked++
+	for _, code := range g.Symbols() {
+		if g.syms[code].spec.Pers != PersRunner {
+			continue
 		}
+		var closes []float64
+		for _, b := range st.daily {
+			if b.Symbol == code {
+				closes = append(closes, b.C)
+			}
+		}
+		if len(closes) < 30 {
+			t.Fatalf("seed=%d %s: too few daily bars to test variance: %d", seed, code, len(closes))
+		}
+		stdev := pctChangeStdev(closes)
+		if stdev < 1.0 {
+			t.Errorf("seed=%d %s: day-over-day Close %% change stdev = %.4f%%, want > 1%% (spike-day character looks flat-lined)", seed, code, stdev)
+		}
+		checked++
 	}
 	if checked == 0 {
-		t.Fatal("no runner symbols checked - test isn't exercising anything")
+		t.Fatalf("seed=%d: no runner symbols checked", seed)
 	}
 }
 
@@ -283,7 +269,7 @@ func pctChangeStdev(closes []float64) float64 {
 	return math.Sqrt(variance)
 }
 
-// TestSeed_LeavesGeneratorAtNowMsWithNoSeam checks the "no seam" contract
+// checkLiveContinuation checks the "no seam" contract
 // called out in the brief: after Seed, the generator's clock bookkeeping
 // (lastStepMs/curDay) reflects nowMs exactly, nothing is left queued for the
 // first Drain to flood out as a false "backlog", and immediately continuing
@@ -310,13 +296,7 @@ func pctChangeStdev(closes []float64) float64 {
 // is still the mathematically correct continuation of that state, not a
 // seam - hence checking finite/positive/well-formed rather than a tight
 // bound.
-func TestSeed_LeavesGeneratorAtNowMsWithNoSeam(t *testing.T) {
-	skipIfShort(t)
-	nowMs := int64(1_700_000_000_000)
-	g := New(9, fixedClockAt(nowMs))
-	st := &capStore{}
-	g.Seed(st, nowMs)
-
+func checkLiveContinuation(t *testing.T, g *Generator, nowMs int64) {
 	if g.lastStepMs != nowMs {
 		t.Errorf("lastStepMs = %d, want %d", g.lastStepMs, nowMs)
 	}
