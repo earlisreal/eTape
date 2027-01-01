@@ -66,9 +66,7 @@ test("Scanner filters can be applied with Scanner History docked below", async (
 test("Locates and Connection use the gear for column visibility", async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem("etape.venueSetupHidden", "1"));
   await page.goto("/?workspace=columns-diagnostics");
-  await expect(page.getByRole("tab", { name: "Watchlist", exact: true })).toBeVisible();
-
-  await page.getByRole("button", { name: "+ Add panel" }).click();
+  await expect(page.getByRole("heading", { name: "Empty workspace" })).toBeVisible();
   await page.getByRole("button", { name: /Locates Alpaca borrow/ }).click();
   await page.getByRole("button", { name: "Locates settings" }).click();
   await page.getByRole("checkbox", { name: "Fee/sh" }).uncheck();
